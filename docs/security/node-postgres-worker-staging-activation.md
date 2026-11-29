@@ -6,7 +6,7 @@ This runbook converts the source-level Node worker into a controlled staging act
 
 ## Current source-level evidence
 
-The source-level and isolated integration checks passed on application-code head `2f8f2bb28fe6b33f1315956d8fc8587d6c3c307c`, GitHub Actions run #1869 (all workflow steps, including production build; conclusion: success). The latest PR #15 head is `de6fb0c5a303bfef93acd130bc8b1a4a4f59e459`. Its latest change adds a regression test proving that an absent staging DB secret exits with status 3, emits `BLOCKED_SECRET_NOT_CONFIGURED`, and never invokes `psql`. GitHub Actions run #1892 (ID `46108652876`) passed on that exact head, including the new regression step, PostgreSQL 17 RLS/CAS and worker grant integration, scheduler CONTROL/VERIFY RLS probe, orchestration tests, audit, and production build. The earlier application-code validation on #1869 remains useful evidence for the worker source implementation.
+The Node PostgreSQL worker source implementation and isolated integration tests passed on PR #14 head `6a7a02b88b0900dd99fea2e89986ccefb5d2ca64`, GitHub Actions run #1964 (run ID `46122087927`; conclusion: success). PR #15 was then synchronized to that exact base and its current head is `7f421506cd1678fd7cfa1f6ec47f2cdd05761a3b`. GitHub Actions run #1966 (run ID `46276373437`) passed on that exact PR #15 head, including TypeScript, security harnesses, PostgreSQL 17 RLS/CAS and worker principal/tenant-grant integration, scheduler CONTROL/VERIFY RLS probe, async memory/state/evidence/verification contracts, orchestration tests, ESLint, dependency audit, and production build. These runs establish source-level and disposable-CI integration evidence only; they do not establish hosted staging readiness.
 
 - TypeScript and the complete security harness suite.
 - Async tenant persistence/provider contracts.
@@ -18,7 +18,7 @@ The source-level and isolated integration checks passed on application-code head
 
 These checks validate source behavior and isolated PostgreSQL fixtures. They do **not** validate a hosted Supabase pooler, hosted identity issuer, staging database, or real external provider dispatch.
 
-CI run #1892 is the latest complete repository validation for PR #15 and passed all 31 job steps. Run #1869 separately validates the worker application-code head. These are successful repository validations only; neither satisfies any hosted activation gate below.
+CI run #1966 is the latest complete repository validation for PR #15 and passed on its exact current head. CI run #1964 separately validates the Node worker bootstrap on the exact PR #14 base commit. These are successful repository validations only; neither satisfies any hosted activation gate below.
 
 ## Activation gates — keep this order
 
