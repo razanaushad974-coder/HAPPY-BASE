@@ -102,7 +102,7 @@ const worker = createNodePostgresHappyWorker({
   runtime: {
     identityProvider,
     pool, // host-created node-postgres Pool using the dedicated LOGIN
-    expectedLoginRole: "happy_worker_dispatch",
+    expectedLoginRole: "happy_worker_staging",
   },
   tenantPersistence,
   provider: idempotentProvider,
