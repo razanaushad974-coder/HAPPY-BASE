@@ -487,12 +487,6 @@ contextSummary:
 
         const requesterUserId = request.userId;
 
-        const trustedContextMatchesRequest =
-            trustedContext !== undefined &&
-            trustedContext.organizationId === request.organizationId &&
-            trustedContext.workspaceId === request.workspaceId &&
-            trustedContext.authenticatedActorUserId.trim().length > 0;
-
         // Durable pipeline mode binds persistence to the verified current actor.
         // A caller-supplied request.userId is never accepted as the database principal.
         const durableTenantScope =
