@@ -6,7 +6,7 @@ This runbook converts the source-level Node worker into a controlled staging act
 
 ## Current source-level evidence
 
-The Node PostgreSQL worker source implementation and isolated integration tests passed on PR #14 head `6a7a02b88b0900dd99fea2e89986ccefb5d2ca64`, GitHub Actions run #1964 (run ID `46122087927`; conclusion: success). PR #15's latest head is `3eca64dce4b3bfe7562adcd813f6b8c1c85050f3`, based on that exact PR #14 commit. GitHub Actions run #1967 (run ID `46277148738`) passed on the latest PR #15 head: TypeScript, all security harnesses, async tenant persistence/provider contracts, PostgreSQL tenant adapter and reconciliation evidence contracts, shell syntax and missing-secret/no-connection regression, static staging migration preflight, worker scheduler draft contract, PostgreSQL 17 RLS/CAS and worker principal/tenant-grant integration, scheduler CONTROL/VERIFY RLS probe, async memory/state/evidence/verification contracts, orchestration tests, ESLint, dependency audit, and production build. Vercel Preview checks for both `happy-base` and `happy.digi` also completed successfully on this PR head. These are source-level, disposable-CI, and PR Preview results only; they do not establish hosted staging readiness or production deployment.
+The Node PostgreSQL worker source implementation and isolated integration tests passed on PR #14 head `6a7a02b88b0900dd99fea2e89986ccefb5d2ca64`, GitHub Actions run #1964 (run ID `46122087927`; conclusion: success). PR #15's latest head is `67addca9e82df146a65edc743779c050aa9029a9`, based on that exact PR #14 commit. GitHub Actions run #1968 (run ID `46277699952`) passed on the latest PR #15 head: TypeScript, all security harnesses, async tenant persistence/provider contracts, PostgreSQL tenant adapter and reconciliation evidence contracts, shell syntax and missing-secret/no-connection regression, static staging migration preflight, worker scheduler draft contract, PostgreSQL 17 RLS/CAS and worker principal/tenant-grant integration, scheduler CONTROL/VERIFY RLS probe, async memory/state/evidence/verification contracts, orchestration tests, ESLint, dependency audit, and production build. Vercel Preview checks for both `happy-base` and `happy.digi` also completed successfully on this PR head. These are source-level, disposable-CI, and PR Preview results only; they do not establish hosted staging readiness or production deployment.
 
 - TypeScript and the complete security harness suite.
 - Async tenant persistence/provider contracts.
@@ -18,7 +18,7 @@ The Node PostgreSQL worker source implementation and isolated integration tests 
 
 These checks validate source behavior and isolated PostgreSQL fixtures. They do **not** validate a hosted Supabase pooler, hosted identity issuer, staging database, or real external provider dispatch.
 
-CI run #1967 is the latest complete repository validation for PR #15 and passed on its exact current head. CI run #1964 separately validates the Node worker bootstrap on the exact PR #14 base commit. These are successful repository validations only; neither satisfies any hosted activation gate below.
+CI run #1968 is the latest complete repository validation for PR #15 and passed on its exact current head. CI run #1964 separately validates the Node worker bootstrap on the exact PR #14 base commit. These are successful repository validations only; neither satisfies any hosted activation gate below.
 
 ## Activation gates — keep this order
 
