@@ -211,6 +211,39 @@ export class HappyOrchestrationEngine {
             stages.push(stage);
         };
 
+        // A configured tenant adapter selects the durable pipeline boundary.
+        // Validate the authenticated actor and exact tenant scope before the
+        // legacy JSON state or file-backed memory can receive any request data.
+        const trustedContextMatchesRequest =
+            trustedContext !== undefined &&
+            trustedContext.organizationId === request.organizationId &&
+            trustedContext.workspaceId === request.workspaceId &&
+            trustedContext.authenticatedActorUserId.trim().length > 0 &&
+            trustedContext.authenticatedActorUserId === request.userId;
+
+        if (this.tenantPersistence && !trustedContextMatchesRequest) {
+            addStage({
+                stage: "PERSIST",
+                status: "NOT_YET_CONNECTED",
+                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
+            });
+            return {
+                requestId: request.id,
+                status: "NOT_YET_CONNECTED",
+                currentStage: "PERSIST",
+                trace: {
+                    requestId: request.id,
+                    stages,
+                    currentStage: "PERSIST",
+                    status: "NOT_YET_CONNECTED",
+                    startedAt,
+                    completedAt: new Date().toISOString(),
+                },
+                evidenceIds: [],
+                persisted: false,
+            };
+        }
+
         const state =
             createHappyStateStore(
                 this.persistence,
