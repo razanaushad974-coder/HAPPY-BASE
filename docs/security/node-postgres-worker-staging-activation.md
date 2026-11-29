@@ -226,3 +226,20 @@ This workflow is still read-only. It does not create roles, tables, migrations, 
 - Tenant-grant RPC candidate has not been deployed to hosted staging; hosted EXECUTE remains withheld.
 - No real Node worker dispatch or bounded poller has been deployed; the source-level daemon is only a bounded session. Cross-process concurrency control and an operational crash-recovery/restart supervisor remain unprovisioned.
 - No production action is authorized by this runbook.
+
+
+## Latest validation and hosted staging inventory — 2026-11-29 (supersedes earlier "latest" references above)
+
+The historical run numbers above are retained as an audit trail. The latest PR #15 documentation head at the time of this update is `82e20354e6923d7ff440e18fa5993912ef2dadb3`. GitHub Actions security validation run #1981 (run ID `46284269983`) completed **SUCCESS** on that exact commit; all 31 job steps passed, including TypeScript, security harnesses, async tenant persistence/provider contracts, PostgreSQL tenant adapter and reconciliation evidence contracts, shell syntax and missing-secret/no-connection regression, static staging migration preflight, worker scheduler draft contract, PostgreSQL 17 RLS/CAS and worker principal/tenant-grant integration, scheduler CONTROL/VERIFY RLS probe, async memory/state/evidence/verification contracts, orchestration tests, ESLint, dependency audit, and production build. Run #1980 was cancelled because a newer commit superseded it; it is not a failed validation of the current head.
+
+The latest PR #9 orchestration head is `c8fc9a62df85dbb2e178634ba0546b62fd2e366b`; GitHub Actions security run #1978 (run ID `46281758018`) and PostgreSQL integration run #812 (run ID `46281752791`) both completed **SUCCESS** on that head. PR #9, PR #13, PR #14, and PR #15 remain open, Draft, and unmerged as of this inventory. No merge or production deployment is implied by these checks.
+
+A read-only recheck of Supabase staging project `happy-worker-staging` (project ref `kcbbfwtvkjepvtbmbrse`) on 2026-11-29 returned:
+- Project status: `ACTIVE_HEALTHY`; PostgreSQL `17.12.0.000`.
+- Tables in `public` and `private`: none.
+- Applied Supabase migrations: none.
+- Roles `happy_worker_dispatch`, `happy_worker_registry_owner`, and `happy_tenant_scope_rpc_owner`: none found in `pg_catalog.pg_roles`.
+
+Therefore the hosted staging principal gate remains **BLOCKED**. The absence of these roles/tables/migrations is an observed staging state, not a successful principal test. Do not run the manual database preflight until an authorized operator provisions the exact dedicated LOGIN and configures the protected GitHub Environment secret `HAPPY_STAGING_WORKER_DATABASE_URL`. Do not apply the SQL candidate, grant EXECUTE, create tenant fixtures, or dispatch a task until the preceding gates and explicit staging approvals pass.
+
+No hosted database writes, role creation, migration application, grants, secret reads/changes, worker deployment, or production action were performed during this recheck.
