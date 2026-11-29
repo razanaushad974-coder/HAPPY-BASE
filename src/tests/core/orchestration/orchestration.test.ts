@@ -669,6 +669,7 @@ async function main(): Promise<void> {
     // ==============================================
 
     const durableTenantStore = new InMemoryTenantPersistenceAdapter();
+    const mismatchStateFile = join(testDirectory, "principal-mismatch-state.json");
     const durableHappy = new HappyOrchestrator(
         stateFile,
         undefined,
@@ -717,7 +718,12 @@ async function main(): Promise<void> {
     );
 
     const missionCountBeforePrincipalMismatch = durableMissions.length;
-    const mismatchedPrincipalResult = await durableHappy.run({
+    const mismatchHappy = new HappyOrchestrator(
+        mismatchStateFile,
+        undefined,
+        durableTenantStore,
+    );
+    const mismatchedPrincipalResult = await mismatchHappy.run({
         id: "pipeline-durable-principal-mismatch",
         command: "research the HAPPY platform architecture",
         organizationId: "org-durable",
@@ -738,6 +744,10 @@ async function main(): Promise<void> {
         mismatchedPrincipalResult.status === "NOT_YET_CONNECTED" &&
         durableMissionsAfterMismatch.length === missionCountBeforePrincipalMismatch,
         "Durable pipeline did not fail closed on a request/verified-principal mismatch.",
+    );
+    assert(
+        !existsSync(mismatchStateFile),
+        "Principal mismatch wrote request data to the legacy JSON persistence file before failing closed.",
     );
 
     // ==============================================
