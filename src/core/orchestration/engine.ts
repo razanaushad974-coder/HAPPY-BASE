@@ -220,7 +220,15 @@ export class HappyOrchestrationEngine {
             trustedContext.workspaceId === request.workspaceId &&
             trustedContext.authenticatedActorUserId.trim().length > 0;
 
-        if (this.tenantPersistence && !trustedContextMatchesRequest) {
+        // Durable tenant persistence is scoped to the authenticated requester.
+        // A different authenticated approver is valid for the approval verifier
+        // on the legacy path, but must never become the durable data principal.
+        const durablePrincipalMatchesRequest =
+            trustedContextMatchesRequest &&
+            request.userId !== undefined &&
+            trustedContext?.authenticatedActorUserId === request.userId;
+
+        if (this.tenantPersistence && !durablePrincipalMatchesRequest) {
             addStage({
                 stage: "PERSIST",
                 status: "NOT_YET_CONNECTED",
@@ -490,7 +498,7 @@ contextSummary:
         // A caller-supplied request.userId is never accepted as the database principal.
         const durableTenantScope =
             this.tenantPersistence &&
-            trustedContextMatchesRequest &&
+            durablePrincipalMatchesRequest &&
             requesterUserId !== undefined
                 ? {
                     organizationId: trustedContext.organizationId,
