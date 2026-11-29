@@ -218,8 +218,7 @@ export class HappyOrchestrationEngine {
             trustedContext !== undefined &&
             trustedContext.organizationId === request.organizationId &&
             trustedContext.workspaceId === request.workspaceId &&
-            trustedContext.authenticatedActorUserId.trim().length > 0 &&
-            trustedContext.authenticatedActorUserId === request.userId;
+            trustedContext.authenticatedActorUserId.trim().length > 0;
 
         if (this.tenantPersistence && !trustedContextMatchesRequest) {
             addStage({
@@ -492,8 +491,7 @@ contextSummary:
         const durableTenantScope =
             this.tenantPersistence &&
             trustedContextMatchesRequest &&
-            requesterUserId !== undefined &&
-            requesterUserId === trustedContext.authenticatedActorUserId
+            requesterUserId !== undefined
                 ? {
                     organizationId: trustedContext.organizationId,
                     workspaceId: trustedContext.workspaceId,
