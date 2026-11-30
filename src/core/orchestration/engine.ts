@@ -996,11 +996,13 @@ contextSummary:
                     createdAt: new Date().toISOString(),
                 };
                 verificationRequestId = verificationRequest.id;
-                await createRecord(
-                    "VERIFICATION_REQUEST",
-                    verificationRequest.id,
-                    verificationRequest,
-                );
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "VERIFICATION_REQUEST",ST",
+                        verificationRequest.id,
+                        verificationRequest,
+                    );
+                }
 
                 const executionEvidence =
                     evidenceService.capture({
@@ -1025,22 +1027,26 @@ contextSummary:
                         },
                         isPrimary: true,
                     });
-                await createRecord(
-                    "EVIDENCE",
-                    executionEvidence.id,
-                    executionEvidence,
-                );
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "EVIDENCE",CE",
+                        executionEvidence.id,
+                        executionEvidence,
+                    );
+                }
 
                 const verificationResult =
                     verificationEngine.verify(
                         verificationRequest,
                         [executionEvidence.id],
                     );
-                await createRecord(
-                    "VERIFICATION",
-                    verificationResult.id,
-                    verificationResult,
-                );
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "VERIFICATION",ON",
+                        verificationResult.id,
+                        verificationResult,
+                    );
+                }
 
                 if (!durableTenantScope || !this.tenantPersistence) {
                     await state.verification().create(
