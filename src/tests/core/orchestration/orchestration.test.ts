@@ -794,7 +794,11 @@ async function main(): Promise<void> {
         "Durable approval flow unexpectedly wrote to the legacy local JSON state file.",
     );
 
-    const missionCountBeforePrincipalMismatch = durableMissions.length;
+    const missionsBeforePrincipalMismatch = await durableTenantStore.list<{ taskIds: string[] }>(
+        durableScope,
+        { entityType: "MISSION" },
+    );
+    const missionCountBeforePrincipalMismatch = missionsBeforePrincipalMismatch.length;
     const mismatchStateFile = join(testDirectory, "principal-mismatch-state.json");
     const mismatchHappy = new HappyOrchestrator(
         mismatchStateFile,
