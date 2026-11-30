@@ -342,6 +342,12 @@ export class MissionOrchestrator {
       status: MissionTask["status"];
       /** Required when a verification-gated task is being completed. */
       verificationRequestId?: string;
+      /** Fresh execution envelope; when supplied it must exactly match durable rows. */
+      verificationEnvelope?: {
+        request: VerificationRequest;
+        evidence: Evidence;
+        result: VerificationResult;
+      };
     },
   ): Promise<MissionSnapshot> {
     const scope = input.scope;
@@ -398,6 +404,34 @@ export class MissionOrchestrator {
         const request = requestRecord.data;
         const persistedResult = resultRecord.data;
         const attestation = persistedResult.attestation;
+        if (input.verificationEnvelope) {
+          const envelope = input.verificationEnvelope;
+          if (
+            envelope.request.id !== requestId ||
+            envelope.evidence.verificationRequestId !== requestId ||
+            envelope.evidence.id !== envelope.evidence.id ||
+            envelope.result.id !== requestId ||
+            JSON.stringify(envelope.request) !== JSON.stringify(request) ||
+            JSON.stringify(envelope.result) !== JSON.stringify(persistedResult)
+          ) {
+            throw new TenantPersistenceError(
+              "INVALID_RECORD_DATA",
+              "Fresh verification envelope does not match the persisted request and result.",
+            );
+          }
+          const persistedEnvelopeEvidence = await transaction.get<Evidence>(
+            scope, "EVIDENCE", envelope.evidence.id,
+          );
+          if (
+            !persistedEnvelopeEvidence ||
+            JSON.stringify(persistedEnvelopeEvidence.data) !== JSON.stringify(envelope.evidence)
+          ) {
+            throw new TenantPersistenceError(
+              "INVALID_RECORD_DATA",
+              "Fresh verification evidence does not match the persisted evidence record.",
+            );
+          }
+        }
         if (!attestation || typeof attestation !== "object" ||
             !attestation.payload || typeof attestation.payload !== "object" ||
             !Array.isArray(attestation.payload.evidenceIds) ||
