@@ -6,7 +6,7 @@ import type {
 } from "./types";
 
 function normalizeText(input: string): string {
-  return input.trim().replace(/\s+/g, " ");
+  return input.trim().replace(/\\s+/g, " ");
 }
 
 function containsAny(text: string, phrases: readonly string[]): boolean {
@@ -14,9 +14,33 @@ function containsAny(text: string, phrases: readonly string[]): boolean {
 }
 
 /**
+ * Detect an explicit negation attached to an action phrase.
+ * A negative command is deliberately not routed to execution:
+ * the planner must clarify whether the user is cancelling,
+ * prohibiting, or describing an action.
+ */
+function containsNegatedAction(text: string): boolean {
+  const action = String.raw`(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click|बनाओ|बना दो|बनाना|बदलो|बदल दो|अपडेट|हटाओ|मिटाओ|भेजो|भेजना|चलाओ|खोलो|खोलना|बंद करो|करो|करना)`;
+  const english = new RegExp(
+    String.raw`\\b(?:do not|don't|dont|never|must not|should not)\\s+(?:\\w+\\s+){0,2}${action}\\b`,
+    "i",
+  );
+  const hinglish = new RegExp(
+    String.raw`\\b(?:mat|matt|nahi|nahin)\\s+(?:\\w+\\s+){0,2}${action}\\b`,
+    "i",
+  );
+  const hindi = new RegExp(
+    String.raw`(?:मत|नहीं|ना)\\s*(?:[\\p{L}]+\\s*){0,2}${action}`,
+    "u",
+  );
+
+  return english.test(text) || hinglish.test(text) || hindi.test(text);
+}
+
+/**
  * Lightweight bilingual intent routing for English, Hindi and Hinglish.
  * This classifies intent only; it never authorizes or executes an action.
- * Ambiguous commands must still be resolved by planning and approval layers.
+ * Ambiguous or explicitly negated commands must be resolved by planning.
  */
 function detectMode(input: string): CommandMode {
   const text = input.toLocaleLowerCase("en");
@@ -74,24 +98,28 @@ export function parseCommand(
   source: CommandSource = "TEXT",
 ): CommandParseResult {
   const normalizedInput = normalizeText(rawInput);
+  const isEmpty = normalizedInput.length === 0;
+  const isNegatedAction = !isEmpty && containsNegatedAction(normalizedInput);
 
   const command: HappyCommand = {
     id: crypto.randomUUID(),
     rawInput,
     normalizedInput,
     source,
-    mode: detectMode(normalizedInput),
+    mode: isNegatedAction ? "PLAN" : detectMode(normalizedInput),
     createdAt: new Date().toISOString(),
   };
 
-  const requiresClarification = normalizedInput.length === 0;
+  const requiresClarification = isEmpty || isNegatedAction;
 
   return {
     command,
-    confidence: requiresClarification ? 0 : 0.85,
+    confidence: isEmpty ? 0 : isNegatedAction ? 0.25 : 0.85,
     requiresClarification,
-    clarificationReason: requiresClarification
+    clarificationReason: isEmpty
       ? "The command is empty."
-      : undefined,
+      : isNegatedAction
+        ? "The command contains an explicit action negation; confirm whether the action is being cancelled or prohibited."
+        : undefined,
   };
 }
