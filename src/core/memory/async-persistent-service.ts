@@ -9,6 +9,20 @@ import type { HappyMemory, CreateMemoryInput, MemoryQuery } from "./types";
 
 type MemoryAnchors = Pick<HappyMemory, "projectId" | "missionId" | "taskId">;
 
+function validateExpiry(expiresAt: string | undefined): void {
+  if (expiresAt !== undefined && (
+    !expiresAt.trim() || !Number.isFinite(Date.parse(expiresAt))
+  )) {
+    throw new Error("Memory expiry must be a valid date-time.");
+  }
+}
+
+function validateConfidence(confidence: unknown): asserts confidence is HappyMemory["confidence"] {
+  if (!["HIGH", "MEDIUM", "LOW"].includes(String(confidence))) {
+    throw new Error("Memory confidence must be HIGH, MEDIUM, or LOW.");
+  }
+}
+
 /**
  * Scope labels are security boundaries, not descriptive tags.
  * Require the entity anchor that matches the selected scope and reject
@@ -85,6 +99,8 @@ export class AsyncPersistentMemoryService {
     if (!input.source.trim()) throw new Error("Memory source cannot be empty.");
 
     const anchors = validateMemoryAnchors(input);
+    validateExpiry(input.expiresAt);
+    validateConfidence(input.confidence ?? "MEDIUM");
     const now = new Date().toISOString();
     const memory: HappyMemory = {
       id: `mem_${randomUUID()}`,
