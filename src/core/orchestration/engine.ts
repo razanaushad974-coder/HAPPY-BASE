@@ -211,6 +211,51 @@ export class HappyOrchestrationEngine {
             stages.push(stage);
         };
 
+        // A configured durable adapter changes the persistence contract for this
+        // request. Reject an absent or mismatched verified principal before the
+        // legacy JSON-file state store or local memory can receive user data.
+        const trustedContextMatchesRequest =
+            trustedContext !== undefined &&
+            trustedContext.organizationId === request.organizationId &&
+            trustedContext.workspaceId === request.workspaceId &&
+            trustedContext.authenticatedActorUserId.trim().length > 0;
+
+        const durableTenantScope =
+            this.tenantPersistence &&
+            trustedContextMatchesRequest &&
+            request.userId !== undefined &&
+            request.userId === trustedContext.authenticatedActorUserId
+                ? {
+                    organizationId: trustedContext.organizationId,
+                    workspaceId: trustedContext.workspaceId,
+                    userId: trustedContext.authenticatedActorUserId,
+                }
+                : undefined;
+
+        if (this.tenantPersistence && !durableTenantScope) {
+            const summary = "Durable mode requires a verified actor matching the request principal and exact tenant scope.";
+            addStage({
+                stage: "PERSIST",
+                status: "NOT_YET_CONNECTED",
+                summary,
+            });
+            return {
+                requestId: request.id,
+                status: "NOT_YET_CONNECTED",
+                currentStage: "PERSIST",
+                trace: {
+                    requestId: request.id,
+                    stages,
+                    currentStage: "PERSIST",
+                    status: "NOT_YET_CONNECTED",
+                    startedAt,
+                    completedAt: new Date().toISOString(),
+                },
+                evidenceIds: [],
+                persisted: false,
+            };
+        }
+
         const state =
             createHappyStateStore(
                 this.persistence,
@@ -453,49 +498,6 @@ contextSummary:
             );
 
         const requesterUserId = request.userId;
-
-        const trustedContextMatchesRequest =
-            trustedContext !== undefined &&
-            trustedContext.organizationId === request.organizationId &&
-            trustedContext.workspaceId === request.workspaceId &&
-            trustedContext.authenticatedActorUserId.trim().length > 0;
-
-        // Durable pipeline mode binds persistence to the verified current actor.
-        // A caller-supplied request.userId is never accepted as the database principal.
-        const durableTenantScope =
-            this.tenantPersistence &&
-            trustedContextMatchesRequest &&
-            requesterUserId !== undefined &&
-            requesterUserId === trustedContext.authenticatedActorUserId
-                ? {
-                    organizationId: trustedContext.organizationId,
-                    workspaceId: trustedContext.workspaceId,
-                    userId: trustedContext.authenticatedActorUserId,
-                }
-                : undefined;
-
-        if (this.tenantPersistence && !durableTenantScope) {
-            addStage({
-                stage: "PERSIST",
-                status: "NOT_YET_CONNECTED",
-                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
-            });
-            return {
-                requestId: request.id,
-                status: "NOT_YET_CONNECTED",
-                currentStage: "PERSIST",
-                trace: {
-                    requestId: request.id,
-                    stages,
-                    currentStage: "PERSIST",
-                    status: "NOT_YET_CONNECTED",
-                    startedAt,
-                    completedAt: new Date().toISOString(),
-                },
-                evidenceIds: [],
-                persisted: false,
-            };
-        }
 
         let verifiedApproval = false;
 
