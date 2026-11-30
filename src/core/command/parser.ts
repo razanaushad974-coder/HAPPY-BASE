@@ -6,7 +6,7 @@ import type {
 } from "./types";
 
 function normalizeText(input: string): string {
-  return input.trim().replace(/\\s+/g, " ");
+  return input.trim().replace(/\s+/g, " ");
 }
 
 function containsAny(text: string, phrases: readonly string[]): boolean {
