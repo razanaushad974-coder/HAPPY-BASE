@@ -16,11 +16,11 @@ function containsAny(text: string, phrases: readonly string[]): boolean {
 function containsNegatedAction(text: string): boolean {
   const action = String.raw`(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click|बनाओ|बना दो|बनाना|बदलो|बदल दो|अपडेट|हटाओ|मिटाओ|भेजो|भेजना|चलाओ|खोलो|खोलना|बंद करो|करो|करना)`;
   const english = new RegExp(
-    String.raw`\b(?:do not|don't|dont|never|must not|should not)\s+(?:\w+\s+){0,2}\${action}\b`,
+    String.raw`\b(?:do not|don't|dont|never|must not|should not)\s+(?:\w+\s+){0,2}` + action + String.raw`\b`,
     "i",
   );
   const hinglishPrefix = new RegExp(
-    String.raw`\b(?:mat|matt|nahi|nahin)\s+(?:\w+\s+){0,2}\${action}\b`,
+    String.raw`\b(?:mat|matt|nahi|nahin)\s+(?:\w+\s+){0,2}` + action + String.raw`\b`,
     "i",
   );
   const hinglishSuffix = new RegExp(
@@ -28,7 +28,7 @@ function containsNegatedAction(text: string): boolean {
     "i",
   );
   const hindi = new RegExp(
-    String.raw`(?:मत|नहीं|ना)\s*(?:[\p{L}]+\s*){0,2}\${action}`,
+    String.raw`(?:मत|नहीं|ना)\s*(?:[\p{L}]+\s*){0,2}` + action,
     "u",
   );
 
