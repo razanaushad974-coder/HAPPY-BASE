@@ -753,6 +753,47 @@ async function main(): Promise<void> {
         "Durable pipeline unexpectedly created or wrote the legacy local JSON state file.",
     );
 
+    const durableApprovalResult = await durableHappy.run({
+        id: "pipeline-durable-approval",
+        command: "deploy the HAPPY application to production",
+        organizationId: "org-durable",
+        workspaceId: "workspace-durable",
+        userId: "user-durable",
+        source: "TEXT",
+        approved: false,
+        createdAt: new Date().toISOString(),
+    }, {
+        authenticatedActorUserId: "user-durable",
+        organizationId: "org-durable",
+        workspaceId: "workspace-durable",
+    });
+    const durableApprovals = await durableTenantStore.list(
+        durableScope,
+        { entityType: "APPROVAL" },
+    );
+    const durableAuditsAfterApproval = await durableTenantStore.list(
+        durableScope,
+        { entityType: "AUDIT_EVENT" },
+    );
+    assert(
+        durableApprovalResult.status === "WAITING_APPROVAL" &&
+        durableApprovals.some((record) =>
+            record.id === "approval-pipeline-durable-approval" &&
+            (record.data as { status?: string }).status === "WAITING_APPROVAL",
+        ),
+        "Durable pipeline did not persist the approval gate in tenant storage.",
+    );
+    assert(
+        durableAuditsAfterApproval.some((record) =>
+            record.id === "audit-pipeline-durable-approval",
+        ),
+        "Durable pipeline did not persist the waiting-approval audit event in tenant storage.",
+    );
+    assert(
+        !existsSync(durableStateFile),
+        "Durable approval flow unexpectedly wrote to the legacy local JSON state file.",
+    );
+
     const missionCountBeforePrincipalMismatch = durableMissions.length;
     const mismatchStateFile = join(testDirectory, "principal-mismatch-state.json");
     const mismatchHappy = new HappyOrchestrator(
