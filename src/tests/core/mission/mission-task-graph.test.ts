@@ -1,6 +1,6 @@
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
-import { TaskGraphEngine } from "../../../core/mission/task-graph";
+import { TaskGraphEngine, validateMissionTaskSnapshot } from "../../../core/mission/task-graph";
 import { MissionEngine } from "../../../core/mission/mission-engine";
 import type { MissionTask, TaskGraph } from "../../../core/mission/types";
 import { assessMissionRecovery } from "../../../core/mission/recovery-assessment";
@@ -362,6 +362,27 @@ try {
 }
 if (!approvalDowngradedTaskStartDenied) {
   throw new Error("MissionEngine started a sensitive task with approval downgraded.");
+}
+
+// Durable scheduler snapshots must preserve exact mission/task membership.
+const validDurableSnapshot = validateMissionTaskSnapshot(
+  [readySnapshot.mission],
+  readySnapshot.graph.tasks,
+);
+if (!validDurableSnapshot.valid) {
+  throw new Error("A valid durable mission/task snapshot was rejected.");
+}
+const invalidDurableSnapshots: Array<[string, typeof readySnapshot.graph.tasks, typeof readySnapshot.mission]> = [
+  ["orphan task", [...readySnapshot.graph.tasks, { ...readySnapshot.graph.tasks[0], id: "orphan-task", missionId: "missing-mission" }], readySnapshot.mission],
+  ["undeclared task", [...readySnapshot.graph.tasks, { ...readySnapshot.graph.tasks[0], id: "undeclared-task" }], readySnapshot.mission],
+  ["missing declared task", readySnapshot.graph.tasks.slice(0, -1), readySnapshot.mission],
+  ["duplicate declared task ID", readySnapshot.graph.tasks, { ...readySnapshot.mission, taskIds: [...readySnapshot.mission.taskIds, readySnapshot.mission.taskIds[0]] }],
+  ["invalid dependency graph", readySnapshot.graph.tasks.map((task, index) => index === 1 ? { ...task, dependencyIds: ["missing-dependency"] } : task), readySnapshot.mission],
+];
+for (const [label, durableTasks, durableMission] of invalidDurableSnapshots) {
+  if (validateMissionTaskSnapshot([durableMission], durableTasks).valid) {
+    throw new Error(`Durable snapshot validation accepted ${label}.`);
+  }
 }
 
 const readyTasks = graphEngine.getReadyTasks(
