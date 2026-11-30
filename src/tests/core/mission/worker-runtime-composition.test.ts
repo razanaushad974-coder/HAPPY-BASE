@@ -185,6 +185,87 @@ async function run() {
   assert(brokerCalls === 1,
     "orchestrator recovery must retrieve evidence through the guarded worker broker");
 
+  // A malformed durable snapshot must be rejected before the authoritative
+  // task claim or any provider operation, even with a valid worker identity.
+  let malformedSnapshotProviderCalls = 0;
+  const malformedSnapshotPersistence = {
+    async list(_scope: unknown, query: { entityType: string }) {
+      const createdAt = new Date(now * 1000).toISOString();
+      if (query.entityType === "MISSION") {
+        const data = {
+          id: "mission-snapshot-integrity",
+          goal: "Reject orphan task",
+          planId: "plan-snapshot-integrity",
+          status: "READY",
+          taskIds: ["declared-task"],
+          rootTaskIds: ["declared-task"],
+          completedTaskIds: [],
+          failedTaskIds: [],
+          blockedTaskIds: [],
+          progressPercent: 0,
+          createdAt,
+          updatedAt: createdAt,
+        };
+        return [{
+          id: data.id, entityType: "MISSION", version: 1,
+          createdAt, updatedAt: createdAt,
+          organizationId: "org-1", workspaceId: "ws-1", userId: "user-1", data,
+        }];
+      }
+      if (query.entityType === "TASK") {
+        const data = {
+          id: "orphan-task",
+          missionId: "mission-snapshot-integrity",
+          action: "BUILD",
+          title: "Orphan task",
+          description: "Must not be claimed",
+          status: "READY",
+          dependencyIds: [],
+          dependentTaskIds: [],
+          order: 1,
+          retryCount: 0,
+          maxRetries: 3,
+          requiresApproval: false,
+          verificationRequired: false,
+          createdAt,
+          updatedAt: createdAt,
+        };
+        return [{
+          id: data.id, entityType: "TASK", version: 1,
+          createdAt, updatedAt: createdAt,
+          organizationId: "org-1", workspaceId: "ws-1", userId: "user-1", data,
+        }];
+      }
+      return [];
+    },
+  } as never;
+  const malformedSnapshotResult = await configuredOrchestrator.runNextReadyMissionTaskDispatch({
+    persistence: malformedSnapshotPersistence,
+    scope: { organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" },
+    tenantScope: {
+      workerPrincipalId: "principal-1", organizationId: "org-1",
+      workspaceId: "ws-1", userId: "user-1",
+    },
+    ownerId: "worker-instance-snapshot-test",
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "must-not-run-for-malformed-snapshot",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        malformedSnapshotProviderCalls += 1;
+        throw new Error("malformed snapshot must not reach provider dispatch");
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(
+    malformedSnapshotResult.status === "SCHEDULER_DATA_INVALID" &&
+      malformedSnapshotResult.reason === "MISSION_TASK_GRAPH_INVALID",
+    "trusted worker scheduler must reject a task omitted from its mission taskIds",
+  );
+  assert(brokerCalls === 1 && malformedSnapshotProviderCalls === 0,
+    "malformed durable snapshot must not invoke broker claim or provider dispatch");
+
   const missingIdentity = await composeTrustedWorkerRuntime({
     dependencies: { ...complete, identityProvider: null },
     operation: "claim_task",
