@@ -669,8 +669,9 @@ async function main(): Promise<void> {
     // ==============================================
 
     const durableTenantStore = new InMemoryTenantPersistenceAdapter();
+    const durableStateFile = join(testDirectory, "durable-mode-must-not-use-local-file.json");
     const durableHappy = new HappyOrchestrator(
-        stateFile,
+        durableStateFile,
         undefined,
         durableTenantStore,
     );
@@ -714,6 +715,42 @@ async function main(): Promise<void> {
     assert(
         durableTasks.some((record) => record.version > 1),
         "Main orchestration pipeline did not persist task lifecycle transitions through the durable adapter.",
+    );
+    const durableCommands = await durableTenantStore.list(
+        durableScope,
+        { entityType: "COMMAND" },
+    );
+    const durableMemories = await durableTenantStore.list(
+        durableScope,
+        { entityType: "MEMORY" },
+    );
+    const durablePlanRecords = await durableTenantStore.list(
+        durableScope,
+        { entityType: "MISSION" },
+    );
+    const durableAuditRecords = await durableTenantStore.list(
+        durableScope,
+        { entityType: "AUDIT_EVENT" },
+    );
+    assert(
+        durableCommands.some((record) => record.id === "pipeline-durable-mission"),
+        "Durable pipeline did not store its command in tenant persistence.",
+    );
+    assert(
+        durableMemories.length === 1,
+        "Durable pipeline did not store its command memory in tenant persistence.",
+    );
+    assert(
+        durablePlanRecords.some((record) => record.id.startsWith("plan-")),
+        "Durable pipeline did not store its execution plan in tenant persistence.",
+    );
+    assert(
+        durableAuditRecords.some((record) => record.id === "audit-final-pipeline-durable-mission"),
+        "Durable pipeline did not store its final audit event in tenant persistence.",
+    );
+    assert(
+        !existsSync(durableStateFile),
+        "Durable pipeline unexpectedly created or wrote the legacy local JSON state file.",
     );
 
     const missionCountBeforePrincipalMismatch = durableMissions.length;
