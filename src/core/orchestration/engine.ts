@@ -996,9 +996,10 @@ contextSummary:
                     createdAt: new Date().toISOString(),
                 };
                 verificationRequestId = verificationRequest.id;
+
                 if (durableTenantScope && this.tenantPersistence) {
                     await createRecord(
-                        "VERIFICATION_REQUEST",ST",
+                        "VERIFICATION_REQUEST",
                         verificationRequest.id,
                         verificationRequest,
                     );
@@ -1027,9 +1028,10 @@ contextSummary:
                         },
                         isPrimary: true,
                     });
+
                 if (durableTenantScope && this.tenantPersistence) {
                     await createRecord(
-                        "EVIDENCE",CE",
+                        "EVIDENCE",
                         executionEvidence.id,
                         executionEvidence,
                     );
@@ -1040,9 +1042,10 @@ contextSummary:
                         verificationRequest,
                         [executionEvidence.id],
                     );
+
                 if (durableTenantScope && this.tenantPersistence) {
                     await createRecord(
-                        "VERIFICATION",ON",
+                        "VERIFICATION",
                         verificationResult.id,
                         verificationResult,
                     );
