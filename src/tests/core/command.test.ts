@@ -4,7 +4,7 @@ const result = parseCommand("Create a website for my business");
 
 if (result.command.mode !== "CREATE") {
   throw new Error(
-    \`Command parser failed. Expected CREATE, received \${result.command.mode}\`,
+    "Command parser failed. Expected CREATE, received " + result.command.mode,
   );
 }
 
@@ -32,7 +32,8 @@ for (const [input, expected] of cases) {
   const parsed = parseCommand(input);
   if (parsed.command.mode !== expected) {
     throw new Error(
-      \`Intent routing failed for "\${input}". Expected \${expected}, received \${parsed.command.mode}.\`,
+      'Intent routing failed for "' + input + '". Expected ' +
+      expected + ", received " + parsed.command.mode + ".",
     );
   }
 }
