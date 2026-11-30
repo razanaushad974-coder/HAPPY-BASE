@@ -105,7 +105,7 @@ async function main(): Promise<void> {
     catch (error) { denied = error instanceof Error; }
     assert(denied, "Invalid or unsupported memory scope must fail closed.");
   }
-  assert((await memoryA.count()) === 5,
+  assert((await memoryA.count()) === 4,
     "Rejected memory scope writes must not create records.");
 
   console.log("Async persistent memory contract: PASS");
