@@ -101,6 +101,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Security harnesses
         run: npm run test:security
+      - name: English Hindi Hinglish command intent regression
+        run: npx --yes tsx@4.23.15 src/tests/core/command.test.ts
       - name: Async tenant persistence contract
         run: npx --yes tsx@4.23.15 src/tests/core/persistence/async-tenant-repository.test.ts
       - name: Persistence provider durability contract
