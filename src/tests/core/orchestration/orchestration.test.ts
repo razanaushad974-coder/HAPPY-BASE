@@ -733,7 +733,7 @@ async function main(): Promise<void> {
         { entityType: "AUDIT_EVENT" },
     );
     assert(
-        durableCommands.some((record) => record.id === "pipeline-durable-mission"),
+        durableCommands.some((record) => (record.data as { rawInput?: string }).rawInput === "research the HAPPY platform architecture"),
         "Durable pipeline did not store its command in tenant persistence.",
     );
     assert(
