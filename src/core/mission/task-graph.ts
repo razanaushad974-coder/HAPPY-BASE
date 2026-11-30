@@ -1,4 +1,5 @@
 import type {
+  Mission,
   MissionTask,
   TaskGraph,
 } from "./types";
