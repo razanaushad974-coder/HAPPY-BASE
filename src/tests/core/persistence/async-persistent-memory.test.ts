@@ -40,6 +40,39 @@ async function main(): Promise<void> {
   catch (error) { blankUpdateDenied = error instanceof Error; }
   assert(blankUpdateDenied, "Blank memory updates must be rejected.");
 
+
+  const invalidExpiryInputs = [
+    { type: "FACT", scope: "USER", key: "bad expiry", value: "x", source: "TEST", expiresAt: "not-a-date" },
+    { type: "FACT", scope: "USER", key: "blank expiry", value: "x", source: "TEST", expiresAt: "   " },
+  ] as const;
+  for (const invalid of invalidExpiryInputs) {
+    let denied = false;
+    try { await memoryA.remember(invalid); }
+    catch (error) { denied = error instanceof Error; }
+    assert(denied, "Invalid memory expiry must be rejected before persistence.");
+  }
+
+  let invalidConfidenceDenied = false;
+  try {
+    await memoryA.remember({
+      type: "FACT", scope: "USER", key: "bad confidence",
+      value: "x", source: "TEST",
+      confidence: "INVALID" as "HIGH",
+    });
+  } catch (error) { invalidConfidenceDenied = error instanceof Error; }
+  assert(invalidConfidenceDenied, "Invalid confidence must be rejected before persistence.");
+
+  let invalidUpdateExpiryDenied = false;
+  try { await memoryA.update(created.id, { expiresAt: "not-a-date" }); }
+  catch (error) { invalidUpdateExpiryDenied = error instanceof Error; }
+  assert(invalidUpdateExpiryDenied, "Invalid expiry update must be rejected.");
+
+  let invalidUpdateConfidenceDenied = false;
+  try {
+    await memoryA.update(created.id, { confidence: "INVALID" as "HIGH" });
+  } catch (error) { invalidUpdateConfidenceDenied = error instanceof Error; }
+  assert(invalidUpdateConfidenceDenied, "Invalid confidence update must be rejected.");
+
   const racing = await Promise.allSettled([
     memoryA.update(created.id, { value: "race-one" }),
     memoryA.update(created.id, { value: "race-two" }),
