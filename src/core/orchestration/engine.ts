@@ -9,6 +9,7 @@ import { PersistentMemoryService } from "../memory/persistent-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
 import { MissionOrchestrator } from "../mission/orchestrator";
 import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-runtime-composition";
+import type { TrustedSemanticAttestationAuthority } from "../verification/semantic-attestation";
 import { MissionEngine } from "../mission/mission-engine";
 import { TaskGraphEngine } from "../mission/task-graph";
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
@@ -101,9 +102,15 @@ export class HappyOrchestrationEngine {
         private readonly approvalVerifier?: PipelineApprovalVerifier,
         private readonly tenantPersistence?: AsyncTenantPersistenceAdapter,
         workerRuntimeDependencies: WorkerRuntimeCompositionDependencies | null = null,
+        semanticAttestationAuthority: TrustedSemanticAttestationAuthority | null = null,
     ) {
         this.reasoning = new ReasoningOrchestrator();
-        this.mission = new MissionOrchestrator(workerRuntimeDependencies);
+        // Trusted verifier keys must be supplied by server-owned configuration;
+        // request payloads and client-controlled settings are never trusted here.
+        this.mission = new MissionOrchestrator(
+            workerRuntimeDependencies,
+            semanticAttestationAuthority,
+        );
 
         const registry =
             new ExecutionAdapterRegistry();
