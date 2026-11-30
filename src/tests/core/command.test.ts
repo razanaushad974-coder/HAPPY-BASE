@@ -43,6 +43,28 @@ if (normalized.command.normalizedInput !== "HAPPY ko complete karo") {
   throw new Error("Whitespace normalization failed.");
 }
 
+const negatedCases = [
+  "don't delete the file",
+  "do not send the report",
+  "file delete mat karna",
+  "report mat bhejo",
+  "फाइल मत हटाओ",
+  "रिपोर्ट नहीं भेजना",
+] as const;
+
+for (const input of negatedCases) {
+  const parsed = parseCommand(input);
+  if (
+    parsed.command.mode !== "PLAN" ||
+    !parsed.requiresClarification ||
+    !parsed.clarificationReason?.includes("negation")
+  ) {
+    throw new Error(
+      'Negated action must fail closed for "' + input + '".',
+    );
+  }
+}
+
 const empty = parseCommand("   ");
 if (!empty.requiresClarification) {
   throw new Error("Empty command should require clarification.");
