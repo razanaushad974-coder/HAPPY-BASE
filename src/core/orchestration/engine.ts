@@ -324,7 +324,7 @@ export class HappyOrchestrationEngine {
         const durableMemories = durableTenantScope && this.tenantPersistence
             ? (await this.tenantPersistence.list<HappyMemory>(
                 durableTenantScope,
-                { entityType: "MEMORY", limit: 1000 },
+                { entityType: "MEMORY", limit: 500 },
             )).map((record) => record.data)
             : undefined;
 
