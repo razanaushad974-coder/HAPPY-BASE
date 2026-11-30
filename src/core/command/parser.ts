@@ -6,68 +6,65 @@ import type {
 } from "./types";
 
 function normalizeText(input: string): string {
-  return input
-    .trim()
-    .replace(/\s+/g, " ");
+  return input.trim().replace(/\\s+/g, " ");
 }
 
+function containsAny(text: string, phrases: readonly string[]): boolean {
+  return phrases.some((phrase) => text.includes(phrase));
+}
+
+/**
+ * Lightweight bilingual intent routing for English, Hindi and Hinglish.
+ * This classifies intent only; it never authorizes or executes an action.
+ * Ambiguous commands must still be resolved by planning and approval layers.
+ */
 function detectMode(input: string): CommandMode {
-  const text = input.toLowerCase();
+  const text = input.toLocaleLowerCase("en");
 
-  if (
-    text.includes("research") ||
-    text.includes("find out") ||
-    text.includes("search") ||
-    text.includes("compare")
-  ) {
-    return "RESEARCH";
-  }
+  if (containsAny(text, [
+    "research", "find out", "search", "compare", "look up",
+    "dhundo", "dhoondo", "khojo", "pata karo", "jaankari",
+    "जानकारी", "खोज", "ढूंढ", "तुलना", "पता करो",
+  ])) return "RESEARCH";
 
-  if (
-    text.includes("create") ||
-    text.includes("build") ||
-    text.includes("make") ||
-    text.includes("generate")
-  ) {
-    return "CREATE";
-  }
+  if (containsAny(text, [
+    "create", "build", "make", "generate", "design",
+    "banao", "bana do", "taiyar karo", "tayyar karo",
+    "बनाओ", "बना दो", "तैयार करो", "निर्माण करो",
+  ])) return "CREATE";
 
-  if (
-    text.includes("change") ||
-    text.includes("update") ||
-    text.includes("edit") ||
-    text.includes("modify")
-  ) {
-    return "MODIFY";
-  }
+  if (containsAny(text, [
+    "change", "update", "edit", "modify", "revise",
+    "badlo", "badal do", "sudhar", "theek karo",
+    "बदलो", "बदल दो", "सुधार", "ठीक करो", "अपडेट",
+  ])) return "MODIFY";
 
-  if (
-    text.includes("automate") ||
-    text.includes("every day") ||
-    text.includes("every week") ||
-    text.includes("schedule")
-  ) {
-    return "AUTOMATE";
-  }
+  if (containsAny(text, [
+    "automate", "every day", "every week", "schedule",
+    "roz", "har din", "har hafte", "schedule karo",
+    "स्वचालित", "रोज", "हर दिन", "हर हफ्ते", "शेड्यूल",
+  ])) return "AUTOMATE";
 
-  if (
-    text.includes("do ") ||
-    text.includes("execute") ||
-    text.includes("send") ||
-    text.includes("publish") ||
-    text.includes("delete")
-  ) {
-    return "EXECUTE";
-  }
+  if (containsAny(text, [
+    "open ", "close ", "click ", "navigate ", "browser control",
+    "app control", "kholo", "khol do", "band karo", "click karo",
+    "खोलो", "खोल दो", "बंद करो", "क्लिक करो",
+  ])) return "CONTROL";
+
+  if (containsAny(text, [
+    "do ", "execute", "send", "publish", "delete",
+    "kar do", "karo", "chalao", "bhejo", "hatao",
+    "कर दो", "करो", "चलाओ", "भेजो", "हटाओ", "निष्पादित",
+  ])) return "EXECUTE";
 
   if (
     text.endsWith("?") ||
-    text.startsWith("what ") ||
-    text.startsWith("why ") ||
-    text.startsWith("how ")
-  ) {
-    return "ASK";
-  }
+    containsAny(text, [
+      "what ", "why ", "how ", "when ", "where ", "who ",
+      "kya ", "kyun ", "kaise ", "kab ", "kahan ", "kaun ",
+      "क्या", "क्यों", "कैसे", "कब", "कहाँ", "कौन",
+    ])
+  ) return "ASK";
 
   return "PLAN";
 }
