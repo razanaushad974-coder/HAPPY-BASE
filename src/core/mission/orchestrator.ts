@@ -409,7 +409,7 @@ export class MissionOrchestrator {
           if (
             envelope.request.id !== requestId ||
             envelope.evidence.verificationRequestId !== requestId ||
-            envelope.evidence.id !== envelope.evidence.id ||
+            !envelope.result.evidenceIds.includes(envelope.evidence.id) ||
             envelope.result.id !== requestId ||
             JSON.stringify(envelope.request) !== JSON.stringify(request) ||
             JSON.stringify(envelope.result) !== JSON.stringify(persistedResult)
