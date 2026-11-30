@@ -260,3 +260,82 @@ export class TaskGraphEngine {
       .map(([, tasksAtOrder]) => tasksAtOrder);
   }
 }
+
+
+export function validateMissionTaskSnapshot(
+  missions: Mission[],
+  tasks: MissionTask[],
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (!Array.isArray(missions) || !Array.isArray(tasks)) {
+    return { valid: false, errors: ["Mission/task snapshot must contain arrays."] };
+  }
+
+  const missionById = new Map<string, Mission>();
+  const taskById = new Map<string, MissionTask>();
+  const allowedMissionStatuses = new Set([
+    "DRAFT", "PLANNED", "WAITING_APPROVAL", "READY", "RUNNING",
+    "VERIFYING", "COMPLETED", "FAILED", "BLOCKED", "CANCELLED",
+  ]);
+
+  for (const mission of missions) {
+    if (!mission || typeof mission !== "object" ||
+        typeof mission.id !== "string" || !mission.id.trim()) {
+      errors.push("Mission snapshot contains an invalid mission identity.");
+      continue;
+    }
+    if (missionById.has(mission.id)) {
+      errors.push(`Duplicate mission ID: ${mission.id}`);
+      continue;
+    }
+    missionById.set(mission.id, mission);
+    if (!allowedMissionStatuses.has(mission.status)) {
+      errors.push(`Mission ${mission.id} has an unsupported status.`);
+    }
+    if (!Array.isArray(mission.taskIds) ||
+        mission.taskIds.some((id) => typeof id !== "string" || !id.trim()) ||
+        new Set(mission.taskIds).size !== mission.taskIds.length) {
+      errors.push(`Mission ${mission.id} has invalid or duplicate task IDs.`);
+    }
+  }
+
+  for (const task of tasks) {
+    if (!task || typeof task !== "object" ||
+        typeof task.id !== "string" || !task.id.trim()) {
+      errors.push("Task snapshot contains an invalid task identity.");
+      continue;
+    }
+    if (taskById.has(task.id)) {
+      errors.push(`Duplicate task ID: ${task.id}`);
+      continue;
+    }
+    taskById.set(task.id, task);
+    const mission = missionById.get(task.missionId);
+    if (!mission) {
+      errors.push(`Task ${task.id} references a missing mission.`);
+    } else if (!Array.isArray(mission.taskIds) || !mission.taskIds.includes(task.id)) {
+      errors.push(`Task ${task.id} is not declared by mission ${task.missionId}.`);
+    }
+  }
+
+  for (const mission of missionById.values()) {
+    if (!Array.isArray(mission.taskIds)) continue;
+    for (const taskId of mission.taskIds) {
+      const task = taskById.get(taskId);
+      if (!task) {
+        errors.push(`Mission ${mission.id} declares missing task ${taskId}.`);
+      } else if (task.missionId !== mission.id) {
+        errors.push(`Mission ${mission.id} declares task ${taskId} owned by another mission.`);
+      }
+    }
+    const missionTasks = [...taskById.values()].filter((task) => task.missionId === mission.id);
+    if (missionTasks.length > 0) {
+      const graphValidation = new TaskGraphEngine().validate(missionTasks);
+      errors.push(...graphValidation.errors.map((error) => `Mission ${mission.id}: ${error}`));
+    } else if (mission.taskIds.length > 0) {
+      errors.push(`Mission ${mission.id} has no persisted tasks for its declared graph.`);
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}
