@@ -996,6 +996,11 @@ contextSummary:
                     createdAt: new Date().toISOString(),
                 };
                 verificationRequestId = verificationRequest.id;
+                await createRecord(
+                    "VERIFICATION_REQUEST",
+                    verificationRequest.id,
+                    verificationRequest,
+                );
 
                 const executionEvidence =
                     evidenceService.capture({
@@ -1020,12 +1025,22 @@ contextSummary:
                         },
                         isPrimary: true,
                     });
+                await createRecord(
+                    "EVIDENCE",
+                    executionEvidence.id,
+                    executionEvidence,
+                );
 
                 const verificationResult =
                     verificationEngine.verify(
                         verificationRequest,
                         [executionEvidence.id],
                     );
+                await createRecord(
+                    "VERIFICATION",
+                    verificationResult.id,
+                    verificationResult,
+                );
 
                 if (!durableTenantScope || !this.tenantPersistence) {
                     await state.verification().create(
