@@ -162,6 +162,11 @@ export class AsyncPersistentMemoryService {
     if (patch.value !== undefined && !patch.value.trim()) {
       throw new Error("Memory value cannot be empty.");
     }
+    // Validate every caller-controlled field before reading or writing the
+    // tenant record, using the same rules as memory creation.
+    validateExpiry(patch.expiresAt);
+    if (patch.confidence !== undefined) validateConfidence(patch.confidence);
+
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
 
