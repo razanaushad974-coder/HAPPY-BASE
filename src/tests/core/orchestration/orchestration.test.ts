@@ -748,6 +748,30 @@ async function main(): Promise<void> {
         durableAuditRecords.some((record) => record.id === "audit-final-pipeline-durable-mission"),
         "Durable pipeline did not store its final audit event in tenant persistence.",
     );
+    const durableVerificationRequests = await durableTenantStore.list(
+        durableScope,
+        { entityType: "VERIFICATION_REQUEST" },
+    );
+    const durableVerifications = await durableTenantStore.list(
+        durableScope,
+        { entityType: "VERIFICATION" },
+    );
+    const durableEvidence = await durableTenantStore.list(
+        durableScope,
+        { entityType: "EVIDENCE" },
+    );
+    assert(
+        durableVerificationRequests.length > 0,
+        "Durable pipeline did not persist verification requests in tenant persistence.",
+    );
+    assert(
+        durableVerifications.length > 0,
+        "Durable pipeline did not persist verification results in tenant persistence.",
+    );
+    assert(
+        durableEvidence.length > 0,
+        "Durable pipeline did not persist execution evidence in tenant persistence.",
+    );
     assert(
         !existsSync(durableStateFile),
         "Durable pipeline unexpectedly created or wrote the legacy local JSON state file.",
