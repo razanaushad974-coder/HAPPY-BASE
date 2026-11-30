@@ -6,35 +6,36 @@ import type {
 } from "./types";
 
 function normalizeText(input: string): string {
-  return input.trim().replace(/\\s+/g, " ");
+  return input.trim().replace(/\s+/g, " ");
 }
 
 function containsAny(text: string, phrases: readonly string[]): boolean {
   return phrases.some((phrase) => text.includes(phrase));
 }
 
-/**
- * Detect an explicit negation attached to an action phrase.
- * A negative command is deliberately not routed to execution:
- * the planner must clarify whether the user is cancelling,
- * prohibiting, or describing an action.
- */
 function containsNegatedAction(text: string): boolean {
   const action = String.raw`(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click|बनाओ|बना दो|बनाना|बदलो|बदल दो|अपडेट|हटाओ|मिटाओ|भेजो|भेजना|चलाओ|खोलो|खोलना|बंद करो|करो|करना)`;
   const english = new RegExp(
-    String.raw`\\b(?:do not|don't|dont|never|must not|should not)\\s+(?:\\w+\\s+){0,2}${action}\\b`,
+    String.raw`\b(?:do not|don't|dont|never|must not|should not)\s+(?:\w+\s+){0,2}\${action}\b`,
     "i",
   );
-  const hinglish = new RegExp(
-    String.raw`\\b(?:mat|matt|nahi|nahin)\\s+(?:\\w+\\s+){0,2}${action}\\b`,
+  const hinglishPrefix = new RegExp(
+    String.raw`\b(?:mat|matt|nahi|nahin)\s+(?:\w+\s+){0,2}\${action}\b`,
+    "i",
+  );
+  const hinglishSuffix = new RegExp(
+    String.raw`\b(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click)\b(?:\s+\w+){0,2}\s+(?:mat|matt|nahi|nahin)\b`,
     "i",
   );
   const hindi = new RegExp(
-    String.raw`(?:मत|नहीं|ना)\\s*(?:[\\p{L}]+\\s*){0,2}${action}`,
+    String.raw`(?:मत|नहीं|ना)\s*(?:[\p{L}]+\s*){0,2}\${action}`,
     "u",
   );
 
-  return english.test(text) || hinglish.test(text) || hindi.test(text);
+  return english.test(text) ||
+    hinglishPrefix.test(text) ||
+    hinglishSuffix.test(text) ||
+    hindi.test(text);
 }
 
 /**
