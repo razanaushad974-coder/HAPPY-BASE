@@ -169,15 +169,14 @@ export class MissionEngine {
     // Status transitions are a second scheduling boundary. Do not rely on
     // callers having passed this snapshot through TaskGraphEngine first.
     this.graphEngine.buildGraph(tasks);
-    const matchingTasks = tasks.filter((task) => task.id === taskId);
-    if (matchingTasks.length !== 1) {
-      throw new Error(
-        matchingTasks.length === 0
-          ? `Task not found: ${taskId}`
-          : `Task ID is ambiguous in the supplied mission snapshot: ${taskId}`,
-      );
+    // The snapshot has already been validated for unique task IDs. Index it
+    // once so target and dependency lookups stay O(tasks + dependencies),
+    // rather than rescanning the full task list for every dependency.
+    const tasksById = new Map(tasks.map((task) => [task.id, task]));
+    const target = tasksById.get(taskId);
+    if (!target) {
+      throw new Error(`Task not found: ${taskId}`);
     }
-    const target = matchingTasks[0];
     if (target.missionId !== mission.id || !mission.taskIds.includes(taskId)) {
       throw new Error(`Task ${taskId} does not belong to mission ${mission.id}.`);
     }
@@ -206,16 +205,13 @@ export class MissionEngine {
     // The transition API is also a trust boundary: callers must not be able
     // to bypass TaskGraphEngine scheduling by starting a dependent task early.
     if (status === "RUNNING" && target.status !== "RUNNING") {
-      const dependencies = target.dependencyIds.map((dependencyId) => ({
-        id: dependencyId,
-        matches: tasks.filter((task) => task.id === dependencyId),
-      }));
-      if (dependencies.some(({ id, matches }) =>
-        matches.length !== 1 ||
-        matches[0].missionId !== mission.id ||
-        !mission.taskIds.includes(id) ||
-        matches[0].status !== "COMPLETED"
-      )) {
+      if (target.dependencyIds.some((dependencyId) => {
+        const dependency = tasksById.get(dependencyId);
+        return !dependency ||
+          dependency.missionId !== mission.id ||
+          !mission.taskIds.includes(dependencyId) ||
+          dependency.status !== "COMPLETED";
+      })) {
         throw new Error(
           `Task ${taskId} cannot run until every mission dependency is completed.`,
         );
