@@ -114,6 +114,30 @@ if (!graphEngine.hasCycle(invalidTasks)) {
   throw new Error("Cycle detection failed.");
 }
 
+// Deep persisted dependency chains must not consume the JavaScript call stack.
+const deepDependencyChain: MissionTask[] = Array.from(
+  { length: 12_000 },
+  (_, index) => ({
+    ...firstTask,
+    id: `deep-task-${index}`,
+    status: "PENDING",
+    order: index + 1,
+    dependencyIds: index === 0 ? [] : [`deep-task-${index - 1}`],
+    dependentTaskIds: [],
+  }),
+);
+if (graphEngine.hasCycle(deepDependencyChain)) {
+  throw new Error("A long acyclic dependency chain was incorrectly marked cyclic.");
+}
+const deepCycle = deepDependencyChain.map((task, index) =>
+  index === 0
+    ? { ...task, dependencyIds: ["deep-task-11999"] }
+    : task,
+);
+if (!graphEngine.hasCycle(deepCycle)) {
+  throw new Error("Cycle detection missed a cycle in a deep dependency chain.");
+}
+
 const crossMissionTasks: MissionTask[] = [
   { ...firstTask, id: "cross-mission-a", dependencyIds: [] },
   {
