@@ -166,6 +166,7 @@ export class MissionEngine {
     tasks: MissionTask[];
   } {
     assertMissionTaskSnapshot(mission, tasks);
+    const missionTaskIds = new Set(mission.taskIds);
     // Status transitions are a second scheduling boundary. Do not rely on
     // callers having passed this snapshot through TaskGraphEngine first.
     this.graphEngine.buildGraph(tasks);
@@ -177,7 +178,7 @@ export class MissionEngine {
     if (!target) {
       throw new Error(`Task not found: ${taskId}`);
     }
-    if (target.missionId !== mission.id || !mission.taskIds.includes(taskId)) {
+    if (target.missionId !== mission.id || !missionTaskIds.has(taskId)) {
       throw new Error(`Task ${taskId} does not belong to mission ${mission.id}.`);
     }
     if (target.status !== status &&
@@ -209,7 +210,7 @@ export class MissionEngine {
         const dependency = tasksById.get(dependencyId);
         return !dependency ||
           dependency.missionId !== mission.id ||
-          !mission.taskIds.includes(dependencyId) ||
+          !missionTaskIds.has(dependencyId) ||
           dependency.status !== "COMPLETED";
       })) {
         throw new Error(
@@ -296,6 +297,7 @@ export class MissionEngine {
     taskId: string,
   ): { mission: Mission; tasks: MissionTask[] } {
     assertMissionTaskSnapshot(mission, tasks);
+    const missionTaskIds = new Set(mission.taskIds);
     // Retry must not revive work from a malformed dependency graph either.
     this.graphEngine.buildGraph(tasks);
     if (mission.status !== "FAILED" && mission.status !== "BLOCKED") {
@@ -303,16 +305,12 @@ export class MissionEngine {
         `Mission ${mission.id} cannot retry tasks while in status ${mission.status}.`,
       );
     }
-    const matchingTasks = tasks.filter((item) => item.id === taskId);
-    if (matchingTasks.length !== 1) {
-      throw new Error(
-        matchingTasks.length === 0
-          ? `Task not found: ${taskId}`
-          : `Task ID is ambiguous in the supplied mission snapshot: ${taskId}`,
-      );
+    const tasksById = new Map(tasks.map((item) => [item.id, item]));
+    const task = tasksById.get(taskId);
+    if (!task) {
+      throw new Error(`Task not found: ${taskId}`);
     }
-    const task = matchingTasks[0];
-    if (task.missionId !== mission.id || !mission.taskIds.includes(taskId)) {
+    if (task.missionId !== mission.id || !missionTaskIds.has(taskId)) {
       throw new Error(`Task ${taskId} does not belong to mission ${mission.id}.`);
     }
 
