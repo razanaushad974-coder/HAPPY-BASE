@@ -132,36 +132,40 @@ export class TaskGraphEngine {
     const visiting = new Set<string>();
     const visited = new Set<string>();
 
-    const visit = (id: string): boolean => {
-      if (visiting.has(id)) {
-        return true;
-      }
-
-      if (visited.has(id)) {
-        return false;
-      }
-
-      visiting.add(id);
-
-      const task = byId.get(id);
-
-      if (task) {
-        for (const dependencyId of task.dependencyIds) {
-          if (visit(dependencyId)) {
-            return true;
-          }
-        }
-      }
-
-      visiting.delete(id);
-      visited.add(id);
-
-      return false;
-    };
-
+    // Use explicit DFS frames instead of recursive calls. Persisted mission
+    // graphs can be much deeper than the JavaScript call stack.
     for (const task of tasks) {
-      if (visit(task.id)) {
-        return true;
+      if (visited.has(task.id)) {
+        continue;
+      }
+
+      const stack: Array<{ id: string; nextDependencyIndex: number }> = [
+        { id: task.id, nextDependencyIndex: 0 },
+      ];
+      visiting.add(task.id);
+
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const current = byId.get(frame.id);
+
+        if (!current || frame.nextDependencyIndex >= current.dependencyIds.length) {
+          stack.pop();
+          visiting.delete(frame.id);
+          visited.add(frame.id);
+          continue;
+        }
+
+        const dependencyId = current.dependencyIds[frame.nextDependencyIndex];
+        frame.nextDependencyIndex += 1;
+
+        if (visiting.has(dependencyId)) {
+          return true;
+        }
+
+        if (!visited.has(dependencyId) && byId.has(dependencyId)) {
+          visiting.add(dependencyId);
+          stack.push({ id: dependencyId, nextDependencyIndex: 0 });
+        }
       }
     }
 
