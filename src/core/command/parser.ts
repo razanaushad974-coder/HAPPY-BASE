@@ -14,7 +14,7 @@ function containsAny(text: string, phrases: readonly string[]): boolean {
 }
 
 function containsNegatedAction(text: string): boolean {
-  const action = String.raw`(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click|banao|bana|badlo|badal do|bhejo|bhejna|hatao|mitao|chalao|kholo|kholna|karo|karna|बनाओ|बना दो|बनाना|बदलो|बदल दो|अपडेट|हटाओ|मिटाओ|भेजो|भेजना|चलाओ|खोलो|खोलना|बंद करो|करो|करना)`;
+  const action = String.raw`(?:create|build|make|generate|design|update|edit|modify|revise|delete|remove|send|publish|execute|run|open|close|click|banao|bana|badlo|badal do|bhejo|bhejna|hatao|hatana|mitao|mitana|badalna|chalao|chalana|kholo|kholna|karo|karna|बनाओ|बना दो|बनाना|बदलो|बदल दो|बदलना|अपडेट|हटाओ|हटाना|मिटाओ|मिटाना|भेजो|भेजना|चलाओ|चलाना|खोलो|खोलना|बंद करो|करो|करना)`;
   const english = new RegExp(
     String.raw`\b(?:do not|don't|dont|never|must not|should not)\s+(?:\w+\s+){0,2}` + action + String.raw`\b`,
     "i",
