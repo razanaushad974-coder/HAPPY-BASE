@@ -304,6 +304,7 @@ export function validateMissionTaskSnapshot(
     }
   }
 
+  const tasksByMissionId = new Map<string, MissionTask[]>();
   for (const task of tasks) {
     if (!task || typeof task !== "object" ||
         typeof task.id !== "string" || !task.id.trim()) {
@@ -315,6 +316,9 @@ export function validateMissionTaskSnapshot(
       continue;
     }
     taskById.set(task.id, task);
+    const missionTasks = tasksByMissionId.get(task.missionId) ?? [];
+    missionTasks.push(task);
+    tasksByMissionId.set(task.missionId, missionTasks);
     const mission = missionById.get(task.missionId);
     if (!mission) {
       errors.push(`Task ${task.id} references a missing mission.`);
@@ -333,7 +337,7 @@ export function validateMissionTaskSnapshot(
         errors.push(`Mission ${mission.id} declares task ${taskId} owned by another mission.`);
       }
     }
-    const missionTasks = [...taskById.values()].filter((task) => task.missionId === mission.id);
+    const missionTasks = tasksByMissionId.get(mission.id) ?? [];
     if (missionTasks.length > 0) {
       const graphValidation = new TaskGraphEngine().validate(missionTasks);
       errors.push(...graphValidation.errors.map((error) => `Mission ${mission.id}: ${error}`));
