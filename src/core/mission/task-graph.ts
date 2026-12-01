@@ -336,6 +336,52 @@ export function validateMissionTaskSnapshot(
     } else if (mission.taskIds.length > 0) {
       errors.push(`Mission ${mission.id} has no persisted tasks for its declared graph.`);
     }
+
+    // Mission aggregate fields are part of the durable scheduler trust
+    // boundary. Do not select work from a graph whose cached roots, outcome
+    // indexes, or progress disagree with the persisted task rows.
+    const matchesIds = (actual: unknown, expected: string[]): boolean => {
+      if (!Array.isArray(actual) ||
+          actual.some((id) => typeof id !== "string" || !id.trim())) {
+        return false;
+      }
+      const actualIds = new Set(actual);
+      return actualIds.size === actual.length &&
+        actualIds.size === expected.length &&
+        expected.every((id) => actualIds.has(id));
+    };
+    const expectedRoots = missionTasks
+      .filter((task) => Array.isArray(task.dependencyIds) && task.dependencyIds.length === 0)
+      .map((task) => task.id);
+    const expectedCompleted = missionTasks
+      .filter((task) => task.status === "COMPLETED")
+      .map((task) => task.id);
+    const expectedFailed = missionTasks
+      .filter((task) => task.status === "FAILED")
+      .map((task) => task.id);
+    const expectedBlocked = missionTasks
+      .filter((task) => task.status === "BLOCKED")
+      .map((task) => task.id);
+    const expectedProgress = missionTasks.length === 0
+      ? 0
+      : Math.round((expectedCompleted.length / missionTasks.length) * 100);
+
+    if (!matchesIds(mission.rootTaskIds, expectedRoots)) {
+      errors.push(`Mission ${mission.id} root task index does not match its dependency graph.`);
+    }
+    if (!matchesIds(mission.completedTaskIds, expectedCompleted)) {
+      errors.push(`Mission ${mission.id} completed task index does not match task statuses.`);
+    }
+    if (!matchesIds(mission.failedTaskIds, expectedFailed)) {
+      errors.push(`Mission ${mission.id} failed task index does not match task statuses.`);
+    }
+    if (!matchesIds(mission.blockedTaskIds, expectedBlocked)) {
+      errors.push(`Mission ${mission.id} blocked task index does not match task statuses.`);
+    }
+    if (!Number.isInteger(mission.progressPercent) ||
+        mission.progressPercent !== expectedProgress) {
+      errors.push(`Mission ${mission.id} progress does not match completed task count.`);
+    }
   }
 
   return { valid: errors.length === 0, errors };
