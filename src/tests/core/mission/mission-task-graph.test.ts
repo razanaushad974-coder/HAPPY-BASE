@@ -378,6 +378,11 @@ const invalidDurableSnapshots: Array<[string, typeof readySnapshot.graph.tasks, 
   ["missing declared task", readySnapshot.graph.tasks.slice(0, -1), readySnapshot.mission],
   ["duplicate declared task ID", readySnapshot.graph.tasks, { ...readySnapshot.mission, taskIds: [...readySnapshot.mission.taskIds, readySnapshot.mission.taskIds[0]] }],
   ["invalid dependency graph", readySnapshot.graph.tasks.map((task, index) => index === 1 ? { ...task, dependencyIds: ["missing-dependency"] } : task), readySnapshot.mission],
+  ["stale root task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, rootTaskIds: [] }],
+  ["stale completed task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, completedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale failed task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, failedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale blocked task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, blockedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale mission progress", readySnapshot.graph.tasks, { ...readySnapshot.mission, progressPercent: 100 }],
 ];
 for (const [label, durableTasks, durableMission] of invalidDurableSnapshots) {
   if (validateMissionTaskSnapshot([durableMission], durableTasks).valid) {
