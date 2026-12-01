@@ -49,6 +49,9 @@ const negatedCases = [
   "file delete mat karna",
   "report mat bhejo",
   "फाइल मत हटाओ",
+  "फाइल मत हटाना",
+  "फाइल मत मिटाना",
+  "फाइल मत बदलना",
   "रिपोर्ट नहीं भेजना",
 ] as const;
 
