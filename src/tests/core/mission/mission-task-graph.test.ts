@@ -877,7 +877,7 @@ if (!duplicateExecutionIdentityDenied) {
 // recovery must request reconciliation rather than choosing one arbitrarily.
 const multipleTaskExecutions = assessMissionRecovery(
   recoveryMission,
-  [recoveryTask],
+  activeRecoveryTasks,
   [
     { id: "execution-attempt-a", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "RUNNING" },
     { id: "execution-attempt-b", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "COMPLETED" },
