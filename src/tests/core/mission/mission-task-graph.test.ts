@@ -873,6 +873,21 @@ if (!duplicateExecutionIdentityDenied) {
   throw new Error("Recovery assessment accepted duplicate execution record identities.");
 }
 
+// Multiple distinct execution records for one active task are ambiguous;
+// recovery must request reconciliation rather than choosing one arbitrarily.
+const multipleTaskExecutions = assessMissionRecovery(
+  recoveryMission,
+  [recoveryTask],
+  [
+    { id: "execution-attempt-a", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "RUNNING" },
+    { id: "execution-attempt-b", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "COMPLETED" },
+  ],
+);
+if (multipleTaskExecutions[0]?.disposition !== "RECONCILIATION_REQUIRED" ||
+    multipleTaskExecutions[0]?.reason !== "MULTIPLE_EXECUTION_RECORDS") {
+  throw new Error("Recovery assessment selected one of multiple execution records for an active task.");
+}
+
 const malformedMissionRecoveryDenied = (() => {
   try {
     assessMissionRecovery(null as never, [], []);
