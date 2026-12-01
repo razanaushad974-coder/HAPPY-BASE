@@ -101,6 +101,15 @@ export function assessMissionRecovery(
     throw new Error("Mission recovery received malformed, duplicate, or out-of-scope execution data.");
   }
 
+  // Index executions once. Filtering the full execution list for every task
+  // makes recovery quadratic for large persisted missions.
+  const executionsByTaskId = new Map<string, MissionRecoveryExecution[]>();
+  for (const execution of executions) {
+    const taskExecutions = executionsByTaskId.get(execution.taskId) ?? [];
+    taskExecutions.push(execution);
+    executionsByTaskId.set(execution.taskId, taskExecutions);
+  }
+
   return tasks.map((task) => {
     if (task.status !== "RUNNING" && task.status !== "VERIFYING") {
       return {
@@ -111,9 +120,7 @@ export function assessMissionRecovery(
       };
     }
 
-    const matches = executions.filter((execution) =>
-      execution.missionId === mission.id && execution.taskId === task.id
-    );
+    const matches = executionsByTaskId.get(task.id) ?? [];
     if (matches.length === 0) {
       return {
         missionId: mission.id,
