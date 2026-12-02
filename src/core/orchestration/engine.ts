@@ -171,6 +171,7 @@ export class HappyOrchestrationEngine {
                 ".happy-state",
                 "orchestration-state.json",
             );
+    }
 
     private getLocalPersistence(): PersistenceService {
         if (!this.persistence) {
@@ -180,9 +181,6 @@ export class HappyOrchestrationEngine {
         }
 
         return this.persistence;
-    }
-
-
     }
 
     /**
