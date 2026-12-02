@@ -326,7 +326,7 @@ export class HappyOrchestrationEngine {
                 request.workspaceId,
                 request.userId,
                 this.persistenceFile,
-                this.persistence,
+                this.getLocalPersistence(),
             );
 
         const memoryKey =
