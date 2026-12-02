@@ -94,8 +94,9 @@ export class HappyOrchestrationEngine {
     private readonly mission: MissionOrchestrator;
     private readonly execution: ExecutionEngine;
 
-    private readonly persistence: PersistenceService;
     private readonly persistenceFile: string;
+
+    private persistence?: PersistenceService;
 
     constructor(
         persistenceFile?: string,
@@ -171,12 +172,17 @@ export class HappyOrchestrationEngine {
                 "orchestration-state.json",
             );
 
-        this.persistence =
-            new PersistenceService(
-                new JsonFileStateAdapter(
-                    this.persistenceFile,
-                ),
+    private getLocalPersistence(): PersistenceService {
+        if (!this.persistence) {
+            this.persistence = new PersistenceService(
+                new JsonFileStateAdapter(this.persistenceFile),
             );
+        }
+
+        return this.persistence;
+    }
+
+
     }
 
     /**
@@ -267,7 +273,7 @@ export class HappyOrchestrationEngine {
 
         const state =
             createHappyStateStore(
-                this.persistence,
+                this.getLocalPersistence(),
                 request.organizationId,
                 request.workspaceId,
                 request.userId,
