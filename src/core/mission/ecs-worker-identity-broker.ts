@@ -129,7 +129,7 @@ export function matchesExpectedTaskRole(principalArn:string,roleArn:string):bool
   const match=roleArn.match(/^arn:(aws(?:-[a-z]+)?):iam::(\d{12}):role\/(.+)$/);
   if(!match)return false;
   const [,partition,account,rolePath]=match;
-  const assumedPrefix=`arn:${partition}:sts::${account}:assumed-role/${rolePath}/`;
+  const roleName=rolePath.split("/").at(-1);\n  if(!roleName)return false;\n  const assumedPrefix=`arn:${partition}:sts::${account}:assumed-role/${roleName}/`;
   return principalArn.startsWith(assumedPrefix)&&principalArn.length>assumedPrefix.length&&
     !principalArn.slice(assumedPrefix.length).includes("/");
 }
