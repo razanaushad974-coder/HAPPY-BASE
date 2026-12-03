@@ -52,6 +52,12 @@ $role$;
 GRANT happy_worker_tenant_persistence_rpc_owner TO postgres;
 
 GRANT USAGE ON SCHEMA private, public TO happy_worker_tenant_persistence_rpc_owner;
+
+-- The scope-policy helper is owned by happy_worker_registry_owner. The
+-- persistence function owner must be allowed to invoke it from each SECURITY
+-- DEFINER CRUD RPC; the helper itself still derives identity from session_user.
+GRANT EXECUTE ON FUNCTION private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
+  TO happy_worker_tenant_persistence_rpc_owner;
 GRANT EXECUTE ON FUNCTION private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   TO happy_worker_tenant_persistence_rpc_owner;
 
