@@ -56,6 +56,8 @@ The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes 
 
 This is source-level composition only. The real `happy_worker_dispatch` PostgreSQL principal, approved tenant-persistence grants/RPC, concrete provider credentials/adapter, ECR image, task definition and service remain unprovisioned.
 
+The ECS host now rejects startup before reading the database secret unless all six tenant-persistence operations are present, the dispatch provider explicitly declares idempotency-key support, and any reconciliation reader has the same provider ID and idempotency contract. Invalid dependency wiring closes the AWS SDK clients and does not create a pool. CI also runs the PostgreSQL tenant-grant source tests and the SQL draft contract test; the latter confirms the candidate function remains ungranted, so passing CI is not evidence of a deployed or enabled RPC.
+
 `src/core/mission/ecs-worker-runtime-environment.ts` validates the complete worker-owned environment contract (same-region exact secret ARN, same-origin HTTPS broker endpoints, pinned identity metadata, exact DB hostname allowlist, dedicated `happy_worker_*` login, explicit bounded operation/tenant/poll/batch settings). Missing or malformed settings return `NOT_CONFIGURED`; no production/staging identifiers or permissive defaults are synthesized. Its contract tests are included in `test:ecs-worker-identity`.
 
 ## Worker task-definition gate
