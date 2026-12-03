@@ -24,7 +24,8 @@ export interface EcsIdentityBrokerConfig {
   readonly randomBytes?: (size: number) => Uint8Array;
 }
 export interface ApiGatewayRestEvent {
-  readonly path?: string;\n  readonly resource?: string;
+  readonly path?: string;
+  readonly resource?: string;
   readonly httpMethod?: string;
   readonly body?: string | null;
   readonly requestContext?: { readonly identity?: { readonly userArn?: string | null } };
@@ -129,7 +130,9 @@ export function matchesExpectedTaskRole(principalArn:string,roleArn:string):bool
   const match=roleArn.match(/^arn:(aws(?:-[a-z]+)?):iam::(\d{12}):role\/(.+)$/);
   if(!match)return false;
   const [,partition,account,rolePath]=match;
-  const roleName=rolePath.split("/").at(-1);\n  if(!roleName)return false;\n  const assumedPrefix=`arn:${partition}:sts::${account}:assumed-role/${roleName}/`;
+  const roleName=rolePath.split("/").at(-1);
+  if(!roleName)return false;
+  const assumedPrefix=`arn:${partition}:sts::${account}:assumed-role/${roleName}/`;
   return principalArn.startsWith(assumedPrefix)&&principalArn.length>assumedPrefix.length&&
     !principalArn.slice(assumedPrefix.length).includes("/");
 }
