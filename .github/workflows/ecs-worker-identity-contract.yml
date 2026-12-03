@@ -19,6 +19,7 @@ on:
       - "src/core/mission/ecs-worker-identity-broker.ts"
       - "src/core/mission/ecs-worker-identity-broker-lambda.ts"
       - "src/core/mission/ecs-worker-identity-broker.test.ts"
+      - "src/core/mission/jwks-oidc-worker-credential-verifier.ts"
       - "infra/aws/ecs-worker-staging/**"
       - "docs/security/ecs-fargate-worker-identity-and-secrets-contract.md"
       - "docs/architecture/adr-node-worker-host-aws-ecs-fargate.md"
