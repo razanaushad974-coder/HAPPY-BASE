@@ -2,12 +2,13 @@ import { defaultProvider } from "@aws-sdk/credential-provider-node";
 import { Hash } from "@smithy/hash-node";
 
 class Sha256 extends Hash {
-  constructor(secret?: string | Uint8Array) {
+  constructor(secret?: SourceData) {
     super("sha256", secret);
   }
 }
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
+import type { SourceData } from "@smithy/types";
 import type { AwsIamSignedJsonClient } from "./ecs-broker-worker-credential-source";
 
 /**
