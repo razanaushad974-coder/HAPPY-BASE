@@ -2,10 +2,8 @@ import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-
 import type { PgPoolLike } from "../persistence/adapters/postgres-tenant-adapter";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
-import {
-  runNodePostgresWorkerHost,
-  type NodePostgresWorkerRuntimeConfig,
-} from "./node-postgres-worker-host";
+import { runNodePostgresWorkerHost } from "./node-postgres-worker-host";
+import type { NodePostgresWorkerRuntimeConfig } from "./node-postgres-happy-worker";
 import type { NodeWorkerOperation } from "./node-worker-scheduler";
 import type {
   NodeWorkerPoolLifecycle,
