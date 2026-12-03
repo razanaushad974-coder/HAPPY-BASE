@@ -339,19 +339,18 @@ export class HappyOrchestrationEngine {
             )).map((record) => record.data)
             : undefined;
 
-        const existingMemory = durableMemories
-            ? durableMemories.filter((memory) =>
-                memory.userId === request.userId &&
-                memory.workspaceId === request.workspaceId &&
-                memory.key.toLowerCase() === memoryKey.toLowerCase() &&
-                (!memory.expiresAt || Date.parse(memory.expiresAt) > Date.now()),
-            ).slice(0, 1)
-            : await persistentMemory!.search({
+        // Pipeline commands are already persisted as COMMAND records in durable
+        // tenant mode. Do not duplicate them as SESSION memory: that scope has no
+        // durable session identity and is intentionally rejected by the
+        // tenant-persistent memory service. Local mode retains its session memory.
+        const existingMemory = persistentMemory
+            ? await persistentMemory.search({
                 userId: request.userId,
                 workspaceId: request.workspaceId,
                 key: memoryKey,
                 limit: 1,
-            });
+            })
+            : [];
 
         const commandMemory = existingMemory[0] ?? (() => {
             const now = new Date().toISOString();
@@ -371,26 +370,17 @@ export class HappyOrchestrationEngine {
             return memory;
         })();
 
-        if (!existingMemory.length) {
-            if (durableTenantScope && this.tenantPersistence) {
-                await this.tenantPersistence.create(
-                    durableTenantScope,
-                    "MEMORY",
-                    commandMemory.id,
-                    commandMemory,
-                );
-            } else {
-                await persistentMemory!.remember({
-                    type: "EPISODIC",
-                    scope: "SESSION",
-                    userId: request.userId,
-                    workspaceId: request.workspaceId,
-                    key: memoryKey,
-                    value: request.command,
-                    confidence: "HIGH",
-                    source: "PIPELINE_COMMAND",
-                });
-            }
+        if (!durableTenantScope && !existingMemory.length) {
+            await persistentMemory!.remember({
+                type: "EPISODIC",
+                scope: "SESSION",
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                key: memoryKey,
+                value: request.command,
+                confidence: "HIGH",
+                source: "PIPELINE_COMMAND",
+            });
         }
 
         const memoryContext = durableMemories
@@ -412,17 +402,15 @@ export class HappyOrchestrationEngine {
             .map((memory) => `${memory.key}: ${memory.value}`)
             .join("\n");
 
-        const memoryCount = durableMemories
-            ? durableMemories.length
-            : await persistentMemory!.count();
-
         addStage({
             stage: "MEMORY",
             status: "COMPLETED",
-            summary:
-                "Persistent memory loaded and pipeline command retained.",
-            referenceId:
-                commandMemory.id,
+            summary: durableTenantScope
+                ? "Tenant memory loaded; pipeline command retained as a durable COMMAND record."
+                : "Persistent memory loaded and pipeline command retained.",
+            referenceId: durableTenantScope
+                ? commandResult.command.id
+                : commandMemory.id,
         });
 
         // ==================================================
