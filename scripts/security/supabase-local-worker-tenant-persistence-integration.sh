@@ -185,6 +185,31 @@ expect_denied "stale CAS update" -c "SELECT private.happy_worker_update_tenant_r
 expect_denied "cross-tenant selector" -c "SELECT private.happy_worker_get_tenant_record('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','$workspace_id','$user_id','PROJECT','$record_id')"
 expect_denied "unbounded list" -c "SELECT count(*) FROM private.happy_worker_list_tenant_records('$org_id','$workspace_id','$user_id',NULL,501)"
 expect_denied "verification record create" -c "SELECT private.happy_worker_create_tenant_record('$org_id','$workspace_id','$user_id','EVIDENCE','forbidden','{}'::jsonb)"
+# Independently revoke the exact worker->tenant grant, then the worker principal.
+# Both must be re-evaluated on the next fresh TCP operation.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" -v org_id="$org_id" <<'SQL'
+UPDATE private.happy_worker_tenant_grants
+   SET enabled = false
+ WHERE worker_principal_id = :'principal_id'
+   AND organization_id = :'org_id';
+SQL
+expect_denied "disabled tenant grant" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_tenant_grants
+   SET enabled = true
+ WHERE worker_principal_id = :'principal_id';
+UPDATE private.happy_worker_principal_registry
+   SET enabled = false
+ WHERE worker_principal_id = :'principal_id';
+SQL
+expect_denied "disabled worker principal" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET enabled = true
+ WHERE worker_principal_id = :'principal_id';
+SQL
 expect_denied "direct table read" -c "SELECT count(*) FROM public.happy_tenant_records"
 
 deleted="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
