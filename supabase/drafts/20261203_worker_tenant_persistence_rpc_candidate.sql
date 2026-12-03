@@ -58,8 +58,7 @@ GRANT USAGE ON SCHEMA private, public TO happy_worker_tenant_persistence_rpc_own
 -- DEFINER CRUD RPC; the helper itself still derives identity from session_user.
 GRANT EXECUTE ON FUNCTION private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   TO happy_worker_tenant_persistence_rpc_owner;
-GRANT EXECUTE ON FUNCTION private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
-  TO happy_worker_tenant_persistence_rpc_owner;
+
 
 -- Row-level scope predicate is independently re-evaluated by PostgreSQL.
 DROP POLICY IF EXISTS happy_worker_tenant_persistence_select
