@@ -80,6 +80,15 @@ async function main():Promise<void>{
   assert.equal(verified.subject,"happy:worker:staging");
   assert.equal(verified.issuer,"https://broker.staging.example");
   assert.deepEqual(verified.capabilities,["DATABASE","VERIFY"]);
+  const capabilityMismatchVerifier=new JwksOidcWorkerCredentialVerifier({
+    issuer:"https://broker.staging.example",audience:"happy-worker-staging",
+    jwksUri:"https://broker.staging.example/jwks",environment:"staging",
+    expectedSubject:"happy:worker:staging",
+    expectedWorkloadClaims:{ownerId:"staging-owner",projectId:"happy-worker",environment:"staging"},
+    maxTokenLifetimeSeconds:300,capabilities:["DATABASE"],now:()=>now,
+  },async()=>({ok:true,status:200,json:async()=>parse(jwks)}));
+  assert.equal(await capabilityMismatchVerifier.verifyCredential(credential),null,
+    "signed capabilities must match the server-side verifier allowlist");
 
   const replay=await broker.handle(event("/credential",{
     protocol:"happy-worker-identity-v1",challengeId:challenge.challengeId,nonce:challenge.nonce,
