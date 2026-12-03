@@ -88,7 +88,7 @@ jobs:
         run: npx tsc --noEmit --pretty false
 
       - name: Validate staging broker CloudFormation YAML syntax
-        run: ruby -e 'require "yaml"; YAML.parse_file("infra/aws/ecs-worker-staging/broker-template.yaml")'
+        run: ruby -e 'require "yaml"; ARGV.each { |path| YAML.parse_file(path) }' infra/aws/ecs-worker-staging/broker-template.yaml infra/aws/ecs-worker-staging/worker-execution-role-template.yaml
 
       - name: Set up AWS SAM CLI
         uses: aws-actions/setup-sam@v2
