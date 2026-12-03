@@ -9,9 +9,12 @@ import { PersistentMemoryService } from "../memory/persistent-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
 import { MissionOrchestrator } from "../mission/orchestrator";
 import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-runtime-composition";
+import type { TrustedSemanticAttestationAuthority } from "../verification/semantic-attestation";
 import { MissionEngine } from "../mission/mission-engine";
 import { TaskGraphEngine } from "../mission/task-graph";
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
+import type { EntityType } from "../persistence/types";
+import type { HappyMemory } from "../memory/types";
 
 import {
     ExecutionAdapterRegistry,
@@ -91,17 +94,24 @@ export class HappyOrchestrationEngine {
     private readonly mission: MissionOrchestrator;
     private readonly execution: ExecutionEngine;
 
-    private readonly persistence: PersistenceService;
     private readonly persistenceFile: string;
+
+    private persistence?: PersistenceService;
 
     constructor(
         persistenceFile?: string,
         private readonly approvalVerifier?: PipelineApprovalVerifier,
         private readonly tenantPersistence?: AsyncTenantPersistenceAdapter,
         workerRuntimeDependencies: WorkerRuntimeCompositionDependencies | null = null,
+        semanticAttestationAuthority: TrustedSemanticAttestationAuthority | null = null,
     ) {
         this.reasoning = new ReasoningOrchestrator();
-        this.mission = new MissionOrchestrator(workerRuntimeDependencies);
+        // Trusted verifier keys must be supplied by server-owned configuration;
+        // request payloads and client-controlled settings are never trusted here.
+        this.mission = new MissionOrchestrator(
+            workerRuntimeDependencies,
+            semanticAttestationAuthority,
+        );
 
         const registry =
             new ExecutionAdapterRegistry();
@@ -161,13 +171,16 @@ export class HappyOrchestrationEngine {
                 ".happy-state",
                 "orchestration-state.json",
             );
+    }
 
-        this.persistence =
-            new PersistenceService(
-                new JsonFileStateAdapter(
-                    this.persistenceFile,
-                ),
+    private getLocalPersistence(): PersistenceService {
+        if (!this.persistence) {
+            this.persistence = new PersistenceService(
+                new JsonFileStateAdapter(this.persistenceFile),
             );
+        }
+
+        return this.persistence;
     }
 
     /**
@@ -211,13 +224,75 @@ export class HappyOrchestrationEngine {
             stages.push(stage);
         };
 
+        // A configured durable adapter changes the persistence contract for this
+        // request. Reject an absent or mismatched verified principal before the
+        // legacy JSON-file state store or local memory can receive user data.
+        const trustedContextMatchesRequest =
+            trustedContext !== undefined &&
+            trustedContext.organizationId === request.organizationId &&
+            trustedContext.workspaceId === request.workspaceId &&
+            trustedContext.authenticatedActorUserId.trim().length > 0;
+
+        const durableTenantScope =
+            this.tenantPersistence &&
+            trustedContextMatchesRequest &&
+            request.userId !== undefined &&
+            request.userId === trustedContext.authenticatedActorUserId
+                ? {
+                    organizationId: trustedContext.organizationId,
+                    workspaceId: trustedContext.workspaceId,
+                    userId: trustedContext.authenticatedActorUserId,
+                }
+                : undefined;
+
+        if (this.tenantPersistence && !durableTenantScope) {
+            const summary = "Durable mode requires a verified actor matching the request principal and exact tenant scope.";
+            addStage({
+                stage: "PERSIST",
+                status: "NOT_YET_CONNECTED",
+                summary,
+            });
+            return {
+                requestId: request.id,
+                status: "NOT_YET_CONNECTED",
+                currentStage: "PERSIST",
+                trace: {
+                    requestId: request.id,
+                    stages,
+                    currentStage: "PERSIST",
+                    status: "NOT_YET_CONNECTED",
+                    startedAt,
+                    completedAt: new Date().toISOString(),
+                },
+                evidenceIds: [],
+                persisted: false,
+            };
+        }
+
         const state =
             createHappyStateStore(
-                this.persistence,
+                this.getLocalPersistence(),
                 request.organizationId,
                 request.workspaceId,
                 request.userId,
             );
+
+        const createRecord = async <T>(
+            entityType: EntityType,
+            id: string,
+            data: T,
+        ): Promise<void> => {
+            if (durableTenantScope && this.tenantPersistence) {
+                await this.tenantPersistence.create(
+                    durableTenantScope,
+                    entityType,
+                    id,
+                    data,
+                );
+                return;
+            }
+            await state.repository<T>(entityType).create(id, data, request.userId);
+        };
 
         // ==================================================
         // COMMAND
@@ -238,89 +313,104 @@ export class HappyOrchestrationEngine {
                 commandResult.command.id,
         });
 
-        await state.repository("COMMAND").create(
-            commandResult.command.id,
-            commandResult.command,
-            request.userId,
-        );
+        await createRecord("COMMAND", commandResult.command.id, commandResult.command);
 
         // ==================================================
         // MEMORY
         // ==================================================
 
-        const persistentMemory =
-            new PersistentMemoryService(
+        const persistentMemory = durableTenantScope && this.tenantPersistence
+            ? null
+            : new PersistentMemoryService(
                 request.organizationId,
                 request.workspaceId,
                 request.userId,
                 this.persistenceFile,
-                this.persistence,
+                this.getLocalPersistence(),
             );
 
         const memoryKey =
             `pipeline:${request.id}`;
 
-        const existingMemory =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                key:
-                    memoryKey,
-                limit:
-                    1,
-            });
+        const durableMemories = durableTenantScope && this.tenantPersistence
+            ? (await this.tenantPersistence.list<HappyMemory>(
+                durableTenantScope,
+                { entityType: "MEMORY", limit: 500 },
+            )).map((record) => record.data)
+            : undefined;
 
-        const commandMemory =
-            existingMemory[0] ??
-            await persistentMemory.remember({
-                type:
-                    "EPISODIC",
-                scope:
-                    "SESSION",
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                key:
-                    memoryKey,
-                value:
-                    request.command,
-                confidence:
-                    "HIGH",
-                source:
-                    "PIPELINE_COMMAND",
-            });
+        // Pipeline commands are already persisted as COMMAND records in durable
+        // tenant mode. Do not duplicate them as SESSION memory: that scope has no
+        // durable session identity and is intentionally rejected by the
+        // tenant-persistent memory service. Local mode retains its session memory.
+        const existingMemory = persistentMemory
+            ? await persistentMemory.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                key: memoryKey,
+                limit: 1,
+            })
+            : [];
 
-        const memoryContext =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                limit:
-                    20,
-            });
+        const commandMemory = existingMemory[0] ?? (() => {
+            const now = new Date().toISOString();
+            const memory: HappyMemory = {
+                id: `mem_${request.id}`,
+                type: "EPISODIC",
+                scope: "SESSION",
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                key: memoryKey,
+                value: request.command,
+                confidence: "HIGH",
+                source: "PIPELINE_COMMAND",
+                createdAt: now,
+                updatedAt: now,
+            };
+            return memory;
+        })();
 
-        const memorySummary =
-            memoryContext
-                .map(
-                    (memory) =>
-                        `${memory.key}: ${memory.value}`,
+        if (!durableTenantScope && !existingMemory.length) {
+            await persistentMemory!.remember({
+                type: "EPISODIC",
+                scope: "SESSION",
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                key: memoryKey,
+                value: request.command,
+                confidence: "HIGH",
+                source: "PIPELINE_COMMAND",
+            });
+        }
+
+        const memoryContext = durableMemories
+            ? durableMemories
+                .filter((memory) =>
+                    memory.userId === request.userId &&
+                    memory.workspaceId === request.workspaceId &&
+                    (!memory.expiresAt || Date.parse(memory.expiresAt) > Date.now()),
                 )
-                .join("\n");
+                .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+                .slice(0, 20)
+            : await persistentMemory!.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                limit: 20,
+            });
 
-        const memoryCount =
-            await persistentMemory.count();
+        const memorySummary = memoryContext
+            .map((memory) => `${memory.key}: ${memory.value}`)
+            .join("\n");
 
         addStage({
             stage: "MEMORY",
             status: "COMPLETED",
-            summary:
-                "Persistent memory loaded and pipeline command retained.",
-            referenceId:
-                commandMemory.id,
+            summary: durableTenantScope
+                ? "Tenant memory loaded; pipeline command retained as a durable COMMAND record."
+                : "Persistent memory loaded and pipeline command retained.",
+            referenceId: durableTenantScope
+                ? commandResult.command.id
+                : commandMemory.id,
         });
 
         // ==================================================
@@ -436,11 +526,7 @@ contextSummary:
                 plan.id,
         });
 
-        await state.mission().create(
-            `plan-${plan.id}`,
-            plan,
-            request.userId,
-        );
+        await createRecord("MISSION", `plan-${plan.id}`, plan);
 
         // ==================================================
         // APPROVAL
@@ -453,49 +539,6 @@ contextSummary:
             );
 
         const requesterUserId = request.userId;
-
-        const trustedContextMatchesRequest =
-            trustedContext !== undefined &&
-            trustedContext.organizationId === request.organizationId &&
-            trustedContext.workspaceId === request.workspaceId &&
-            trustedContext.authenticatedActorUserId.trim().length > 0;
-
-        // Durable pipeline mode binds persistence to the verified current actor.
-        // A caller-supplied request.userId is never accepted as the database principal.
-        const durableTenantScope =
-            this.tenantPersistence &&
-            trustedContextMatchesRequest &&
-            requesterUserId !== undefined &&
-            requesterUserId === trustedContext.authenticatedActorUserId
-                ? {
-                    organizationId: trustedContext.organizationId,
-                    workspaceId: trustedContext.workspaceId,
-                    userId: trustedContext.authenticatedActorUserId,
-                }
-                : undefined;
-
-        if (this.tenantPersistence && !durableTenantScope) {
-            addStage({
-                stage: "PERSIST",
-                status: "NOT_YET_CONNECTED",
-                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
-            });
-            return {
-                requestId: request.id,
-                status: "NOT_YET_CONNECTED",
-                currentStage: "PERSIST",
-                trace: {
-                    requestId: request.id,
-                    stages,
-                    currentStage: "PERSIST",
-                    status: "NOT_YET_CONNECTED",
-                    startedAt,
-                    completedAt: new Date().toISOString(),
-                },
-                evidenceIds: [],
-                persisted: false,
-            };
-        }
 
         let verifiedApproval = false;
 
@@ -546,28 +589,15 @@ contextSummary:
                     "Founder approval required before execution.",
             });
 
-            await state.approval().create(
-                `approval-${request.id}`,
-                approvalRecord,
-                request.userId,
-            );
+            await createRecord("APPROVAL", `approval-${request.id}`, approvalRecord);
 
-            await state.audit().create(
-                `audit-${request.id}`,
-                {
-                    event:
-                        "PIPELINE_WAITING_APPROVAL",
-                    requestId:
-                        request.id,
-                    planId:
-                        plan.id,
-                    stage:
-                        "APPROVAL",
-                    createdAt:
-                        new Date().toISOString(),
-                },
-                request.userId,
-            );
+            await createRecord("AUDIT_EVENT", `audit-${request.id}`, {
+                event: "PIPELINE_WAITING_APPROVAL",
+                requestId: request.id,
+                planId: plan.id,
+                stage: "APPROVAL",
+                createdAt: new Date().toISOString(),
+            });
 
             addStage({
                 stage: "PERSIST",
@@ -612,20 +642,12 @@ contextSummary:
         });
 
         if (approvalRequired) {
-            await state.approval().create(
-                `approval-${request.id}`,
-                {
-                    requestId:
-                        request.id,
-                    planId:
-                        plan.id,
-                    status:
-                        "APPROVED",
-                    approvedAt:
-                        new Date().toISOString(),
-                },
-                request.userId,
-            );
+            await createRecord("APPROVAL", `approval-${request.id}`, {
+                requestId: request.id,
+                planId: plan.id,
+                status: "APPROVED",
+                approvedAt: new Date().toISOString(),
+            });
         }
 
         // ==================================================
@@ -687,20 +709,12 @@ contextSummary:
                     missionSnapshot.mission.id,
             });
 
-            await state.audit().create(
-                `audit-${request.id}-blocked`,
-                {
-                    event:
-                        "TASK_GRAPH_BLOCKED",
-                    requestId:
-                        request.id,
-                    missionId:
-                        missionSnapshot.mission.id,
-                    createdAt:
-                        new Date().toISOString(),
-                },
-                request.userId,
-            );
+            await createRecord("AUDIT_EVENT", `audit-${request.id}-blocked`, {
+                event: "TASK_GRAPH_BLOCKED",
+                requestId: request.id,
+                missionId: missionSnapshot.mission.id,
+                createdAt: new Date().toISOString(),
+            });
 
             return {
                 requestId:
@@ -982,6 +996,14 @@ contextSummary:
                 };
                 verificationRequestId = verificationRequest.id;
 
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "VERIFICATION_REQUEST",
+                        verificationRequest.id,
+                        verificationRequest,
+                    );
+                }
+
                 const executionEvidence =
                     evidenceService.capture({
                         verificationRequestId:
@@ -1006,11 +1028,27 @@ contextSummary:
                         isPrimary: true,
                     });
 
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "EVIDENCE",
+                        executionEvidence.id,
+                        executionEvidence,
+                    );
+                }
+
                 const verificationResult =
                     verificationEngine.verify(
                         verificationRequest,
                         [executionEvidence.id],
                     );
+
+                if (durableTenantScope && this.tenantPersistence) {
+                    await createRecord(
+                        "VERIFICATION",
+                        verificationResult.id,
+                        verificationResult,
+                    );
+                }
 
                 if (!durableTenantScope || !this.tenantPersistence) {
                     await state.verification().create(
@@ -1186,24 +1224,20 @@ contextSummary:
             persisted: true,
         };
 
-        await state.audit().create(
-            `audit-final-${request.id}`,
-            {
-                event: "PIPELINE_FINALIZED",
-                requestId: request.id,
-                finalStatus,
-                missionId: currentMission.id,
-                planId: plan.id,
-                executionRequestId,
-                verificationRequestId,
-                completedTaskIds: currentMission.completedTaskIds,
-                blockedTaskIds: currentMission.blockedTaskIds,
-                failedTaskIds: currentMission.failedTaskIds,
-                trace: finalResult.trace,
-                createdAt: new Date().toISOString(),
-            },
-            request.userId,
-        );
+        await createRecord("AUDIT_EVENT", `audit-final-${request.id}`, {
+            event: "PIPELINE_FINALIZED",
+            requestId: request.id,
+            finalStatus,
+            missionId: currentMission.id,
+            planId: plan.id,
+            executionRequestId,
+            verificationRequestId,
+            completedTaskIds: currentMission.completedTaskIds,
+            blockedTaskIds: currentMission.blockedTaskIds,
+            failedTaskIds: currentMission.failedTaskIds,
+            trace: finalResult.trace,
+            createdAt: new Date().toISOString(),
+        });
 
         return finalResult;
     }

@@ -189,12 +189,17 @@ export class WorkspaceService {
         const failedMission =
             this.currentMission?.status === "FAILED";
 
+        // A configured identity alone is not evidence that the workspace
+        // runtime, persistence, or providers are healthy. Keep health unknown
+        // until there is an observed mission to evaluate.
         const health =
             blockedMission
                 ? "BLOCKED"
                 : failedMission
                     ? "DEGRADED"
-                    : "HEALTHY";
+                    : this.currentMission
+                        ? "HEALTHY"
+                        : "UNKNOWN";
 
         return {
             identity: {
