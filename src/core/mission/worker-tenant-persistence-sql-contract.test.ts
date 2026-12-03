@@ -24,7 +24,7 @@ assert.match(tenantSchema, /create table public\.happy_tenant_records/i);
 assert.match(tenantSchema, /constraint happy_tenant_records_pk primary key/i);
 assert.match(tenantSchema, /jsonb_typeof\(data\) = 'object'/i);
 assert.match(workerRegistry, /session_user::text/i);
-assert.match(workerPrivileges, /function private\.happy_worker_tenant_scope_policy\([\s\S]*?p_required_capability text\)/i);
+assert.match(workerPrivileges, /create or replace function private\.happy_worker_tenant_scope_policy\([\s\S]*?p_required_capability text\)/i);
 assert.match(
   workerPrivileges,
   /happy_require_worker_tenant_scope\([\s\S]*?p_organization_id,[\s\S]*?p_workspace_id,[\s\S]*?p_user_id,[\s\S]*?p_required_capability/i,
