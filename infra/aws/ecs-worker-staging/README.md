@@ -56,6 +56,19 @@ The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes 
 
 This is source-level composition only. The real `happy_worker_dispatch` PostgreSQL principal, approved tenant-persistence grants/RPC, concrete provider credentials/adapter, ECR image, task definition and service remain unprovisioned.
 
+## Worker task-definition gate
+
+Do not author or register an ECS task definition until the worker has a reviewed, reproducible container build and a real process entrypoint. The current repository review did not locate a root or staging Dockerfile, and the host composition still requires caller-injected tenant-persistence and idempotent-provider adapters. A task definition that merely starts the Next.js web application, or that invents placeholder adapters, would not be a working HAPPY worker.
+
+Before a task-definition template is approved, settle and test:
+- the worker-only Docker image build, immutable image digest, process entrypoint, signal handling, and non-root runtime;
+- the concrete AWS runtime, JWKS verifier policy, approved tenant-grant source, tenant persistence adapter, idempotent staging provider adapter, and bounded operation mode;
+- exact broker URLs, issuer/audience/owner/project/subject/capabilities, exact staging database hostname/secret ARN, and the task-role/execution-role ARNs;
+- pre-created encrypted log group and exact log-stream ARN pattern, CPU/memory sizing, ephemeral storage, health/readiness behavior, and stop timeout;
+- approved VPC/subnets/security groups/egress path, region choice after measured database latency, and a one-task/no-autoscaling staging rollout.
+
+Until these inputs exist, the separate execution-role template is the furthest safe IAM implementation. No task definition, ECS service, ECR repository/image, log group, network, database principal, secret, or deployment is implied by this source-only work.
+ 
 ## Runtime endpoints
 
 - `POST /challenge` — AWS_IAM required; body: `{"protocol":"happy-worker-identity-v1"}`.
