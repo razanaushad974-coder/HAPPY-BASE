@@ -202,16 +202,20 @@ Do not attach `AmazonECSTaskExecutionRolePolicy` blindly if a narrower inline po
 
 The ECS service authorization reference supports task resource ARNs and the `ecs:cluster` condition for `DescribeTasks`; retain both restrictions. KMS signing is restricted to the exact key, RS256-compatible signing algorithm, and raw message mode. See [ECS IAM examples](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/security_iam_id-based-policy-examples.html), [ECS service authorization](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticcontainerservice.html), and [KMS signing condition keys](https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html).
 
-## 6. Optional common permissions boundary
+## 6. Role-specific permissions boundaries
 
-A permissions boundary is a ceiling, not a grant. Attach this same boundary to all three roles only after substituting exact resource ARNs and validating it in IAM Access Analyzer / the policy simulator. Each role still needs its own identity policy above. The boundary intentionally contains no IAM administration, `iam:PassRole`, `sts:AssumeRole`, database admin, or wildcard application-resource permissions.
+A permissions boundary is a maximum-permission ceiling, not a grant. Use **three separate boundaries**, one per role. Do not attach a shared boundary that allows the union of all three roles' permissions. Each boundary below mirrors only the corresponding role's intended permission surface.
+
+The boundary must be attached when the role is created. Exact resource placeholders must be replaced before use. The task-role database-secret statement and its matching boundary statement are conditional: include both only after the dedicated PostgreSQL LOGIN and exact secret are independently approved. If the secret uses a customer-managed KMS key, add the narrowly scoped `kms:Decrypt` statement to both the task role policy and task-role boundary; do not add it for the AWS-managed Secrets Manager key.
+
+### 6.1 ECS task role boundary
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "BoundaryBrokerInvoke",
+      "Sid": "BoundaryInvokeOnlyStagingBroker",
       "Effect": "Allow",
       "Action": "execute-api:Invoke",
       "Resource": [
@@ -220,19 +224,46 @@ A permissions boundary is a ceiling, not a grant. Attach this same boundary to a
       ]
     },
     {
-      "Sid": "BoundaryExactDatabaseSecret",
+      "Sid": "BoundaryReadOnlyExactStagingDatabaseSecret",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
       "Resource": "<EXACT_STAGING_DATABASE_SECRET_ARN>"
-    },
+    }
+  ]
+}
+```
+
+Optional customer-managed Secrets Manager KMS key statement (include only under the condition described above):
+
+```json
+{
+  "Sid": "BoundaryDecryptOnlyDatabaseSecretThroughSecretsManager",
+  "Effect": "Allow",
+  "Action": "kms:Decrypt",
+  "Resource": "<EXACT_SECRETS_MANAGER_KMS_KEY_ARN>",
+  "Condition": {
+    "StringEquals": {
+      "kms:ViaService": "secretsmanager.<AWS_REGION>.amazonaws.com",
+      "kms:EncryptionContext:SecretARN": "<EXACT_STAGING_DATABASE_SECRET_ARN>"
+    }
+  }
+}
+```
+
+### 6.2 ECS task execution role boundary
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
     {
-      "Sid": "BoundaryEcrAuthorizationToken",
+      "Sid": "BoundaryGetEcrAuthorizationToken",
       "Effect": "Allow",
       "Action": "ecr:GetAuthorizationToken",
       "Resource": "*"
     },
     {
-      "Sid": "BoundaryExactEcrRepositoryPull",
+      "Sid": "BoundaryPullOnlyStagingWorkerImage",
       "Effect": "Allow",
       "Action": [
         "ecr:BatchCheckLayerAvailability",
@@ -242,19 +273,26 @@ A permissions boundary is a ceiling, not a grant. Attach this same boundary to a
       "Resource": "<EXACT_STAGING_ECR_REPOSITORY_ARN>"
     },
     {
-      "Sid": "BoundaryWorkerAndBrokerLogs",
+      "Sid": "BoundaryWriteOnlyWorkerLogStreams",
       "Effect": "Allow",
       "Action": [
         "logs:CreateLogStream",
         "logs:PutLogEvents"
       ],
-      "Resource": [
-        "<EXACT_WORKER_LOG_STREAM_ARN_PATTERN>",
-        "<EXACT_BROKER_LOG_STREAM_ARN_PATTERN>"
-      ]
-    },
+      "Resource": "<EXACT_WORKER_LOG_STREAM_ARN_PATTERN>"
+    }
+  ]
+}
+```
+
+### 6.3 Broker Lambda execution role boundary
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
     {
-      "Sid": "BoundaryBrokerChallengeTable",
+      "Sid": "BoundaryCreateAndConsumeBrokerChallenges",
       "Effect": "Allow",
       "Action": [
         "dynamodb:PutItem",
@@ -263,7 +301,7 @@ A permissions boundary is a ceiling, not a grant. Attach this same boundary to a
       "Resource": "<EXACT_CHALLENGE_TABLE_ARN>"
     },
     {
-      "Sid": "BoundaryExpectedClusterTaskAttestation",
+      "Sid": "BoundaryDescribeTasksOnlyInExpectedCluster",
       "Effect": "Allow",
       "Action": "ecs:DescribeTasks",
       "Resource": "arn:aws:ecs:<AWS_REGION>:<AWS_ACCOUNT_ID>:task/*/*",
@@ -274,7 +312,7 @@ A permissions boundary is a ceiling, not a grant. Attach this same boundary to a
       }
     },
     {
-      "Sid": "BoundaryBrokerRs256Sign",
+      "Sid": "BoundarySignOnlyWithBrokerRs256Key",
       "Effect": "Allow",
       "Action": "kms:Sign",
       "Resource": "<EXACT_BROKER_KMS_KEY_ARN>",
@@ -286,16 +324,27 @@ A permissions boundary is a ceiling, not a grant. Attach this same boundary to a
       }
     },
     {
-      "Sid": "BoundaryBrokerPublicKey",
+      "Sid": "BoundaryReadOnlyBrokerPublicKey",
       "Effect": "Allow",
       "Action": "kms:GetPublicKey",
       "Resource": "<EXACT_BROKER_KMS_KEY_ARN>"
+    },
+    {
+      "Sid": "BoundaryWriteOnlyBrokerLambdaLogStreams",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "<EXACT_BROKER_LOG_STREAM_ARN_PATTERN>"
     }
   ]
 }
 ```
 
-Do not add a broad `aws:RequestedRegion` explicit deny: global or partition-level operations can omit that condition key. The application roles need no IAM API permissions in the first place, so an allow-list boundary is a clearer ceiling. A permissions boundary does not protect roles to which it is not attached; the future deployment principal must be separately restricted to create these exact role names with this boundary and pass only those roles to the named ECS/Lambda services.
+None of the three boundaries grants IAM administration, `iam:PassRole`, `sts:AssumeRole`, database administration, DynamoDB query/scan, or cross-role permissions. The ECR authorization-token action is the only `Resource: "*"` exception in these boundaries because that API does not support repository-level resource scoping. The deployment principal must separately be restricted to these exact role names, these exact boundary ARNs, and service-specific `iam:PassRole`; that deployment-principal policy is outside these runtime-role boundaries.
+
+Do not add a broad `aws:RequestedRegion` explicit deny: global or partition-level operations can omit that condition key. A permissions boundary does not protect roles to which it is not attached. Access Analyzer validation and IAM policy simulation are currently unavailable under the reported organization SCP; these are source-reviewed policy drafts, not AWS-validated policies.
 
 ## 7. Network and region decision
 
