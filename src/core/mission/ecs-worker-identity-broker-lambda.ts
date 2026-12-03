@@ -34,6 +34,11 @@ const broker=ddb&&kms&&ecs?new EcsWorkerIdentityBroker(
   new DynamoDbEcsBrokerChallengeStore(ddb,tableName),
   new KmsEcsBrokerSigningKey(kms,keyId),
   config,
+  new AwsEcsTaskAttestationVerifier(ecs,{
+    clusterArn:config.expectedClusterArn,
+    serviceName:config.expectedServiceName,
+    taskDefinitionFamily:config.expectedTaskDefinitionFamily,
+  }),
 ):null;
 
 /** API Gateway REST API Lambda proxy handler. Do not expose this Lambda via a Function URL. */
