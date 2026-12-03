@@ -1,0 +1,41 @@
+name: Regenerate pinned AWS SDK lockfile
+
+on:
+  push:
+    branches:
+      - docs/node-worker-host-architecture-decision
+    paths:
+      - package.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ecs-worker-lockfile-{github.ref}
+  cancel-in-progress: false
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Resolve exact package versions into lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save=false
+      - name: Commit lockfile only
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore: sync pinned ECS worker AWS SDK lockfile"
+          git push
