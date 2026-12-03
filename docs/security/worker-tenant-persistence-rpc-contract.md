@@ -95,16 +95,46 @@ A future `PostgresWorkerTenantPersistenceAdapter` may implement `AsyncTenantPers
 
 A structural interface check such as the current ECS host startup check is not evidence that these requirements are met.
 
+## 7. Existing PostgreSQL/Supabase test infrastructure (scope distinction)
+
+The branch already contains reusable isolated test infrastructure; do not create a second competing harness:
+
+- `.github/workflows/staging-migration-chain.yml` starts a disposable local Supabase stack, replays the ordered 18-migration chain from an empty database, runs real Supabase Auth JWT tenant-isolation checks, and inspects local migration history. Its trigger is currently limited to `security/staging-migration-chain`; it is not automatically a PR #16 check.
+- `docs/security/supabase-staging-migration-chain.md` records a prior local migration replay and real Supabase JWT tenant-isolation run (#15) as passing. This is repository-recorded evidence, not a fresh run performed for this change.
+- `scripts/security/supabase-local-jwt-tenant-isolation.sh` exercises the user-bound tenant record RPC and RLS surface using individual local Auth JWTs. It does not authenticate as a dedicated PostgreSQL worker LOGIN.
+- `.github/workflows/postgres-security-integration.yml` provisions a disposable PostgreSQL 17 service and invokes `postgres-worker-principal-registry-integration.sh`.
+- That worker-principal script creates a small hand-built schema, applies the worker registry draft and tenant-grant-page draft, and verifies a fresh TCP login, session_user-derived identity, capability/scope denial, revocation, and pagination. It does **not** replay the full 18-migration chain, test the new tenant-record CRUD surface, or prove hosted Supabase pooler behavior.
+- The full migration-replay workflow and worker-principal integration workflow have different branch/path triggers. Neither is currently evidence that worker tenant CRUD has passed on this PR head.
+
+The migration chain document labels the chain as a local-replay candidate, not approved for hosted apply. The `0008` SQL header also contains an older note saying no standalone Stage 0 baseline exists; the later generated chain includes `0001` as that baseline candidate, but this does not promote either file to hosted-approved status. Preserve that distinction and do not rewrite migration SQL/checksums merely to make the comments look current.
+
+## 8. Required worker CRUD integration extension
+
+Extend the existing local Supabase replay harness, rather than testing against a hand-written approximation. After a dedicated worker-persistence owner and RPC candidate have been authored and reviewed, the integration test must:
+
+1. Replay the exact ordered migration chain into a clean disposable local Supabase stack.
+2. Provision a disposable `happy_worker_dispatch` LOGIN and a separate NOLOGIN/NOINHERIT/NOBYPASSRLS persistence-function owner only inside that disposable database.
+3. Register a test worker and exact tenant grants through the fixture/operator path; authenticate using a new TCP connection and assert `session_user` is the worker LOGIN.
+4. Prove the worker LOGIN has no direct SELECT/INSERT/UPDATE/DELETE on `public.happy_tenant_records`, no membership in owner roles, and EXECUTE only on the five intended worker RPCs.
+5. Prove get/list/create/update/delete work for the exact organization/workspace/user tuple, with JSON-object validation, entity allowlist, bounded list limit, version-1 create, atomic CAS update/delete, deterministic list ordering, and no cross-tenant existence disclosure.
+6. Prove denial for unknown/revoked worker, missing DATABASE capability, missing/disabled tenant grant, revoked organization/workspace membership, cross-organization/workspace/user selectors, malformed IDs/entity type/JSON, duplicate create, stale CAS, and forbidden immutable record types.
+7. Exercise concurrent update/delete and membership/grant revocation races in separate database connections; assert no stale or cross-tenant write succeeds.
+8. Assert nested adapter transactions use one connection/savepoints, then run TypeScript adapter contract tests against the real RPC signatures.
+9. Keep hosted Supabase dedicated-login/pooler `session_user` verification as a separate gate. Local PostgreSQL success does not prove hosted identity preservation.
+
+No existing worker CRUD implementation or test result is implied by this test plan.
+
 ## 7. Current blockers and explicit boundary
 
-The intended branch's migration history and relevant SQL candidates have now been inspected. The repository provides a concrete candidate table, canonical membership tables, worker registry/grant tables, worker identity/scope helpers, and scheduler-specific RPCs. However:
+The intended branch's migration history and relevant SQL candidates have been inspected. The repository provides a concrete candidate tenant-record table, canonical membership tables, worker registry/grant tables, worker identity/scope helpers, scheduler-specific RPCs, an ordered 18-file migration chain, and existing disposable PostgreSQL/local Supabase test harnesses. However:
 
 1. All inspected SQL candidates are explicitly design-only; hosted migration application state has not been verified.
 2. The existing tenant-record CRUD functions are authenticated-user functions whose identity comes from `auth.uid()`. They are not valid for a dedicated PostgreSQL worker LOGIN.
-3. The worker registry/scope helpers are internal authorization primitives. They deliberately have no worker LOGIN EXECUTE grant and do not themselves implement tenant-record get/list/create/update/delete.
+3. The worker registry/scope helpers are internal authorization primitives. They do not implement tenant-record get/list/create/update/delete.
 4. Scheduler RPCs cover mission/task execution and reconciliation; they do not implement the general tenant persistence port.
-5. The exact role provisioning and hosted PostgreSQL behavior—especially whether Supabase preserves the expected `session_user`—remain unverified.
+5. Existing local JWT tenant-isolation evidence covers the user-bound RPC/RLS path. Existing worker-principal integration uses a hand-built PostgreSQL schema and proves registry/scope behavior, not CRUD against the complete migration chain.
+6. The current migration-replay workflow and worker-principal integration workflow do not automatically run as PR #16 checks. Hosted PostgreSQL behavior—especially whether Supabase preserves the expected `session_user`—remains unverified.
 
-For these reasons, a worker CRUD migration or TypeScript adapter must not be written by simply renaming/reusing the user-bound functions or by widening scheduler grants. The next implementation must be a separately owned worker-persistence RPC boundary that invokes the existing worker principal and tenant-scope checks, explicitly authorizes each operation, and has disposable-PostgreSQL integration tests against the complete candidate migration chain. Until that test harness proves the role/RLS/ACL behavior, keep the worker adapter unimplemented and fail closed.
+For these reasons, a worker CRUD migration or TypeScript adapter must not be written by simply renaming/reusing the user-bound functions or widening scheduler grants. The next implementation is a separate worker-persistence RPC boundary, followed by an extension of the existing local Supabase replay harness to exercise exact worker LOGIN identity, owner/RLS/ACL behavior, CRUD, revocation races, CAS, and adapter semantics. Until those tests pass, keep the worker adapter unimplemented and fail closed.
 
 No migration, grant, role, secret, hosted database query, AWS resource, worker process, or deployment is performed or authorized by this design document.
