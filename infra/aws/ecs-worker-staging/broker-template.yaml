@@ -1,0 +1,219 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: HAPPY isolated staging ECS worker identity broker (template only; deployment requires explicit approval)
+Parameters:
+  BrokerAudience: { Type: String, MinLength: 8, MaxLength: 128 }
+  HappyOwnerId: { Type: String, MinLength: 1, MaxLength: 128 }
+  HappyProjectId: { Type: String, MinLength: 1, MaxLength: 128 }
+  HappyWorkerSubject: { Type: String, Default: "happy:worker:staging", AllowedPattern: "^happy:worker:staging$" }
+  WorkerCapabilities:
+    Type: String
+    Default: "DATABASE,VERIFY"
+    AllowedPattern: "^(DATABASE|VERIFY|CODE|FILE|API|BROWSER|SHELL|AI|DEPLOYMENT|PUBLISH|AUTOMATION|DEPLOY|CONTROL)(,(DATABASE|VERIFY|CODE|FILE|API|BROWSER|SHELL|AI|DEPLOYMENT|PUBLISH|AUTOMATION|DEPLOY|CONTROL))*$"
+  DatabaseSecretArn:
+    Type: String
+    Default: ""
+    Description: Optional pre-existing staging DB secret ARN; leave blank until the dedicated worker login is approved.
+    AllowedPattern: "^$|^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
+Conditions:
+  HasDatabaseSecret: !Not [!Equals [!Ref DatabaseSecretArn, ""]]
+Resources:
+  BrokerChallengeTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: happy-staging-worker-challenges
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: challengeId, AttributeType: S }]
+      KeySchema: [{ AttributeName: challengeId, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      Tags: [{ Key: Application, Value: HAPPY }, { Key: Environment, Value: staging }]
+  BrokerSigningKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: HAPPY staging worker identity RS256 signing key
+      KeySpec: RSA_2048
+      KeyUsage: SIGN_VERIFY
+      EnableKeyRotation: false
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountRootKeyAdministrationAndIamDelegation
+            Effect: Allow
+            Principal: { AWS: "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+      Tags: [{ Key: Application, Value: HAPPY }, { Key: Environment, Value: staging }]
+  BrokerSigningKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/happy/staging/worker-identity
+      TargetKeyId: !Ref BrokerSigningKey
+  BrokerLambdaLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/happy-staging-worker-identity-broker
+      RetentionInDays: 30
+  BrokerLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: happy-staging-worker-broker-lambda
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: broker-minimum-runtime-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteOnlyBrokerChallenges
+                Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt BrokerChallengeTable.Arn
+              - Sid: SignAndPublishOnlyThisBrokerKey
+                Effect: Allow
+                Action: [kms:Sign, kms:GetPublicKey]
+                Resource: !GetAtt BrokerSigningKey.Arn
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/happy-staging-worker-identity-broker:*"
+  BrokerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: happy-staging-worker-identity-broker
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: ecs-worker-identity-broker-lambda.handler
+      CodeUri: ../../..
+      MemorySize: 256
+      Timeout: 10
+      ReservedConcurrentExecutions: 5
+      Role: !GetAtt BrokerLambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          HAPPY_ECS_BROKER_CHALLENGE_TABLE: !Ref BrokerChallengeTable
+          HAPPY_ECS_BROKER_KMS_KEY_ARN: !GetAtt BrokerSigningKey.Arn
+          HAPPY_ECS_BROKER_ISSUER: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging"
+          HAPPY_ECS_BROKER_AUDIENCE: !Ref BrokerAudience
+          HAPPY_ECS_BROKER_ENVIRONMENT: staging
+          HAPPY_ECS_BROKER_OWNER_ID: !Ref HappyOwnerId
+          HAPPY_ECS_BROKER_PROJECT_ID: !Ref HappyProjectId
+          HAPPY_ECS_BROKER_SUBJECT: !Ref HappyWorkerSubject
+          HAPPY_ECS_BROKER_ALLOWED_TASK_ROLE_ARN: !GetAtt EcsWorkerTaskRole.Arn
+          HAPPY_ECS_BROKER_CAPABILITIES: !Ref WorkerCapabilities
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/core/mission/ecs-worker-identity-broker-lambda.ts]
+        Target: es2022
+        Format: cjs
+        Minify: true
+        Sourcemap: false
+  BrokerApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: happy-staging-worker-identity-broker
+      EndpointConfiguration: { Types: [REGIONAL] }
+  ChallengeResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ParentId: !GetAtt BrokerApi.RootResourceId
+      PathPart: challenge
+  CredentialResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ParentId: !GetAtt BrokerApi.RootResourceId
+      PathPart: credential
+  JwksResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ParentId: !GetAtt BrokerApi.RootResourceId
+      PathPart: jwks
+  ChallengePost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ResourceId: !Ref ChallengeResource
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+  CredentialPost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ResourceId: !Ref CredentialResource
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+  JwksGet:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BrokerApi
+      ResourceId: !Ref JwksResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+  BrokerLambdaInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref BrokerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/*/*"
+  BrokerApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: [ChallengePost, CredentialPost, JwksGet]
+    Properties:
+      RestApiId: !Ref BrokerApi
+      StageName: staging
+  EcsWorkerTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: happy-staging-worker-task
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: invoke-only-staging-worker-broker
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: execute-api:Invoke
+                Resource:
+                  - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/challenge"
+                  - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/credential"
+  EcsWorkerDatabaseSecretPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasDatabaseSecret
+    Properties:
+      PolicyName: read-only-exact-staging-worker-db-secret
+      Roles: [!Ref EcsWorkerTaskRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref DatabaseSecretArn
+Outputs:
+  BrokerIssuer: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging" }
+  BrokerJwksUri: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/jwks" }
+  BrokerChallengeUrl: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/challenge" }
+  BrokerCredentialUrl: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/credential" }
+  EcsWorkerTaskRoleArn: { Value: !GetAtt EcsWorkerTaskRole.Arn }
+  BrokerSigningKeyArn: { Value: !GetAtt BrokerSigningKey.Arn }
+  ChallengeTableName: { Value: !Ref BrokerChallengeTable }
