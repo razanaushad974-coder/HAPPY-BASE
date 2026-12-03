@@ -327,3 +327,18 @@ The earlier idea of five interface endpoints including KMS and STS is therefore 
 10. Keep all changes staging-only. Production requires separate explicit approval.
 
 **Current status remains NO-GO for deployment.** This policy document is design material; it does not authorize AWS or Supabase changes.
+
+## 9. Source-code-backed permission verification (read-only review)
+
+Reviewed on 2026-12-03 against the current branch source:
+
+- `src/core/mission/aws-ecs-identity-broker-adapters.ts`: challenge creation sends DynamoDB `PutItemCommand` with `attribute_not_exists(challengeId)`; challenge consumption sends `DeleteItemCommand` keyed by `challengeId` with a conditional principal/nonce/expiry expression. The adapter contains no `QueryCommand`, `GetItemCommand`, scan, or GSI access.
+- `src/core/mission/ecs-worker-identity-broker.ts`: the broker exposes `GET /jwks`; it also calls `getPublicJwk()` when constructing the JWT header's `kid` for credential issuance.
+- `src/core/mission/aws-ecs-identity-broker-adapters.ts`: `KmsEcsBrokerSigningKey.getPublicJwk()` sends `GetPublicKeyCommand`; `signRs256()` sends `SignCommand`.
+- `src/core/mission/ecs-worker-identity-broker-lambda.ts`: these adapters are composed inside the Lambda handler. The ECS worker does not instantiate these DynamoDB/KMS adapters.
+
+**Resulting Lambda identity-policy actions supported by the inspected code:** `dynamodb:PutItem`, `dynamodb:DeleteItem`, `ecs:DescribeTasks`, `kms:Sign`, and `kms:GetPublicKey`, plus its scoped log-write actions. No `dynamodb:Query`, GSI ARN, `GetItem`, or `Scan` permission is justified by this implementation.
+
+**JWKS decision:** Lambda Broker is the JWKS endpoint. Keep `kms:GetPublicKey` in the Lambda execution role identity policy; do not grant it in the ECS task role or ECS task execution role identity policies. The common permissions boundary is only a maximum-permission ceiling and does not itself grant the action; for stricter role-specific ceilings, use a Lambda-specific boundary rather than allowing the KMS public-key action in a boundary attached to ECS roles.
+
+This is a source review, not a live AWS permission test. IAM Access Analyzer policy validation and IAM policy simulation remain unavailable under the reported organization SCP. No AWS account changes were performed by this review.
