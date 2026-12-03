@@ -50,7 +50,7 @@ Therefore the five worker function names below remain proposed contract names, n
 | `private.happy_worker_update_tenant_record(org, workspace, user, entity_type, record_id, expected_version, data)` | Atomic compare-and-swap update; increment version only when expected version matches |
 | `private.happy_worker_delete_tenant_record(org, workspace, user, entity_type, record_id, expected_version)` | Atomic compare-and-swap delete; never read-then-delete in application code |
 
-A separate non-login, non-superuser, NOBYPASSRLS worker-persistence function owner and exact grants/policies still need to be designed against these candidates. Do not grant the worker LOGIN membership in any function-owner role. Do not grant it the user-bound RPCs or scheduler RPCs as a shortcut.
+A separate non-login, non-superuser, NOBYPASSRLS worker-persistence function owner and exact grants/policies are proposed in the current SQL candidate. The candidate explicitly grants that owner EXECUTE on the registry-owned `happy_worker_tenant_scope_policy` helper; this is required for the SECURITY DEFINER CRUD functions to authorize the worker session. It remains unverified until PostgreSQL integration. Do not grant the worker LOGIN membership in any function-owner role. Do not grant it the user-bound RPCs or scheduler RPCs as a shortcut.
 
 ## 4. Data and concurrency contract
 
