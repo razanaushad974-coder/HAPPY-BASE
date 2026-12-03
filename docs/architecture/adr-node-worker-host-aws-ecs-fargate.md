@@ -1,0 +1,82 @@
+# ADR: HAPPY dedicated Node.js worker host
+
+- Status: **DECIDED FOR STAGING DESIGN; NOT PROVISIONED**
+- Date: 2026-12-03
+- Scope: HAPPY background mission/task execution only
+
+## Decision
+
+Use **AWS ECS Fargate** as the dedicated Node.js worker host. Keep the existing Next.js application and user-facing routes on Vercel. Keep GitHub Actions for CI, OIDC-authenticated deployment, and bounded preflight checks—not as the always-on worker process. Supabase remains the staging/production data platform, with separate projects and credentials.
+
+This is a host decision, not authorization to create AWS resources, connect a database, or deploy a worker.
+
+## Why ECS Fargate
+
+- Runs a long-lived Node.js process without a serverless request-duration lifecycle.
+- Provides isolated task networking, task IAM roles, controlled resource sizing, service health, and managed replacement of failed tasks.
+- Supports a dedicated worker task definition and separate deployment lifecycle from the Vercel web app.
+- Integrates with AWS Secrets Manager and CloudWatch without placing credentials in source control.
+- Can start with one worker task and single-concurrency execution; horizontal scaling remains disabled until cross-process claims, leases, fencing, and provider idempotency are proven.
+
+## Runtime topology
+
+1. **Vercel web app/API** — user-facing HAPPY interface and authenticated request handling. It does not run the durable background polling loop.
+2. **ECS Fargate worker** — Node.js process using the existing `runNodePostgresWorkerDaemonHost()` composition. The host owns the real `pg.Pool`, signal handlers, secret retrieval, identity adapter, tenant persistence adapter, provider adapter, and process lifecycle.
+3. **Supabase** — durable tenant-scoped data and worker database functions. The worker connects only through the approved staging endpoint and a dedicated least-privilege PostgreSQL LOGIN.
+4. **GitHub Actions** — tests and controlled deploy pipeline. GitHub OIDC authenticates the deployment workflow to AWS; it is not treated as the runtime identity of an ECS task.
+5. **AWS IAM / Secrets Manager / CloudWatch** — task execution role, narrowly scoped task role, secret delivery, logs, metrics, alarms and deployment evidence.
+
+## Mandatory identity boundary
+
+Do not treat ECS environment variables, task names, container labels, or user-supplied HTTP headers as proof of worker identity.
+
+Before any database connection is enabled, implement and independently test a runtime workload-identity adapter. It must derive identity from the AWS task's platform-controlled identity channel, bind the exact AWS account, region, ECS cluster/service and task role to the staging worker principal, and provide short-lived, cryptographically verifiable credentials to HAPPY's existing `TrustedWorkerIdentityResolver` boundary. The verifier must pin issuer, audience, subject, environment and allowed capabilities; reject expired, replayed, malformed or wrong-environment credentials; and fail closed when AWS identity cannot be established. Do not invent or accept a self-signed identity token generated solely from container environment variables.
+
+The task IAM role must have only the minimum permissions needed to retrieve the exact staging secret and publish worker telemetry. It must not be able to administer IAM, databases, or unrelated secrets. GitHub's deployment role must be separate from the runtime task role.
+
+## Database and tenant controls
+
+- Provision `happy_worker_dispatch` only through a reviewed staging DBA procedure. It must be non-superuser, non-owner and `NOBYPASSRLS`.
+- Store the PostgreSQL connection URL only in AWS Secrets Manager, with access restricted to the exact ECS task role. Do not duplicate it into GitHub Environment secrets for the runtime worker.
+- Verify `session_user` and `current_user` through the same Supabase pooler, TLS settings and network path used by the worker.
+- Apply the tenant-grant RPC candidate only after separate SQL/ACL review and explicit staging approval. A draft SQL file is not a migration.
+- Use canonical, active tenant grants only. No tenant IDs from environment variables, request bodies or untrusted task payloads.
+- Never use `service_role`, `postgres`, superuser credentials, or RLS bypass as a shortcut.
+
+## Rollout sequence
+
+### Phase 0 — design only (current)
+
+Record this architecture. No cloud resources, database objects, secrets, or deployments are created.
+
+### Phase 1 — isolated staging infrastructure
+
+After explicit approval, create one ECS cluster/service and one Fargate task definition in a dedicated staging account/project boundary. Configure private task networking where feasible, outbound access only to required AWS services and the approved Supabase endpoint, encrypted logs, resource limits, health checks, deployment rollback, and a single task replica. Use a non-production provider adapter.
+
+### Phase 2 — identity and secret verification
+
+Implement and test the runtime workload identity adapter and task-role policy. Provision the dedicated staging PostgreSQL LOGIN through the approved DBA process. Store the DB URL in Secrets Manager. Verify the worker's actual PostgreSQL principal read-only before enabling any task scan.
+
+### Phase 3 — bounded smoke test
+
+After SQL/RPC/ACL and tenant fixture approvals, run exactly one bounded session: `maxBatches=1`, `maxTenants=1`, `pollIntervalMs=1000`, single concurrency, staging-only provider, and an approved disposable tenant fixture. Verify claim, lease/fencing, durable outcome, idempotency, reconciliation, SIGTERM shutdown, and pool closure. Stop on any authorization, identity, database, or ambiguous provider outcome.
+
+### Phase 4 — controlled staging operation
+
+Only after evidence review, allow bounded sessions under an explicit restart policy, alarms, runbook, rollback and operator ownership. Keep one replica until cross-process lease/fencing and recovery tests prove safe scaling. Do not enable unbounded polling or automatic unlimited restarts.
+
+### Phase 5 — production proposal
+
+Production requires a separate written approval and independent production identity, database principal, secret, tenant grant, provider credentials, observability and rollback plan. Staging success does not authorize production deployment.
+
+## Explicit non-goals
+
+- No Vercel serverless polling loop.
+- No GitHub Actions cron as a permanent worker.
+- No automatic database role creation, migration push, RPC grant, fixture mutation, or production change.
+- No horizontal autoscaling before distributed concurrency and fencing are proven.
+- No claim of deployment readiness until live identity, database principal, dispatch, recovery and operational checks have passed.
+
+## Current implementation evidence
+
+The repository already contains host-independent Node PostgreSQL composition, bounded sequential daemon execution, single-concurrency tenant scanning, abort handling for SIGINT/SIGTERM, and tests for fail-closed behavior. Those are source-level foundations only. The host-specific AWS identity adapter, infrastructure, task role, secret, hosted database principal, tenant-grant RPC and live dispatch remain unprovisioned and unverified.
