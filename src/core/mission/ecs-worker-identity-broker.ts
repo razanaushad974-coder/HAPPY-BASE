@@ -44,6 +44,7 @@ export class EcsWorkerIdentityBroker {
     private readonly store: EcsBrokerChallengeStore,
     private readonly key: EcsBrokerSigningKey,
     private readonly config: EcsIdentityBrokerConfig,
+    private readonly taskAttestation: EcsTaskAttestationVerifier,
   ) {}
 
   async handle(event: ApiGatewayRestEvent): Promise<BrokerHttpResponse> {
@@ -54,8 +55,12 @@ export class EcsWorkerIdentityBroker {
       if(method==="GET" && path==="/jwks") return await this.jwks();
       if(method!=="POST" || (path!=="/challenge" && path!=="/credential")) return json(404,{error:"NOT_FOUND"});
       const principal=event.requestContext?.identity?.userArn;
-      if(typeof principal!=="string" || !matchesExpectedTaskRole(principal,this.config.allowedTaskRoleArn)) {
+      const taskId=typeof principal==="string"?extractEcsTaskId(principal,this.config.allowedTaskRoleArn):null;
+      if(typeof principal!=="string" || !matchesExpectedTaskRole(principal,this.config.allowedTaskRoleArn) || !taskId) {
         return json(403,{error:"WORKLOAD_PRINCIPAL_DENIED"});
+      }
+      if(!await this.taskAttestation.isExpectedRunningTask({taskId})) {
+        return json(403,{error:"ECS_TASK_ATTESTATION_DENIED"});
       }
       const body=parseBody(event.body);
       if(!body || body.protocol!=="happy-worker-identity-v1") return json(400,{error:"INVALID_REQUEST"});
