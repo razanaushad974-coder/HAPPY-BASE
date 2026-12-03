@@ -46,5 +46,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Type-check repository
+        run: npx tsc --noEmit --pretty false
+
       - name: Run ECS identity contract tests
         run: npm run test:ecs-worker-identity
