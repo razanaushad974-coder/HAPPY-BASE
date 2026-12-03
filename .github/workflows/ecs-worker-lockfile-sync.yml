@@ -27,7 +27,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Resolve exact package versions into lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save=false
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Commit lockfile only
         run: |
           if git diff --quiet -- package-lock.json; then
