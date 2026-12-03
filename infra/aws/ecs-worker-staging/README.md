@@ -17,7 +17,9 @@ This package implements the staging identity broker used by the ECS task-role ad
 - `src/core/mission/ecs-worker-identity-broker.ts`: provider-independent broker protocol and principal validation.
 - `src/core/mission/aws-ecs-identity-broker-adapters.ts`: DynamoDB atomic challenge store and KMS RS256 signer/JWKS adapter.
 - `src/core/mission/ecs-worker-identity-broker-lambda.ts`: API Gateway REST Lambda handler.
-- `src/core/mission/ecs-worker-identity-broker.test.ts`: real RSA signing + JWKS verification integration test, role allowlist, challenge expiry, wrong-principal and replay tests.
+- `src/core/mission/ecs-worker-identity-broker.test.ts`: real RSA signing + JWKS verification integration test, role allowlist, challenge expiry, wrong-principal, replay, and capability-drift tests.
+- `src/core/mission/ecs-node-postgres-worker-host.ts`: composes the AWS identity/secret ports with the existing bounded Node PostgreSQL worker host; enforces a dedicated `happy_worker_*` LOGIN, one-connection pool, 5-second connect timeout, 15-second statement timeout, 30-second idle-transaction timeout, bounded tenant count, and deterministic pool/AWS-client cleanup.
+- `src/core/mission/ecs-node-postgres-worker-host.test.ts`: verifies missing-secret fail-closed behavior, no pool creation without a secret, and no PostgreSQL connection when workload identity is denied.
 
 ## Template inputs and outputs
 
@@ -45,6 +47,12 @@ sam build --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 The SAM build uses the repository root as CodeUri and esbuild to bundle the Lambda handler with the pinned AWS SDK dependencies.
 
 Deployment is deliberately not performed by this change. Before a future deployment, review the CloudFormation change set and the AWS account/region, ensure the target is a dedicated staging account or isolated staging boundary, confirm the exact issuer/audience/owner/project/subject/capabilities, and obtain explicit approval. Do not pass production identifiers or credentials.
+
+## Node worker host composition
+
+The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes that runtime's `identityProvider`, `databaseSecretReader`, and `close()` into `runEcsNodePostgresWorkerHost(...)`. The caller must inject a real `pg.Pool` factory, the approved tenant-persistence adapter, the idempotent provider adapter, and the process signal emitter. The pool factory receives the unmodified secret URL and must never log it; the URL's TLS mode is enforced by the secret reader. The helper uses a single-connection pool and closes it and the AWS SDK clients on every exit path. Missing DB secret returns `NOT_CONNECTED`; missing/denied workload identity prevents dispatch.
+
+This is source-level composition only. The real `happy_worker_dispatch` PostgreSQL principal, approved tenant-persistence grants/RPC, concrete provider credentials/adapter, ECR image, task definition and service remain unprovisioned.
 
 ## Runtime endpoints
 
