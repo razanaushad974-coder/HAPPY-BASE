@@ -1,10 +1,12 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
+import { ECSClient } from "@aws-sdk/client-ecs";
 import {
   DynamoDbEcsBrokerChallengeStore,KmsEcsBrokerSigningKey,
 } from "./aws-ecs-identity-broker-adapters";
 import { EcsWorkerIdentityBroker,type ApiGatewayRestEvent } from "./ecs-worker-identity-broker";
 import type { WorkerCapability } from "./trusted-worker-identity";
+import { AwsEcsTaskAttestationVerifier } from "./aws-ecs-task-attestation-verifier";
 
 const region=process.env.AWS_REGION??"";
 const tableName=process.env.HAPPY_ECS_BROKER_CHALLENGE_TABLE??"";
@@ -17,6 +19,9 @@ const config={
   projectId:process.env.HAPPY_ECS_BROKER_PROJECT_ID??"",
   subject:process.env.HAPPY_ECS_BROKER_SUBJECT??"",
   allowedTaskRoleArn:process.env.HAPPY_ECS_BROKER_ALLOWED_TASK_ROLE_ARN??"",
+  expectedClusterArn:process.env.HAPPY_ECS_BROKER_CLUSTER_ARN??"",
+  expectedServiceName:process.env.HAPPY_ECS_BROKER_SERVICE_NAME??"",
+  expectedTaskDefinitionFamily:process.env.HAPPY_ECS_BROKER_TASK_DEFINITION_FAMILY??"",
   capabilities:(process.env.HAPPY_ECS_BROKER_CAPABILITIES??"").split(",").filter(Boolean) as WorkerCapability[],
   challengeTtlSeconds:60,
   credentialTtlSeconds:300,
@@ -24,7 +29,8 @@ const config={
 const clientsReady=!!region&&!!tableName&&!!keyId;
 const ddb=clientsReady?new DynamoDBClient({region,maxAttempts:2}):null;
 const kms=clientsReady?new KMSClient({region,maxAttempts:2}):null;
-const broker=ddb&&kms?new EcsWorkerIdentityBroker(
+const ecs=clientsReady?new ECSClient({region,maxAttempts:2}):null;
+const broker=ddb&&kms&&ecs?new EcsWorkerIdentityBroker(
   new DynamoDbEcsBrokerChallengeStore(ddb,tableName),
   new KmsEcsBrokerSigningKey(kms,keyId),
   config,
