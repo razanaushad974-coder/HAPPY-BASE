@@ -3,13 +3,13 @@ import { Hash } from "@smithy/hash-node";
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
 import type { SourceData } from "@smithy/types";
+import type { AwsIamSignedJsonClient } from "./ecs-broker-worker-credential-source";
 
 class Sha256 extends Hash {
   constructor(secret?: SourceData) {
     super("sha256", secret);
   }
 }
-import type { AwsIamSignedJsonClient } from "./ecs-broker-worker-credential-source";
 
 /**
  * Production SigV4 transport for API Gateway endpoints protected by AWS_IAM.
