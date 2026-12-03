@@ -5,7 +5,7 @@ export interface EcsBrokerChallengeStore {
   create(input: { challengeId: string; principalArn: string; nonceHash: string; expiresAt: number }): Promise<void>;
   consume(input: { challengeId: string; principalArn: string; nonceHash: string; now: number }): Promise<boolean>;
 }
-export interface EcsBrokerSigningKey {
+export interface EcsTaskAttestationVerifier {\n  isExpectedRunningTask(input: { readonly taskId: string }): Promise<boolean>;\n}\nexport interface EcsBrokerSigningKey {
   signRs256(input: Uint8Array): Promise<Uint8Array>;
   getPublicJwk(): Promise<{ readonly kid: string; readonly n: string; readonly e: string }>;
 }
@@ -16,7 +16,7 @@ export interface EcsIdentityBrokerConfig {
   readonly ownerId: string;
   readonly projectId: string;
   readonly subject: string;
-  readonly allowedTaskRoleArn: string;
+  readonly allowedTaskRoleArn: string;\n  readonly expectedClusterArn: string;\n  readonly expectedServiceName: string;\n  readonly expectedTaskDefinitionFamily: string;
   readonly capabilities: readonly WorkerCapability[];
   readonly challengeTtlSeconds?: number;
   readonly credentialTtlSeconds?: number;
@@ -116,7 +116,7 @@ export class EcsWorkerIdentityBroker {
     const c=this.config;
     const role=typeof c?.allowedTaskRoleArn==="string" && /^arn:aws:iam::\d{12}:role\/[A-Za-z0-9+=,.@_\/-]+$/.test(c.allowedTaskRoleArn);
     const https=(v:string)=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash;}catch{return false;}};
-    return !!this.store&&!!this.key&&role&&https(c.issuer)&&!!c.audience?.trim()&&
+    return !!this.store&&!!this.key&&!!this.taskAttestation&&role&&https(c.issuer)&&!!c.audience?.trim()&&\n      /^arn:aws:ecs:[a-z0-9-]+:\\d{12}:cluster\\/[A-Za-z0-9_-]+$/.test(c.expectedClusterArn)&&\n      /^[A-Za-z0-9_-]{1,255}$/.test(c.expectedServiceName)&&\n      /^[A-Za-z0-9_-]{1,255}$/.test(c.expectedTaskDefinitionFamily)&&
       !!c.environment?.trim()&&!!c.ownerId?.trim()&&!!c.projectId?.trim()&&!!c.subject?.trim()&&
       Array.isArray(c.capabilities)&&c.capabilities.length>0&&
       c.capabilities.every(x=>["CODE","FILE","API","BROWSER","SHELL","DATABASE","AI","DEPLOYMENT","PUBLISH","AUTOMATION","DEPLOY","CONTROL","VERIFY"].includes(x))&&
@@ -125,7 +125,7 @@ export class EcsWorkerIdentityBroker {
   }
 }
 
-export function matchesExpectedTaskRole(principalArn:string,roleArn:string):boolean{
+export function extractEcsTaskId(principalArn:string,roleArn:string):string|null{\n  if(!matchesExpectedTaskRole(principalArn,roleArn))return null;\n  const session=principalArn.split("/").at(-1)??"";\n  return /^[a-f0-9]{32}$/i.test(session)?session:null;\n}\n\nexport function matchesExpectedTaskRole(principalArn:string,roleArn:string):boolean{
   if(principalArn===roleArn)return true;
   const match=roleArn.match(/^arn:(aws(?:-[a-z]+)?):iam::(\d{12}):role\/(.+)$/);
   if(!match)return false;
