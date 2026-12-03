@@ -63,6 +63,32 @@ export async function runEcsNodePostgresWorkerHost(input: {
   let pool: (PgPoolLike & NodeWorkerPoolLifecycle) | null = null;
   let poolEnded = false;
   try {
+    if (
+      !input || !input.aws || typeof input.aws.close !== "function" ||
+      !input.aws.identityProvider ||
+      typeof input.aws.identityProvider.getVerifiedWorkerIdentity !== "function" ||
+      !input.aws.databaseSecretReader ||
+      typeof input.aws.databaseSecretReader.readDatabaseUrl !== "function" ||
+      !input.poolFactory || typeof input.poolFactory.create !== "function" ||
+      !input.signals || typeof input.signals.on !== "function" || typeof input.signals.off !== "function" ||
+      !isTenantPersistenceAdapter(input.tenantPersistence) ||
+      !isIdempotentDispatchProvider(input.provider) ||
+      (input.reconciliationProvider !== undefined &&
+        (!isProviderStatusReader(input.reconciliationProvider) ||
+         input.reconciliationProvider.providerId !== input.provider.providerId)) ||
+      !/^happy_worker_[a-z0-9_]{1,60}$/.test(input.expectedLoginRole) ||
+      (input.operation !== "READY_TASK" && input.operation !== "PENDING_DISPATCH") ||
+      !Number.isSafeInteger(input.maxTenants) || input.maxTenants < 1 || input.maxTenants > 20 ||
+      (input.leaseMilliseconds !== undefined &&
+        (!Number.isSafeInteger(input.leaseMilliseconds) ||
+         input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))
+    ) {
+      throw new TypeError("ECS worker startup requires complete tenant persistence, a verified idempotent provider, matching reconciliation, a trusted AWS runtime, and bounded worker settings.");
+    }
+
+  let pool: (PgPoolLike & NodeWorkerPoolLifecycle) | null = null;
+  let poolEnded = false;
+  try {
     const connectionString = await input.aws.databaseSecretReader.readDatabaseUrl();
     if (typeof connectionString !== "string" || !connectionString.trim()) {
       return { status: "NOT_CONNECTED", reason: "DATABASE_SECRET_UNAVAILABLE" };
@@ -110,6 +136,27 @@ export async function runEcsNodePostgresWorkerHost(input: {
       poolEnded = true;
       await pool.end();
     }
-    input.aws.close();
+    if (input?.aws && typeof input.aws.close === "function") input.aws.close();
   }
+}
+
+function isTenantPersistenceAdapter(value: unknown): value is AsyncTenantPersistenceAdapter {
+  if (!value || typeof value !== "object") return false;
+  const adapter = value as Record<string, unknown>;
+  return ["get", "list", "create", "update", "delete", "transaction"]
+    .every((method) => typeof adapter[method] === "function");
+}
+
+function isIdempotentDispatchProvider(value: unknown): value is IdempotentDispatchProvider {
+  if (!value || typeof value !== "object") return false;
+  const provider = value as Record<string, unknown>;
+  return typeof provider.providerId === "string" && provider.providerId.trim().length > 0 &&
+    provider.supportsIdempotencyKeys === true && typeof provider.dispatch === "function";
+}
+
+function isProviderStatusReader(value: unknown): value is ProviderStatusReader {
+  if (!value || typeof value !== "object") return false;
+  const provider = value as Record<string, unknown>;
+  return typeof provider.providerId === "string" && provider.providerId.trim().length > 0 &&
+    provider.supportsIdempotencyKeys === true && typeof provider.lookupByIdempotencyKey === "function";
 }
