@@ -53,7 +53,7 @@ export async function runEcsNodePostgresWorkerHost(input: {
       typeof input.aws.databaseSecretReader.readDatabaseUrl !== "function" ||
       !input.poolFactory || typeof input.poolFactory.create !== "function" ||
       !/^happy_worker_[a-z0-9_]{1,60}$/.test(input.expectedLoginRole) ||
-      !Number.isSafeInteger(input.maxTenants) || input.maxTenants < 1 || input.maxTenants > 100 ||
+      !Number.isSafeInteger(input.maxTenants) || input.maxTenants < 1 || input.maxTenants > 20 ||
       (input.leaseMilliseconds !== undefined &&
         (!Number.isSafeInteger(input.leaseMilliseconds) ||
          input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))) {
