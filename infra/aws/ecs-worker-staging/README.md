@@ -56,6 +56,8 @@ The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes 
 
 This is source-level composition only. The real `happy_worker_dispatch` PostgreSQL principal, approved tenant-persistence grants/RPC, concrete provider credentials/adapter, ECR image, task definition and service remain unprovisioned.
 
+`src/core/mission/ecs-worker-runtime-environment.ts` validates the complete worker-owned environment contract (same-region exact secret ARN, same-origin HTTPS broker endpoints, pinned identity metadata, exact DB hostname allowlist, dedicated `happy_worker_*` login, explicit bounded operation/tenant/poll/batch settings). Missing or malformed settings return `NOT_CONFIGURED`; no production/staging identifiers or permissive defaults are synthesized. Its contract tests are included in `test:ecs-worker-identity`.
+
 ## Worker task-definition gate
 
 Do not author or register an ECS task definition until the worker has a reviewed, reproducible container build and a real process entrypoint. The current repository review did not locate a root or staging Dockerfile, and the host composition still requires caller-injected tenant-persistence and idempotent-provider adapters. A task definition that merely starts the Next.js web application, or that invents placeholder adapters, would not be a working HAPPY worker.
