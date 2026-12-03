@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
+import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { EcsWorkerIdentityBroker,matchesExpectedTaskRole,type EcsBrokerChallengeStore,type EcsBrokerSigningKey } from "./ecs-worker-identity-broker";
 import { JwksOidcWorkerCredentialVerifier } from "./jwks-oidc-worker-credential-verifier";
 
@@ -39,7 +39,7 @@ async function main():Promise<void>{
     allowedTaskRoleArn:role,capabilities:["DATABASE","VERIFY"],now:()=>now,randomBytes,
   });
   const event=(path:string,body:unknown={protocol:"happy-worker-identity-v1"},userArn=principal)=>({
-    path,httpMethod:"POST",body:JSON.stringify(body),requestContext:{identity:{userArn}},
+    path:"/staging"+path,resource:path,httpMethod:"POST",body:JSON.stringify(body),requestContext:{identity:{userArn}},
   });
   const parse=(r:{body:string})=>JSON.parse(r.body) as Record<string,unknown>;
 
