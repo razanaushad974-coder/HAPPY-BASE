@@ -362,4 +362,4 @@ Outputs:
   EcsWorkerTaskRoleArn: { Value: !GetAtt EcsWorkerTaskRole.Arn }
   BrokerSigningKeyArn: { Value: !GetAtt BrokerSigningKey.Arn }
   ChallengeTableName: { Value: !Ref BrokerChallengeTable }
-  EcsWorkerTaskExecutionPermissionsBoundaryArn: { Value: !GetAtt EcsWorkerTaskExecutionPermissionsBoundary.Arn }
+  EcsWorkerTaskExecutionPermissionsBoundaryArn: { Value: !Ref EcsWorkerTaskExecutionPermissionsBoundary }
