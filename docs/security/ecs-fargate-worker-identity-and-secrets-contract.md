@@ -46,7 +46,7 @@ The PostgreSQL connection string is a runtime secret and must be stored in AWS S
 - Create a dedicated staging secret only after the staging database login has been provisioned and independently reviewed.
 - Give the ECS **task role** `secretsmanager:GetSecretValue` for the exact secret ARN only; add `kms:Decrypt` only for the exact customer-managed key if one is used.
 - Keep the ECS **task execution role** limited to image pull, log delivery, and ECS startup needs. It must not receive application database access.
-- The repository now includes `EcsWorkerDatabaseSecretReader`, a fail-closed exact-ARN/TLS contract adapter with regression tests. Its `SecretsManagerJsonClient` must be implemented with the AWS SDK default credential provider chain and the ECS task role before runtime use.
+- The repository now includes `EcsWorkerDatabaseSecretReader`, a fail-closed exact-ARN, exact-host allowlist, single-TLS-mode contract adapter with regression tests. Its `SecretsManagerJsonClient` must be implemented with the AWS SDK default credential provider chain and the ECS task role before runtime use. The approved database hostname list must be environment-specific deployment configuration, not request input.
 - Retrieve the secret at process startup. Validate that it is present and uses the approved TLS/pooler endpoint; never print it.
 - Keep the secret in process memory only as long as required to construct the PostgreSQL pool. Do not put it in logs, telemetry, crash reports, command arguments, or diagnostic output.
 - Rotation must use a controlled deployment/reconnect procedure. Do not silently switch principals or retry with a fallback URL.
