@@ -224,8 +224,8 @@ BEGIN
     OR p_data IS NULL OR jsonb_typeof(p_data) <> 'object' THEN
     RAISE EXCEPTION 'INVALID_RECORD_INPUT' USING ERRCODE = '22023';
   END IF;
-  IF p_entity_type = 'VERIFICATION' THEN
-    RAISE EXCEPTION 'VERIFICATION_WRITE_REQUIRES_TRUSTED_VERIFIER'
+  IF p_entity_type IN ('VERIFICATION','VERIFICATION_REQUEST','EVIDENCE') THEN
+    RAISE EXCEPTION 'TRUSTED_VERIFICATION_WRITE_REQUIRED'
       USING ERRCODE = '42501';
   END IF;
   IF NOT private.happy_worker_tenant_scope_policy(
@@ -397,7 +397,9 @@ REVOKE CREATE ON SCHEMA private FROM happy_worker_tenant_persistence_rpc_owner;
 -- Explicitly assert the owner is not a login/bypass role, the worker LOGIN has
 -- no direct record-table access, and no worker/API role is a member of the owner.
 DO $assert$
-DECLARE v_role pg_catalog.pg_roles%rowtype;
+DECLARE
+  v_role pg_catalog.pg_roles%rowtype;
+  v_worker_has_direct_table_access boolean := false;
 BEGIN
   SELECT * INTO v_role FROM pg_catalog.pg_roles
    WHERE rolname = 'happy_worker_tenant_persistence_rpc_owner';
@@ -419,16 +421,20 @@ BEGIN
     RAISE EXCEPTION 'API or worker LOGIN is a member of tenant-persistence owner';
   END IF;
 
+  -- The disposable worker LOGIN is intentionally provisioned by the test
+  -- fixture, not by this candidate. Avoid resolving its name unless it exists.
   IF EXISTS (
-    SELECT 1 FROM pg_catalog.pg_roles
-     WHERE rolname = 'happy_worker_dispatch'
-       AND (
-         has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','SELECT')
-         OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','INSERT')
-         OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','UPDATE')
-         OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','DELETE')
-       )
+    SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'happy_worker_dispatch'
   ) THEN
+    SELECT
+      has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','SELECT')
+      OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','INSERT')
+      OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','UPDATE')
+      OR has_table_privilege('happy_worker_dispatch','public.happy_tenant_records','DELETE')
+      INTO v_worker_has_direct_table_access;
+  END IF;
+
+  IF v_worker_has_direct_table_access THEN
     RAISE EXCEPTION 'Worker LOGIN has direct tenant-record table privileges';
   END IF;
 END
