@@ -56,7 +56,7 @@ Resources:
         Statement:
           - Sid: AccountRootKeyAdministrationAndIamDelegation
             Effect: Allow
-            Principal: { AWS: "arn:aws:iam::${AWS::AccountId}:root" }
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
             Action: "kms:*"
             Resource: "*"
       Tags: [{ Key: Application, Value: HAPPY }, { Key: Environment, Value: staging }]
@@ -89,18 +89,26 @@ Resources:
               - Sid: DescribeTasksOnlyInExpectedCluster
                 Effect: Allow
                 Action: ecs:DescribeTasks
-                Resource: "*"
+                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/*/*"
                 Condition:
                   ArnEquals:
                     ecs:cluster: !Ref EcsClusterArn
-              - Sid: SignAndPublishOnlyThisBrokerKey
+              - Sid: SignOnlyWithThisBrokerKeyUsingRs256
                 Effect: Allow
-                Action: [kms:Sign, kms:GetPublicKey]
+                Action: kms:Sign
+                Resource: !GetAtt BrokerSigningKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:SigningAlgorithm: RSASSA_PKCS1_V1_5_SHA_256
+                    kms:MessageType: RAW
+              - Sid: ReadOnlyThisBrokerPublicKey
+                Effect: Allow
+                Action: kms:GetPublicKey
                 Resource: !GetAtt BrokerSigningKey.Arn
               - Sid: WriteOwnLogs
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/happy-staging-worker-identity-broker:*"
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/happy-staging-worker-identity-broker:*"
   BrokerFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -169,7 +177,7 @@ Resources:
       Integration:
         Type: AWS_PROXY
         IntegrationHttpMethod: POST
-        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
   CredentialPost:
     Type: AWS::ApiGateway::Method
     Properties:
@@ -180,7 +188,7 @@ Resources:
       Integration:
         Type: AWS_PROXY
         IntegrationHttpMethod: POST
-        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
   JwksGet:
     Type: AWS::ApiGateway::Method
     Properties:
@@ -191,14 +199,14 @@ Resources:
       Integration:
         Type: AWS_PROXY
         IntegrationHttpMethod: POST
-        Uri: "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
+        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BrokerFunction.Arn}/invocations"
   BrokerLambdaInvokePermission:
     Type: AWS::Lambda::Permission
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !Ref BrokerFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/*/*"
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/*/*"
   BrokerApiDeployment:
     Type: AWS::ApiGateway::Deployment
     DependsOn: [ChallengePost, CredentialPost, JwksGet]
@@ -228,8 +236,8 @@ Resources:
               - Effect: Allow
                 Action: execute-api:Invoke
                 Resource:
-                  - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/challenge"
-                  - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/credential"
+                  - !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/challenge"
+                  - !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BrokerApi}/staging/POST/credential"
   EcsWorkerDatabaseSecretPolicy:
     Type: AWS::IAM::Policy
     Condition: HasDatabaseSecret
@@ -244,9 +252,9 @@ Resources:
             Resource: !Ref DatabaseSecretArn
 Outputs:
   BrokerIssuer: { Value: !Ref BrokerIssuer }
-  BrokerJwksUri: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/jwks" }
-  BrokerChallengeUrl: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/challenge" }
-  BrokerCredentialUrl: { Value: "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/credential" }
+  BrokerJwksUri: { Value: !Sub "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/jwks" }
+  BrokerChallengeUrl: { Value: !Sub "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/challenge" }
+  BrokerCredentialUrl: { Value: !Sub "https://${BrokerApi}.execute-api.${AWS::Region}.amazonaws.com/staging/credential" }
   EcsWorkerTaskRoleArn: { Value: !GetAtt EcsWorkerTaskRole.Arn }
   BrokerSigningKeyArn: { Value: !GetAtt BrokerSigningKey.Arn }
   ChallengeTableName: { Value: !Ref BrokerChallengeTable }
