@@ -7,11 +7,13 @@ import { AwsEcsSecretsManagerJsonClient } from "./aws-ecs-secrets-manager-client
 
 const ecsEnv = {
   AWS_EC2_METADATA_DISABLED: "true",
+  AWS_EC2_METADATA_DISABLED: "true",
   AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/0123456789abcdef",
 };
 
 assert.equal(hasEcsTaskRoleCredentialEnvironment(ecsEnv), true);
 assert.equal(hasEcsTaskRoleCredentialEnvironment({}), false);
+assert.equal(hasEcsTaskRoleCredentialEnvironment({ AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/abc" }), false, "IMDS fallback must be explicitly disabled");
 assert.equal(hasEcsTaskRoleCredentialEnvironment({ AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/abc" }), false, "IMDS fallback must be explicitly disabled");
 assert.equal(hasEcsTaskRoleCredentialEnvironment({
   ...ecsEnv,
