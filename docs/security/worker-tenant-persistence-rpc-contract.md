@@ -26,9 +26,21 @@ For every operation, the database must derive the worker principal from the auth
 
 The database function must not accept a caller-supplied worker principal ID. If an internal helper needs a principal ID, it must derive it from `session_user` in the same trusted function boundary.
 
-## 3. Proposed narrow function surface
+## 3. Repository migration findings and proposed worker function surface
 
-The names below are proposed contract names, not existing deployed functions. Each function should be owned by a dedicated non-login, non-bypass owner role with only the table privileges required by its body. Use a fixed `pg_catalog` search path and schema-qualified object references. Revoke default PUBLIC execution and grant EXECUTE only to the exact dedicated worker LOGIN after review.
+The intended PR branch contains ordered SQL files `0001` through `0018` under `supabase/migrations`. Their own headers/comments mark them as design candidates and explicitly say not to apply them to a connected/shared/production Supabase project. Their presence in Git is not evidence that they are deployed to the hosted project.
+
+The repository schema is now grounded enough to identify the candidate data model:
+
+- `0001_canonical_tenant_identity.sql` defines `private.organizations`, `private.workspaces`, `private.organization_memberships`, and `private.workspace_memberships`, with organization/workspace/user UUID keys and ACTIVE/SUSPENDED/REVOKED lifecycle state.
+- `0008_async_tenant_persistence.sql` defines `public.happy_tenant_records`, keyed by organization, workspace, user, entity type, and record ID. It constrains `data` to a JSON object and starts records at version 1. Its entity-type allowlist is USER, WORKSPACE, PROJECT, COMMAND, MISSION, TASK, EXECUTION, VERIFICATION, VERIFICATION_REQUEST, EVIDENCE, MEMORY, APPROVAL, and AUDIT_EVENT.
+- That same `0008` candidate defines authenticated-user persistence functions `happy_create_tenant_record`, `happy_update_tenant_record`, and `happy_delete_tenant_record`, plus `happy_has_active_tenant_scope` and `happy_lock_active_tenant_scope`. Their actor identity is derived through `auth.uid()`; they are not worker-session RPCs and must not be reused by inventing JWT claims for the worker.
+- `0009_tenant_scope_owner_privileges.sql` assigns those user-bound functions to `happy_tenant_scope_rpc_owner` and defines their narrow table/identity access. This owner is not the proposed worker persistence owner.
+- `0015_worker_principal_registry.sql` defines `private.happy_worker_principal_registry` and `private.happy_worker_tenant_grants`, derives workload identity from PostgreSQL `session_user`, and defines `happy_require_worker_principal` and `happy_require_worker_tenant_scope`. Its header says no RPC execution or worker-login table grants are provided.
+- `0016_worker_registry_owner_privileges.sql` assigns the registry helpers to `happy_worker_registry_owner` and exposes the scope-policy helper to the scheduler owner. It does not define worker tenant-record CRUD functions or grant worker LOGINs direct tenant-record access.
+- `0017_worker_scheduler_rpcs.sql` and `0018_worker_scheduler_owner_privileges.sql` cover mission/task leases, dispatch outbox, execution-request status and reconciliation evidence. They are scheduler operations, not the five general tenant-record persistence operations.
+
+Therefore the five worker function names below remain proposed contract names, not existing functions:
 
 | Function | Required behavior |
 |---|---|
@@ -38,7 +50,7 @@ The names below are proposed contract names, not existing deployed functions. Ea
 | `private.happy_worker_update_tenant_record(org, workspace, user, entity_type, record_id, expected_version, data)` | Atomic compare-and-swap update; increment version only when expected version matches |
 | `private.happy_worker_delete_tenant_record(org, workspace, user, entity_type, record_id, expected_version)` | Atomic compare-and-swap delete; never read-then-delete in application code |
 
-The exact table names, constraints, canonical membership relations, role ownership, and entity-type enum must be confirmed from the target migration history before any SQL implementation is authored. Do not infer or create replacement tenant tables from this document.
+A separate non-login, non-superuser, NOBYPASSRLS worker-persistence function owner and exact grants/policies still need to be designed against these candidates. Do not grant the worker LOGIN membership in any function-owner role. Do not grant it the user-bound RPCs or scheduler RPCs as a shortcut.
 
 ## 4. Data and concurrency contract
 
@@ -85,8 +97,14 @@ A structural interface check such as the current ECS host startup check is not e
 
 ## 7. Current blockers and explicit boundary
 
-Repository inspection confirms the current user-bound adapter's behavior and the worker grant-source RPC call. It does **not** establish the exact canonical tenant table schema, deployed migration set, owner-role names, or an existing worker CRUD RPC implementation suitable for safe reuse. Code search did not locate a source definition for the proposed worker CRUD functions.
+The intended branch's migration history and relevant SQL candidates have now been inspected. The repository provides a concrete candidate table, canonical membership tables, worker registry/grant tables, worker identity/scope helpers, and scheduler-specific RPCs. However:
 
-Therefore this document deliberately does not add a TypeScript adapter that would call nonexistent functions, and does not invent DDL against unverified schema. The next source-only step is to inspect the complete migration history and canonical schema definitions on the intended branch, then write a migration-backed candidate and PostgreSQL integration tests. If the schema cannot be grounded, stop and report the missing source rather than guessing.
+1. All inspected SQL candidates are explicitly design-only; hosted migration application state has not been verified.
+2. The existing tenant-record CRUD functions are authenticated-user functions whose identity comes from `auth.uid()`. They are not valid for a dedicated PostgreSQL worker LOGIN.
+3. The worker registry/scope helpers are internal authorization primitives. They deliberately have no worker LOGIN EXECUTE grant and do not themselves implement tenant-record get/list/create/update/delete.
+4. Scheduler RPCs cover mission/task execution and reconciliation; they do not implement the general tenant persistence port.
+5. The exact role provisioning and hosted PostgreSQL behavior—especially whether Supabase preserves the expected `session_user`—remain unverified.
+
+For these reasons, a worker CRUD migration or TypeScript adapter must not be written by simply renaming/reusing the user-bound functions or by widening scheduler grants. The next implementation must be a separately owned worker-persistence RPC boundary that invokes the existing worker principal and tenant-scope checks, explicitly authorizes each operation, and has disposable-PostgreSQL integration tests against the complete candidate migration chain. Until that test harness proves the role/RLS/ACL behavior, keep the worker adapter unimplemented and fail closed.
 
 No migration, grant, role, secret, hosted database query, AWS resource, worker process, or deployment is performed or authorized by this design document.
