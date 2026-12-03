@@ -23,6 +23,7 @@ on:
       - "src/core/mission/ecs-node-postgres-worker-host.test.ts"
       - "src/core/mission/jwks-oidc-worker-credential-verifier.ts"
       - "infra/aws/ecs-worker-staging/**"
+      - "docs/security/ecs-staging-iam-policies.md"
       - "docs/security/ecs-fargate-worker-identity-and-secrets-contract.md"
       - "docs/architecture/adr-node-worker-host-aws-ecs-fargate.md"
       - "package.json"
@@ -84,6 +85,14 @@ jobs:
 
       - name: Validate staging broker CloudFormation YAML syntax
         run: ruby -e 'require "yaml"; YAML.parse_file("infra/aws/ecs-worker-staging/broker-template.yaml")'
+
+      - name: Set up AWS SAM CLI
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Validate staging broker SAM template
+        run: sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 
       - name: Run ECS identity contract tests
         run: npm run test:ecs-worker-identity
