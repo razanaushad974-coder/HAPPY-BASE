@@ -14,7 +14,7 @@ export class DynamoDbEcsBrokerChallengeStore implements EcsBrokerChallengeStore 
       TableName:this.tableName,
       Item:{
         challengeId:{S:input.challengeId},principalArn:{S:input.principalArn},
-        nonceHash:{S:input.nonceHash},expiresAt:{N:String(input.expiresAt)},
+        nonceHash:{S:input.nonceHash},expiresAt:{N:String(input.expiresAt)},ttl:{N:String(Math.floor(input.expiresAt/1000))},
       },
       ConditionExpression:"attribute_not_exists(challengeId)",
     }));
