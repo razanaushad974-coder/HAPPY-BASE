@@ -123,7 +123,7 @@ export class EcsWorkerIdentityBroker {
     const role=typeof c?.allowedTaskRoleArn==="string" && /^arn:aws:iam::\d{12}:role\/[A-Za-z0-9+=,.@_\/-]+$/.test(c.allowedTaskRoleArn);
     const https=(v:string)=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash;}catch{return false;}};
     return !!this.store&&!!this.key&&!!this.taskAttestation&&role&&https(c.issuer)&&!!c.audience?.trim()&&
-      /^arn:aws:ecs:[a-z0-9-]+:\\d{12}:cluster\\/[A-Za-z0-9_-]+$/.test(c.expectedClusterArn)&&
+      /^arn:aws:ecs:[a-z0-9-]+:\d{12}:cluster\/[A-Za-z0-9_-]+$/.test(c.expectedClusterArn)&&
       /^[A-Za-z0-9_-]{1,255}$/.test(c.expectedServiceName)&&
       /^[A-Za-z0-9_-]{1,255}$/.test(c.expectedTaskDefinitionFamily)&&
       !!c.environment?.trim()&&!!c.ownerId?.trim()&&!!c.projectId?.trim()&&!!c.subject?.trim()&&
