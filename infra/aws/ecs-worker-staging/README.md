@@ -13,7 +13,7 @@ This package implements the staging identity broker used by the ECS task-role ad
 
 ## Files
 
-- `broker-template.yaml`: isolated staging CloudFormation/SAM template for the broker, challenge table, RSA KMS key, API Gateway routes, Lambda execution role, and ECS task role. The template is a broker stack only; it does not create the worker task execution role, ECR repository, ECS cluster/service, or VPC.
+- `broker-template.yaml`: isolated staging CloudFormation/SAM template for the broker, challenge table, RSA KMS key, API Gateway routes, Lambda execution role, and ECS task role. It now creates and attaches separate managed permissions boundaries to the broker Lambda role and ECS application task role. The task-role boundary conditionally includes only the exact pre-existing database secret ARN when `DatabaseSecretArn` is supplied. The template remains a broker stack only; it does not create the worker task execution role, its boundary attachment, ECR repository, ECS cluster/service, or VPC.
 - `docs/security/ecs-staging-iam-policies.md`: reviewed policy drafts for the ECS task role, ECS task execution role, broker Lambda execution role, and optional common permissions boundary. All ARNs remain placeholders until a staging region and resources are approved.
 - `src/core/mission/ecs-worker-identity-broker.ts`: provider-independent broker protocol and principal validation.
 - `src/core/mission/aws-ecs-identity-broker-adapters.ts`: DynamoDB atomic challenge store and KMS RS256 signer/JWKS adapter.
@@ -67,7 +67,7 @@ The ECS task definition must set `AWS_EC2_METADATA_DISABLED=true`; the worker cr
 
 - This template does not create an ECS cluster, task definition, service, VPC, subnets, security groups, ECR repository/image, CloudWatch alarms, or execution role. Those require the actual AWS account, network, image, resource-sizing and deployment inputs; do not invent them.
 - It does not create the PostgreSQL worker LOGIN, Supabase RPC, grants, migrations, tenant fixtures, or database secret.
-- The task role's optional secret permission is scoped to the one exact ARN. For a customer-managed Secrets Manager KMS key, add a separately reviewed exact-key `kms:Decrypt` grant.
+- The task role's optional secret permission and its attached boundary statement are scoped to the one exact ARN. For a customer-managed Secrets Manager KMS key, add a separately reviewed exact-key `kms:Decrypt` grant to both the role policy and its boundary. The broker Lambda role also has its own attached boundary; neither role shares a union boundary.
 - The Lambda execution role policy is limited to DynamoDB PutItem/DeleteItem, KMS Sign/GetPublicKey, `ecs:DescribeTasks` constrained to task ARNs in the exact cluster, and its own log-write permissions. KMS Sign is restricted to RS256 / RAW message mode. The ECS task role trust policy is account-scoped; the broker additionally verifies the exact cluster/service/task family.
 - The RSA KMS key uses manual key rotation. A safe future rotation must publish old and new public keys concurrently, wait out the maximum token lifetime and verifier JWKS cache, then retire the old key. The current single-key adapter does not automate overlapping-key rotation.
 - API Gateway IAM authentication and Lambda request-context principal values must be verified with a real staging task role before any worker dispatch is enabled.
