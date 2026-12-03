@@ -76,7 +76,15 @@ Resources:
       RoleName: happy-staging-worker-broker-lambda
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
-        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:happy-staging-worker-identity-broker"
       Policies:
         - PolicyName: broker-minimum-runtime-access
           PolicyDocument:
