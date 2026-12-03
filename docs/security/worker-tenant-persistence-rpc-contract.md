@@ -151,3 +151,23 @@ The intended branch's migration history and relevant SQL candidates have been in
 For these reasons, a worker CRUD migration or TypeScript adapter must not be written by simply renaming/reusing the user-bound functions or widening scheduler grants. The next implementation is a separate worker-persistence RPC boundary, followed by an extension of the existing local Supabase replay harness to exercise exact worker LOGIN identity, owner/RLS/ACL behavior, CRUD, revocation races, CAS, and adapter semantics. Until those tests pass, keep the worker adapter unimplemented and fail closed.
 
 No migration, grant, role, secret, hosted database query, AWS resource, worker process, or deployment is performed or authorized by this design document.
+
+## 10. Follow-up source review and static contract test
+
+The prerequisite migration filenames include Supabase timestamps; the exact branch paths are:
+
+- `20261124122931_0001_canonical_tenant_identity.sql`
+- `20261124122944_0008_async_tenant_persistence.sql`
+- `20261124122957_0015_worker_principal_registry.sql`
+- `20261124122959_0016_worker_registry_owner_privileges.sql`
+
+The source review confirms that `happy_tenant_records` stores the complete organization/workspace/user/entity/record key, JSON-object payload, version, and timestamps. The worker scope-policy helper has the exact signature `private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)`; its registry path derives the database login from `session_user`, then checks the enabled worker registration, tenant grant, active organization/workspace, and active organization/workspace memberships. The helper's `SECURITY DEFINER` owner is the separate registry-owner role, not the proposed persistence owner.
+
+The SQL candidate was tightened in commit `d0f05c1`:
+
+- Its direct-table-privilege assertion now checks for the disposable `happy_worker_dispatch` role before calling `has_table_privilege`, so the design candidate does not assume the test LOGIN has already been provisioned.
+- Create now rejects all three verification/evidence entity types (`VERIFICATION`, `VERIFICATION_REQUEST`, `EVIDENCE`) as requiring a trusted verifier, consistent with the update/delete immutability rule.
+
+A source-level contract test was added at `src/core/mission/worker-tenant-persistence-sql-contract.test.ts` and included in `test:ecs-worker-identity`. The workflow path filters now include this test, the SQL candidate, and its prerequisite migration files.
+
+**Validation boundary:** this is a static source-contract test, not PostgreSQL execution. No SQL parser or PostgreSQL 17/Supabase integration result is claimed. The test will be exercised by GitHub Actions on the updated branch; until an exact-head CI result is available and the disposable full-chain integration suite passes, the candidate remains design-only and the worker adapter remains unimplemented.
