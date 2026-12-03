@@ -737,8 +737,8 @@ async function main(): Promise<void> {
         "Durable pipeline did not store its command in tenant persistence.",
     );
     assert(
-        durableMemories.length === 1,
-        "Durable pipeline did not store its command memory in tenant persistence.",
+        durableMemories.length === 0,
+        "Durable pipeline must not create unsupported SESSION memory; its command is already durable.",
     );
     assert(
         durablePlanRecords.some((record) => record.id.startsWith("plan-")),
