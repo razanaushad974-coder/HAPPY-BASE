@@ -30,8 +30,20 @@ Parameters:
     Default: ""
     Description: Optional pre-existing staging DB secret ARN; leave blank until the dedicated worker login is approved.
     AllowedPattern: "^$|^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
+  WorkerEcrRepositoryArn:
+    Type: String
+    Default: ""
+    Description: Optional exact pre-existing worker ECR repository ARN for the future ECS task execution-role boundary.
+    AllowedPattern: "^$|^arn:aws:ecr:[a-z0-9-]+:[0-9]{12}:repository/[A-Za-z0-9._/-]+$"
+  WorkerLogStreamArnPattern:
+    Type: String
+    Default: ""
+    Description: Optional exact worker log-stream ARN pattern for the future ECS task execution-role boundary.
+    AllowedPattern: "^$|^arn:aws:logs:[a-z0-9-]+:[0-9]{12}:log-group:[A-Za-z0-9._/-]+:\\*$"
 Conditions:
   HasDatabaseSecret: !Not [!Equals [!Ref DatabaseSecretArn, ""]]
+  HasWorkerEcrRepository: !Not [!Equals [!Ref WorkerEcrRepositoryArn, ""]]
+  HasWorkerLogStreams: !Not [!Equals [!Ref WorkerLogStreamArnPattern, ""]]
 Resources:
   BrokerChallengeTable:
     Type: AWS::DynamoDB::Table
@@ -125,6 +137,32 @@ Resources:
               Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource: !Ref DatabaseSecretArn
+            - !Ref AWS::NoValue
+  EcsWorkerTaskExecutionPermissionsBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: happy-staging-worker-execution-boundary
+      Description: Maximum permissions for the future HAPPY staging ECS task execution role
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BoundaryGetEcrAuthorizationToken
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - !If
+            - HasWorkerEcrRepository
+            - Sid: BoundaryPullOnlyExactWorkerImage
+              Effect: Allow
+              Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
+              Resource: !Ref WorkerEcrRepositoryArn
+            - !Ref AWS::NoValue
+          - !If
+            - HasWorkerLogStreams
+            - Sid: BoundaryWriteOnlyWorkerLogStreams
+              Effect: Allow
+              Action: [logs:CreateLogStream, logs:PutLogEvents]
+              Resource: !Ref WorkerLogStreamArnPattern
             - !Ref AWS::NoValue
   BrokerLambdaExecutionRole:
     Type: AWS::IAM::Role
