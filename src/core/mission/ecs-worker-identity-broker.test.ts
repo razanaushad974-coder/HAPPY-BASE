@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { EcsWorkerIdentityBroker,matchesExpectedTaskRole,type EcsBrokerChallengeStore,type EcsBrokerSigningKey } from "./ecs-worker-identity-broker";
 
 const role="arn:aws:iam::123456789012:role/happy/staging-worker";
-const principal="arn:aws:sts::123456789012:assumed-role/happy/staging-worker/task-session-123";
+const principal="arn:aws:sts::123456789012:assumed-role/staging-worker/task-session-123";
 assert.equal(matchesExpectedTaskRole(principal,role),true);
-assert.equal(matchesExpectedTaskRole("arn:aws:sts::123456789012:assumed-role/happy/staging-worker/other/extra",role),false);
-assert.equal(matchesExpectedTaskRole("arn:aws:sts::999999999999:assumed-role/happy/staging-worker/session",role),false);
+assert.equal(matchesExpectedTaskRole("arn:aws:sts::123456789012:assumed-role/staging-worker/other/extra",role),false);
+assert.equal(matchesExpectedTaskRole("arn:aws:sts::999999999999:assumed-role/staging-worker/session",role),false);
 assert.equal(matchesExpectedTaskRole("arn:aws:iam::123456789012:role/happy/other",role),false);
 
 class MemoryStore implements EcsBrokerChallengeStore{
@@ -56,7 +56,7 @@ assert.equal(payload.iss,"https://broker.staging.example");
 assert.equal(payload.aud,"happy-worker-staging");
 assert.equal(payload.sub,"happy:worker:staging");
 assert.equal(payload.environment,"staging");
-assert.equal(payload.exp,payload.iat as number+300);
+assert.equal(payload.exp,(payload.iat as number)+300);
 assert.deepEqual(payload.capabilities,["DATABASE","VERIFY"]);
 assert.equal(credential.split(".").length,3);
 
