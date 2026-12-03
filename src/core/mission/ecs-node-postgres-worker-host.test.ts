@@ -56,7 +56,7 @@ async function main():Promise<void>{
   });
   assert.equal(result.status,"COMPLETED");
   if(result.status==="COMPLETED"){
-    assert.equal(result.process.batch.status,"NOT_CONNECTED");
+    assert.equal(result.process.batch.status,"DENIED");
   }
   assert.equal((poolConfig as {max:number}).max,1);
   assert.equal((poolConfig as {connectionTimeoutMillis:number}).connectionTimeoutMillis,5_000);
