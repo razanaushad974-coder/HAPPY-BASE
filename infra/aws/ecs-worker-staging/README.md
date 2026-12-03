@@ -9,7 +9,7 @@ This package implements the staging identity broker used by the ECS task-role ad
 3. DynamoDB stores a short-lived challenge bound to the authenticated principal and SHA-256 nonce digest.
 4. A conditional DynamoDB delete atomically consumes the challenge once. Expired, wrong-principal, wrong-nonce, and replay attempts fail closed.
 5. KMS signs a 5-minute RS256 JWT. The public key is published at `GET /jwks`.
-6. The worker's existing strict JWKS verifier pins issuer, audience, subject, environment, owner, project, and server-configured capabilities.
+6. The worker's existing strict JWKS verifier pins issuer, audience, subject, environment, owner, project, and server-configured capabilities. The broker also verifies the STS role session name is a 32-hex ECS task ID and checks the live task through ECS DescribeTasks before issuing either challenge or credential.
 
 ## Files
 
@@ -24,6 +24,7 @@ This package implements the staging identity broker used by the ECS task-role ad
 Required deployment parameters:
 - `BrokerAudience`: exact audience pinned in the worker verifier.
 - `HappyOwnerId` and `HappyProjectId`: exact signed workload claims expected by the existing verifier.
+- `EcsClusterArn`, `EcsServiceName`, and `EcsTaskDefinitionFamily`: exact existing staging ECS cluster, service, and task-definition family. The broker calls `ecs:DescribeTasks` and requires the role-session task ID to be a running Fargate task in that exact service/family.
 - `WorkerCapabilities`: server-owned allowlist. Start with `DATABASE,VERIFY`; do not grant broader capabilities without review.
 - `BrokerIssuer`: stable unique HTTPS issuer identifier. This is the JWT `iss`; the actual API Gateway JWKS URL is emitted separately.
 
@@ -51,14 +52,14 @@ Deployment is deliberately not performed by this change. Before a future deploym
 - `POST /credential` — AWS_IAM required; body: protocol, challengeId, nonce.
 - `GET /jwks` — public read-only signing-key metadata only.
 
-The API Gateway REST API must be the only Lambda invoke path. Do not add a Lambda Function URL or grant direct invoke access to application users. The Lambda's execution role is separate from the ECS task role.
+The ECS task definition must set `AWS_EC2_METADATA_DISABLED=true`; the worker credential adapter rejects static keys, profiles, web identity, full-URI credentials, and IMDS fallback. The API Gateway REST API must be the only Lambda invoke path. Do not add a Lambda Function URL or grant direct invoke access to application users. The Lambda's execution role is separate from the ECS task role.
 
 ## Important boundaries / not included
 
 - This template does not create an ECS cluster, task definition, service, VPC, subnets, security groups, ECR repository/image, CloudWatch alarms, or execution role. Those require the actual AWS account, network, image, resource-sizing and deployment inputs; do not invent them.
 - It does not create the PostgreSQL worker LOGIN, Supabase RPC, grants, migrations, tenant fixtures, or database secret.
 - The task role's optional secret permission is scoped to the one exact ARN. For a customer-managed Secrets Manager KMS key, add a separately reviewed exact-key `kms:Decrypt` grant.
-- The Lambda execution role has only DynamoDB PutItem/DeleteItem, KMS Sign/GetPublicKey, and its own log-write permissions.
+- The Lambda execution role has only DynamoDB PutItem/DeleteItem, KMS Sign/GetPublicKey, `ecs:DescribeTasks` constrained to the exact cluster, and its own log-write permissions. The ECS task role trust policy is account-scoped; the broker additionally verifies the exact cluster/service/task family.
 - The RSA KMS key uses manual key rotation. A safe future rotation must publish old and new public keys concurrently, wait out the maximum token lifetime and verifier JWKS cache, then retire the old key. The current single-key adapter does not automate overlapping-key rotation.
 - API Gateway IAM authentication and Lambda request-context principal values must be verified with a real staging task role before any worker dispatch is enabled.
 - No AWS deployment, DB access, live broker exchange, or worker dispatch is implied by passing repository tests.
