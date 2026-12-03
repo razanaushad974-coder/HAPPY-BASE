@@ -351,6 +351,15 @@ None of the three boundaries grants IAM administration, `iam:PassRole`, `sts:Ass
 
 Do not add a broad `aws:RequestedRegion` explicit deny: global or partition-level operations can omit that condition key. A permissions boundary does not protect roles to which it is not attached. Access Analyzer validation and IAM policy simulation are currently unavailable under the reported organization SCP; these are source-reviewed policy drafts, not AWS-validated policies.
 
+### 6.4 Template attachment status
+
+The staging broker template now creates two distinct managed permissions boundaries and attaches them directly through each role's `PermissionsBoundary` property:
+
+- `EcsWorkerTaskPermissionsBoundary` is attached to `EcsWorkerTaskRole`. It permits only the two exact IAM-authenticated broker routes and, conditionally, `secretsmanager:GetSecretValue` for the exact `DatabaseSecretArn` parameter. The conditional secret statement is present in both the task role's identity policy and its boundary only when the parameter is supplied.
+- `BrokerLambdaExecutionPermissionsBoundary` is attached to `BrokerLambdaExecutionRole`. It mirrors the Lambda's scoped DynamoDB challenge operations, cluster-constrained ECS task description, exact-key RS256 KMS signing/public-key read, and own log-stream writes.
+
+The broker template intentionally does not create the ECS task execution role. Therefore its separate execution-role boundary remains a documented policy draft and must be attached by the future worker-host infrastructure stack at the same time that role is created. Do not treat the execution role as covered by either boundary above. The broker template also remains unprovisioned; this is a source change, not proof of live IAM attachment or AWS policy validation.
+
 ## 7. Network and region decision
 
 **Preferred candidate for database-heavy staging: `ap-northeast-1` (Tokyo), pending a measured probe.** Supabase staging is in Tokyo. Keeping the worker in the same region should reduce the database network path, but this is not yet measured and the Supabase endpoint is still a third-party public endpoint. Do not state a measured RTT until a probe has been run from the actual Fargate network path.
