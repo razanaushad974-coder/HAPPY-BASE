@@ -1,6 +1,6 @@
 # ECS Fargate worker identity and secret-delivery implementation contract
 
-**Status: DESIGN ONLY — NOT IMPLEMENTED OR PROVISIONED**  
+**Status: DESIGN + FAIL-CLOSED CONTRACT ADAPTERS; AWS IMPLEMENTATION NOT PROVISIONED**  
 **Parent architecture decision:** `docs/architecture/adr-node-worker-host-aws-ecs-fargate.md`
 
 ## 1. Purpose and security boundary
@@ -46,7 +46,8 @@ The PostgreSQL connection string is a runtime secret and must be stored in AWS S
 - Create a dedicated staging secret only after the staging database login has been provisioned and independently reviewed.
 - Give the ECS **task role** `secretsmanager:GetSecretValue` for the exact secret ARN only; add `kms:Decrypt` only for the exact customer-managed key if one is used.
 - Keep the ECS **task execution role** limited to image pull, log delivery, and ECS startup needs. It must not receive application database access.
-- Retrieve the secret at process startup using the AWS SDK default credential provider chain. Validate that it is present, parseable, and uses the approved TLS/pooler endpoint; never print it.
+- The repository now includes `EcsWorkerDatabaseSecretReader`, a fail-closed exact-ARN/TLS contract adapter with regression tests. Its `SecretsManagerJsonClient` must be implemented with the AWS SDK default credential provider chain and the ECS task role before runtime use.
+- Retrieve the secret at process startup. Validate that it is present and uses the approved TLS/pooler endpoint; never print it.
 - Keep the secret in process memory only as long as required to construct the PostgreSQL pool. Do not put it in logs, telemetry, crash reports, command arguments, or diagnostic output.
 - Rotation must use a controlled deployment/reconnect procedure. Do not silently switch principals or retry with a fallback URL.
 - Use separate secret ARNs and task roles for staging and production. Staging tasks must be unable to read production secrets.
@@ -86,7 +87,7 @@ The container must not start polling merely because it can retrieve a secret or 
 |---|---|---|
 | A | Implement broker contract and threat-model tests | SigV4 principal spoofing, wrong role/account/environment, expired/replayed challenge, and KMS/JWKS rotation tests fail closed |
 | B | Implement ECS credential source and verifier configuration | No caller-controlled identity inputs; exact issuer/audience/subject/environment; bounded credential lifetime |
-| C | Implement Secrets Manager reader | Exact secret ARN allowlist; no secret in logs/errors; missing/denied secret prevents startup |
+| C | Implement Secrets Manager integration | The exact-ARN/TLS reader contract and unit tests exist; still required: AWS SDK client, ECS task-role provider chain, exact IAM resource policy, and live denied/missing-secret verification |
 | D | Build and scan worker image | Reproducible build, non-root runtime, pinned base/dependencies, no embedded secrets |
 | E | Provision isolated staging infrastructure | Reviewed task role, execution role, broker, KMS key, secret, log group, network rules, and task definition; no production access |
 | F | Verify hosted PostgreSQL principal read-only | Sanitized evidence for the exact staging pooler and dedicated LOGIN |
@@ -99,7 +100,7 @@ Every stage is independently gated. Passing a unit test, building an image, or r
 
 This document does not provision AWS resources, create IAM roles, create KMS keys, create a broker, store secrets, add dependencies, modify Supabase, create PostgreSQL roles, apply migrations, grant RPC execution, run a worker, or deploy anything.
 
-Current repository foundations include the trusted worker identity contract, strict JWKS verifier, worker database broker, Node PostgreSQL worker host, and bounded process supervisor. The ECS credential source, broker service, Secrets Manager reader, ECS image/task definition, hosted DB principal proof, and live staging dispatch are **not established by this design**.
+Current repository foundations include the trusted worker identity contract, strict JWKS verifier, worker database broker, Node PostgreSQL worker host, and bounded process supervisor. The ECS credential source contract and exact-ARN/TLS secret-reader contract now exist with focused CI tests. The AWS SDK SigV4 transport, SDK-backed Secrets Manager client, broker service, ECS image/task definition, hosted DB principal proof, and live staging dispatch are **not established**.
 
 ## 8. Go/no-go rule
 
