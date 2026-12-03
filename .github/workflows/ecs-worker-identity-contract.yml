@@ -1,0 +1,48 @@
+name: ECS worker identity contract
+
+on:
+  push:
+    branches:
+      - docs/node-worker-host-architecture-decision
+    paths:
+      - "src/core/mission/ecs-broker-worker-credential-source.ts"
+      - "src/core/mission/ecs-broker-worker-credential-source.test.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ecs-worker-identity-contract.yml"
+  pull_request:
+    branches:
+      - docs/staging-worker-activation-runbook
+    paths:
+      - "src/core/mission/ecs-broker-worker-credential-source.ts"
+      - "src/core/mission/ecs-broker-worker-credential-source.test.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ecs-worker-identity-contract.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecs-worker-identity-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  credential-source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run ECS identity contract tests
+        run: npm run test:ecs-worker-identity
