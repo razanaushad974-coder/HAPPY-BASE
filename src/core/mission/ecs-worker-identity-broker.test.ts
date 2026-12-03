@@ -39,8 +39,10 @@ async function main():Promise<void>{
   const broker=new EcsWorkerIdentityBroker(store,key,{
     issuer:"https://broker.staging.example",audience:"happy-worker-staging",environment:"staging",
     ownerId:"staging-owner",projectId:"happy-worker",subject:"happy:worker:staging",
-    allowedTaskRoleArn:role,capabilities:["DATABASE","VERIFY"],now:()=>now,randomBytes,
-  });
+    allowedTaskRoleArn:role,expectedClusterArn:"arn:aws:ecs:ap-northeast-1:123456789012:cluster/happy-staging",
+    expectedServiceName:"happy-staging-worker",expectedTaskDefinitionFamily:"happy-staging-worker",
+    capabilities:["DATABASE","VERIFY"],now:()=>now,randomBytes,
+  },taskAttestation);
   const event=(path:string,body:unknown={protocol:"happy-worker-identity-v1"},userArn=principal)=>({
     path:"/staging"+path,resource:path,httpMethod:"POST",body:JSON.stringify(body),requestContext:{identity:{userArn}},
   });
