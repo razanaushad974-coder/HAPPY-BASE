@@ -17,7 +17,12 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.119.0"
+    "@supabase/supabase-js": "2.119.0",
+    "@aws-sdk/client-secrets-manager": "3.1173.0",
+    "@aws-sdk/credential-provider-node": "3.972.97",
+    "@smithy/hash-node": "4.5.2",
+    "@smithy/protocol-http": "5.6.2",
+    "@smithy/signature-v4": "5.7.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
