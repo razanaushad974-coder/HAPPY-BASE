@@ -138,8 +138,7 @@ export function parseEcsWorkerEnvironment(
 function parseHttpsEndpoint(value: string, expectedPath?: string): URL {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.hash ||
-      url.search || (expectedPath !== undefined && url.pathname !== expectedPath) ||
-      false) {
+      url.search || (expectedPath !== undefined && url.pathname !== expectedPath)) {
     throw new Error("INVALID_HTTPS_ENDPOINT");
   }
   return url;
