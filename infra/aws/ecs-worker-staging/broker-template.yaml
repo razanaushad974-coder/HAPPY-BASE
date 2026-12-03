@@ -39,7 +39,7 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional exact worker log-stream ARN pattern for the future ECS task execution-role boundary.
-    AllowedPattern: '^$|^arn:aws:logs:[a-z0-9-]+:[0-9]{12}:log-group:[A-Za-z0-9._/-]+:\\*
+    AllowedPattern: '^$|^arn:aws:logs:[a-z0-9-]+:[0-9]{12}:log-group:[A-Za-z0-9._/-]+:\\*'
 Conditions:
   HasDatabaseSecret: !Not [!Equals [!Ref DatabaseSecretArn, ""]]
   HasWorkerEcrRepository: !Not [!Equals [!Ref WorkerEcrRepositoryArn, ""]]
