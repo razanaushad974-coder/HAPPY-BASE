@@ -32,9 +32,9 @@ export type EcsNodePostgresWorkerHostResult =
 /**
  * Final host composition seam: read the exact-ARN DB secret, construct a
  * single-connection pool, then invoke the existing bounded Node worker host.
- * The AWS runtime is injected so tests can prove fail-closed behavior without
- * contacting AWS or PostgreSQL. The pool factory must use the connection URL
- * as supplied (including its TLS mode) and must never log it.
+ * Startup validates the tenant persistence and provider contracts before
+ * reading the database secret or opening PostgreSQL. The AWS runtime and pool
+ * are closed on all exits, including failed dependency validation.
  */
 export async function runEcsNodePostgresWorkerHost(input: {
   readonly aws: EcsWorkerAwsRuntimePorts;
@@ -48,18 +48,6 @@ export async function runEcsNodePostgresWorkerHost(input: {
   readonly maxTenants: number;
   readonly leaseMilliseconds?: number;
 }): Promise<EcsNodePostgresWorkerHostResult> {
-  if (!input || !input.aws || typeof input.aws.close !== "function" ||
-      !input.aws.databaseSecretReader ||
-      typeof input.aws.databaseSecretReader.readDatabaseUrl !== "function" ||
-      !input.poolFactory || typeof input.poolFactory.create !== "function" ||
-      !/^happy_worker_[a-z0-9_]{1,60}$/.test(input.expectedLoginRole) ||
-      !Number.isSafeInteger(input.maxTenants) || input.maxTenants < 1 || input.maxTenants > 20 ||
-      (input.leaseMilliseconds !== undefined &&
-        (!Number.isSafeInteger(input.leaseMilliseconds) ||
-         input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))) {
-    throw new TypeError("ECS Node worker host requires a trusted AWS runtime, dedicated worker LOGIN, bounded tenant count, and pool factory.");
-  }
-
   let pool: (PgPoolLike & NodeWorkerPoolLifecycle) | null = null;
   let poolEnded = false;
   try {
@@ -83,12 +71,9 @@ export async function runEcsNodePostgresWorkerHost(input: {
         (!Number.isSafeInteger(input.leaseMilliseconds) ||
          input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))
     ) {
-      throw new TypeError("ECS worker startup requires complete tenant persistence, a verified idempotent provider, matching reconciliation, a trusted AWS runtime, and bounded worker settings.");
+      throw new TypeError("ECS worker startup requires complete tenant persistence, an idempotent provider, matching reconciliation, a trusted AWS runtime, and bounded worker settings.");
     }
 
-  let pool: (PgPoolLike & NodeWorkerPoolLifecycle) | null = null;
-  let poolEnded = false;
-  try {
     const connectionString = await input.aws.databaseSecretReader.readDatabaseUrl();
     if (typeof connectionString !== "string" || !connectionString.trim()) {
       return { status: "NOT_CONNECTED", reason: "DATABASE_SECRET_UNAVAILABLE" };
