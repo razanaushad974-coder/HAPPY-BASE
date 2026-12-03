@@ -3,7 +3,8 @@ import { KMSClient } from "@aws-sdk/client-kms";
 import {
   DynamoDbEcsBrokerChallengeStore,KmsEcsBrokerSigningKey,
 } from "./aws-ecs-identity-broker-adapters";
-import { EcsWorkerIdentityBroker,type ApiGatewayRestEvent } from "./ecs-worker-identity-broker";\nimport type { WorkerCapability } from "./trusted-worker-identity";
+import { EcsWorkerIdentityBroker,type ApiGatewayRestEvent } from "./ecs-worker-identity-broker";
+import type { WorkerCapability } from "./trusted-worker-identity";
 
 const region=process.env.AWS_REGION??"";
 const tableName=process.env.HAPPY_ECS_BROKER_CHALLENGE_TABLE??"";
