@@ -7,6 +7,8 @@ on:
     paths:
       - "src/core/mission/ecs-broker-worker-credential-source.ts"
       - "src/core/mission/ecs-broker-worker-credential-source.test.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.test.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/ecs-worker-identity-contract.yml"
