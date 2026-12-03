@@ -49,7 +49,11 @@ on:
       - "src/core/mission/ecs-worker-identity-broker.ts"
       - "src/core/mission/ecs-worker-identity-broker-lambda.ts"
       - "src/core/mission/ecs-worker-identity-broker.test.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.test.ts"
+      - "src/core/mission/jwks-oidc-worker-credential-verifier.ts"
       - "infra/aws/ecs-worker-staging/**"
+      - "docs/security/ecs-staging-iam-policies.md"
       - "docs/security/ecs-fargate-worker-identity-and-secrets-contract.md"
       - "docs/architecture/adr-node-worker-host-aws-ecs-fargate.md"
       - "package.json"
@@ -66,7 +70,7 @@ concurrency:
 jobs:
   credential-source-contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -93,6 +97,9 @@ jobs:
 
       - name: Validate staging broker SAM template
         run: sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
+
+      - name: Build staging broker SAM application
+        run: sam build --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 
       - name: Run ECS identity contract tests
         run: npm run test:ecs-worker-identity
