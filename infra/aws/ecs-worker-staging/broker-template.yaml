@@ -2,7 +2,22 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: HAPPY isolated staging ECS worker identity broker (template only; deployment requires explicit approval)
 Parameters:
-  BrokerAudience: { Type: String, MinLength: 8, MaxLength: 128 }\n  BrokerIssuer:\n    Type: String\n    Default: "https://happy-worker-identity-broker.staging"\n    Description: Stable unique issuer identifier; JWKS URI is emitted separately as an API Gateway output.
+  BrokerAudience: { Type: String, MinLength: 8, MaxLength: 128 }
+  BrokerIssuer:
+    Type: String
+    Default: "https://happy-worker-identity-broker.staging"
+    Description: Stable unique issuer identifier; JWKS URI is emitted separately as an API Gateway output.
+  EcsClusterArn:
+    Type: String
+    AllowedPattern: "^arn:aws:ecs:[a-z0-9-]+:[0-9]{12}:cluster/[A-Za-z0-9_-]+$"
+  EcsServiceName:
+    Type: String
+    Default: happy-staging-worker
+    AllowedPattern: "^[A-Za-z0-9_-]{1,255}$"
+  EcsTaskDefinitionFamily:
+    Type: String
+    Default: happy-staging-worker
+    AllowedPattern: "^[A-Za-z0-9_-]{1,255}$"
   HappyOwnerId: { Type: String, MinLength: 1, MaxLength: 128 }
   HappyProjectId: { Type: String, MinLength: 1, MaxLength: 128 }
   HappyWorkerSubject: { Type: String, Default: "happy:worker:staging", AllowedPattern: "^happy:worker:staging$" }
@@ -71,6 +86,13 @@ Resources:
                 Effect: Allow
                 Action: [dynamodb:PutItem, dynamodb:DeleteItem]
                 Resource: !GetAtt BrokerChallengeTable.Arn
+              - Sid: DescribeTasksOnlyInExpectedCluster
+                Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: "*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Ref EcsClusterArn
               - Sid: SignAndPublishOnlyThisBrokerKey
                 Effect: Allow
                 Action: [kms:Sign, kms:GetPublicKey]
@@ -102,6 +124,9 @@ Resources:
           HAPPY_ECS_BROKER_PROJECT_ID: !Ref HappyProjectId
           HAPPY_ECS_BROKER_SUBJECT: !Ref HappyWorkerSubject
           HAPPY_ECS_BROKER_ALLOWED_TASK_ROLE_ARN: !Sub "arn:aws:iam::${AWS::AccountId}:role/happy-staging-worker-task"
+          HAPPY_ECS_BROKER_CLUSTER_ARN: !Ref EcsClusterArn
+          HAPPY_ECS_BROKER_SERVICE_NAME: !Ref EcsServiceName
+          HAPPY_ECS_BROKER_TASK_DEFINITION_FAMILY: !Ref EcsTaskDefinitionFamily
           HAPPY_ECS_BROKER_CAPABILITIES: !Ref WorkerCapabilities
     Metadata:
       BuildMethod: esbuild
@@ -186,7 +211,15 @@ Resources:
       RoleName: happy-staging-worker-task
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
-        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*"
       Policies:
         - PolicyName: invoke-only-staging-worker-broker
           PolicyDocument:
