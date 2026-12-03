@@ -21,6 +21,7 @@ async function main(): Promise<void> {
 
   const wrongArnReader = new EcsWorkerDatabaseSecretReader(client, {
     secretArn: "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:happy/staging/*",
+    allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"],
   });
   assert.equal(await wrongArnReader.readDatabaseUrl(), null, "wildcard ARN must be rejected");
   assert.equal(calls.length, 1, "invalid configuration must not call Secrets Manager");
