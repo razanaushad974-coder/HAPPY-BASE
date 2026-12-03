@@ -13,7 +13,8 @@ This package implements the staging identity broker used by the ECS task-role ad
 
 ## Files
 
-- `broker-template.yaml`: isolated staging CloudFormation/SAM template for the broker, challenge table, RSA KMS key, API Gateway routes, Lambda execution role, and ECS task role.
+- `broker-template.yaml`: isolated staging CloudFormation/SAM template for the broker, challenge table, RSA KMS key, API Gateway routes, Lambda execution role, and ECS task role. The template is a broker stack only; it does not create the worker task execution role, ECR repository, ECS cluster/service, or VPC.
+- `docs/security/ecs-staging-iam-policies.md`: reviewed policy drafts for the ECS task role, ECS task execution role, broker Lambda execution role, and optional common permissions boundary. All ARNs remain placeholders until a staging region and resources are approved.
 - `src/core/mission/ecs-worker-identity-broker.ts`: provider-independent broker protocol and principal validation.
 - `src/core/mission/aws-ecs-identity-broker-adapters.ts`: DynamoDB atomic challenge store and KMS RS256 signer/JWKS adapter.
 - `src/core/mission/ecs-worker-identity-broker-lambda.ts`: API Gateway REST Lambda handler.
@@ -37,14 +38,14 @@ Outputs include the broker issuer, JWKS/challenge/credential URLs, ECS task role
 
 ## Build and validation
 
-Run from the repository root after dependencies are installed:
+Run from the repository root after dependencies are installed. The template's CodeUri resolves to the repository root; still run SAM lint/build locally before requesting any deployment review:
 
 ```bash
 sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 sam build --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 ```
 
-The SAM build uses the repository root as CodeUri and esbuild to bundle the Lambda handler with the pinned AWS SDK dependencies.
+The SAM build uses the repository root as CodeUri and esbuild to bundle the Lambda handler with the pinned AWS SDK dependencies. Repository CI currently parses YAML and runs TypeScript/tests; it does not replace `sam validate --lint` or an AWS change-set review.
 
 Deployment is deliberately not performed by this change. Before a future deployment, review the CloudFormation change set and the AWS account/region, ensure the target is a dedicated staging account or isolated staging boundary, confirm the exact issuer/audience/owner/project/subject/capabilities, and obtain explicit approval. Do not pass production identifiers or credentials.
 
@@ -67,7 +68,7 @@ The ECS task definition must set `AWS_EC2_METADATA_DISABLED=true`; the worker cr
 - This template does not create an ECS cluster, task definition, service, VPC, subnets, security groups, ECR repository/image, CloudWatch alarms, or execution role. Those require the actual AWS account, network, image, resource-sizing and deployment inputs; do not invent them.
 - It does not create the PostgreSQL worker LOGIN, Supabase RPC, grants, migrations, tenant fixtures, or database secret.
 - The task role's optional secret permission is scoped to the one exact ARN. For a customer-managed Secrets Manager KMS key, add a separately reviewed exact-key `kms:Decrypt` grant.
-- The Lambda execution role has only DynamoDB PutItem/DeleteItem, KMS Sign/GetPublicKey, `ecs:DescribeTasks` constrained to the exact cluster, and its own log-write permissions. The ECS task role trust policy is account-scoped; the broker additionally verifies the exact cluster/service/task family.
+- The Lambda execution role policy is limited to DynamoDB PutItem/DeleteItem, KMS Sign/GetPublicKey, `ecs:DescribeTasks` constrained to task ARNs in the exact cluster, and its own log-write permissions. KMS Sign is restricted to RS256 / RAW message mode. The ECS task role trust policy is account-scoped; the broker additionally verifies the exact cluster/service/task family.
 - The RSA KMS key uses manual key rotation. A safe future rotation must publish old and new public keys concurrently, wait out the maximum token lifetime and verifier JWKS cache, then retire the old key. The current single-key adapter does not automate overlapping-key rotation.
 - API Gateway IAM authentication and Lambda request-context principal values must be verified with a real staging task role before any worker dispatch is enabled.
 - No AWS deployment, DB access, live broker exchange, or worker dispatch is implied by passing repository tests.
