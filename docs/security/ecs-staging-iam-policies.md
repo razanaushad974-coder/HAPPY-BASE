@@ -74,18 +74,23 @@ The worker calls only the two IAM-authenticated API Gateway routes. The optional
         "arn:aws:execute-api:<AWS_REGION>:<AWS_ACCOUNT_ID>:<API_ID>/staging/POST/challenge",
         "arn:aws:execute-api:<AWS_REGION>:<AWS_ACCOUNT_ID>:<API_ID>/staging/POST/credential"
       ]
-    },
-    {
-      "Sid": "ReadOnlyTheExactStagingDatabaseSecret",
-      "Effect": "Allow",
-      "Action": "secretsmanager:GetSecretValue",
-      "Resource": "<EXACT_STAGING_DATABASE_SECRET_ARN>"
     }
   ]
 }
 ```
 
-If—and only if—the secret uses a customer-managed KMS key, add this separate statement to the task role and update the KMS key policy. Do not add it for the AWS-managed Secrets Manager key.
+Only after the dedicated staging PostgreSQL LOGIN and exact secret are independently approved, add this separate statement to the task role policy:
+
+```json
+{
+  "Sid": "ReadOnlyTheExactStagingDatabaseSecret",
+  "Effect": "Allow",
+  "Action": "secretsmanager:GetSecretValue",
+  "Resource": "<EXACT_STAGING_DATABASE_SECRET_ARN>"
+}
+```
+
+If—and only if—the secret uses a customer-managed KMS key, also add the following separate statement to the task role and update the KMS key policy. Do not add it for the AWS-managed Secrets Manager key.
 
 ```json
 {
@@ -388,6 +393,6 @@ Reviewed on 2026-12-03 against the current branch source:
 
 **Resulting Lambda identity-policy actions supported by the inspected code:** `dynamodb:PutItem`, `dynamodb:DeleteItem`, `ecs:DescribeTasks`, `kms:Sign`, and `kms:GetPublicKey`, plus its scoped log-write actions. No `dynamodb:Query`, GSI ARN, `GetItem`, or `Scan` permission is justified by this implementation.
 
-**JWKS decision:** Lambda Broker is the JWKS endpoint. Keep `kms:GetPublicKey` in the Lambda execution role identity policy; do not grant it in the ECS task role or ECS task execution role identity policies. The common permissions boundary is only a maximum-permission ceiling and does not itself grant the action; for stricter role-specific ceilings, use a Lambda-specific boundary rather than allowing the KMS public-key action in a boundary attached to ECS roles.
+**JWKS decision:** Lambda Broker is the JWKS endpoint. Keep `kms:GetPublicKey` in the Lambda execution role identity policy; do not grant it in the ECS task role or ECS task execution role identity policies. The Lambda-specific permissions boundary allows the public-key action only for the Lambda role; neither ECS role boundary includes it.
 
 This is a source review, not a live AWS permission test. IAM Access Analyzer policy validation and IAM policy simulation remain unavailable under the reported organization SCP. No AWS account changes were performed by this review.
