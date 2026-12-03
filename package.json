@@ -29,6 +29,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.0",
+    "ws": "8.23.1"
   }
 }
