@@ -15,7 +15,7 @@ async function main(): Promise<void> {
     },
   };
 
-  const reader = new EcsWorkerDatabaseSecretReader(client, { secretArn });
+  const reader = new EcsWorkerDatabaseSecretReader(client, { secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"] });
   assert.equal(await reader.readDatabaseUrl(), databaseUrl);
   assert.deepEqual(calls, [{ secretId: secretArn }], "reader must request only the pinned ARN");
 
@@ -31,16 +31,42 @@ async function main(): Promise<void> {
     },
   };
   assert.equal(
-    await new EcsWorkerDatabaseSecretReader(insecureClient, { secretArn }).readDatabaseUrl(),
+    await new EcsWorkerDatabaseSecretReader(insecureClient, { secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"] }).readDatabaseUrl(),
     null,
     "non-TLS PostgreSQL URL must be rejected",
+  );
+
+  const wrongHostClient: SecretsManagerJsonClient = {
+    async getSecretValue() {
+      return { secretString: "postgresql://user:password@attacker.example.test:6543/postgres?sslmode=require" };
+    },
+  };
+  assert.equal(
+    await new EcsWorkerDatabaseSecretReader(wrongHostClient, {
+      secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"],
+    }).readDatabaseUrl(),
+    null,
+    "database hostname must match the exact environment allowlist",
+  );
+
+  const duplicateSslModeClient: SecretsManagerJsonClient = {
+    async getSecretValue() {
+      return { secretString: "postgresql://user:password@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require&sslmode=disable" };
+    },
+  };
+  assert.equal(
+    await new EcsWorkerDatabaseSecretReader(duplicateSslModeClient, {
+      secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"],
+    }).readDatabaseUrl(),
+    null,
+    "duplicate SSL mode parameters must be rejected",
   );
 
   const malformedClient: SecretsManagerJsonClient = {
     async getSecretValue() { return { secretString: "{not-a-database-url}" }; },
   };
   assert.equal(
-    await new EcsWorkerDatabaseSecretReader(malformedClient, { secretArn }).readDatabaseUrl(),
+    await new EcsWorkerDatabaseSecretReader(malformedClient, { secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"] }).readDatabaseUrl(),
     null,
     "malformed payload must fail closed",
   );
@@ -49,7 +75,7 @@ async function main(): Promise<void> {
     async getSecretValue() { throw new Error("secret access denied"); },
   };
   assert.equal(
-    await new EcsWorkerDatabaseSecretReader(deniedClient, { secretArn }).readDatabaseUrl(),
+    await new EcsWorkerDatabaseSecretReader(deniedClient, { secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"] }).readDatabaseUrl(),
     null,
     "access denial must fail closed",
   );
@@ -58,7 +84,7 @@ async function main(): Promise<void> {
     async getSecretValue() { return { secretString: null }; },
   };
   assert.equal(
-    await new EcsWorkerDatabaseSecretReader(missingClient, { secretArn }).readDatabaseUrl(),
+    await new EcsWorkerDatabaseSecretReader(missingClient, { secretArn, allowedDatabaseHosts: ["aws-0-ap-southeast-1.pooler.supabase.com"] }).readDatabaseUrl(),
     null,
     "missing secret must fail closed",
   );
