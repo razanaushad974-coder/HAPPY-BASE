@@ -98,6 +98,9 @@ jobs:
       - name: Validate staging broker SAM template
         run: sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 
+      - name: Validate standalone ECS execution-role CloudFormation template
+        run: sam validate --lint --template-file infra/aws/ecs-worker-staging/worker-execution-role-template.yaml
+
       - name: Install SAM esbuild bundler on runner PATH
         run: |
           npm install --global esbuild@0.25.12
