@@ -24,7 +24,7 @@ export interface EcsIdentityBrokerConfig {
   readonly randomBytes?: (size: number) => Uint8Array;
 }
 export interface ApiGatewayRestEvent {
-  readonly path?: string;
+  readonly path?: string;\n  readonly resource?: string;
   readonly httpMethod?: string;
   readonly body?: string | null;
   readonly requestContext?: { readonly identity?: { readonly userArn?: string | null } };
@@ -43,7 +43,7 @@ export class EcsWorkerIdentityBroker {
     try {
       if (!this.isConfigured()) return json(503,{error:"BROKER_NOT_CONFIGURED"});
       const method=event.httpMethod;
-      const path=event.path;
+      const path=event.resource??event.path;
       if(method==="GET" && path==="/jwks") return await this.jwks();
       if(method!=="POST" || (path!=="/challenge" && path!=="/credential")) return json(404,{error:"NOT_FOUND"});
       const principal=event.requestContext?.identity?.userArn;
