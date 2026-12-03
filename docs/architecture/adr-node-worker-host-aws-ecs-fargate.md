@@ -26,6 +26,22 @@ This is a host decision, not authorization to create AWS resources, connect a da
 4. **GitHub Actions** — tests and controlled deploy pipeline. GitHub OIDC authenticates the deployment workflow to AWS; it is not treated as the runtime identity of an ECS task.
 5. **AWS IAM / Secrets Manager / CloudWatch** — task execution role, narrowly scoped task role, secret delivery, logs, metrics, alarms and deployment evidence.
 
+## Region and network placement gate
+
+Supabase staging is currently in `ap-northeast-1` (Tokyo); the AWS account assessment was performed in `ap-southeast-2` (Sydney). Do not treat the previously quoted 100–130 ms as measured latency. The preferred candidate for a database-heavy worker is Tokyo because it is colocated with the staging database, but this remains provisional until a disposable Fargate network probe measures DNS, TCP connect, TLS handshake, and PostgreSQL `SELECT 1` round trips through the exact Supabase pooler endpoint.
+
+The AWS assistant's pricing report estimated approximately USD 138.31/month for Sydney and USD 147.82/month for Tokyo for its proposed hybrid design. These are estimates, not a verified bill or a live quote. The estimated USD 9.51/month difference does not override measured database latency if the worker performs sequential database round trips. Reprice the final AZ count, endpoint set, NAT data processing, cross-AZ traffic, and expected egress before selecting a region.
+
+Network design for a later approved deployment:
+- Run worker tasks in private subnets in at least two AZs, with no public IP.
+- A single NAT Gateway is a lower-cost staging option but is an AZ dependency and may incur cross-AZ transfer. For higher availability, use one NAT Gateway per AZ and route each private subnet to its same-AZ NAT.
+- Keep the broker Lambda outside the worker VPC unless it needs private resources. Its DynamoDB, KMS, and ECS calls do not justify VPC interface endpoints while it remains outside the VPC.
+- Evaluate ECR API and ECR Docker interface endpoints, an S3 gateway endpoint for image layers, CloudWatch Logs, and Secrets Manager endpoints. DynamoDB gateway endpoint is only needed for VPC workloads that call DynamoDB; the worker currently does not.
+- Do not provision KMS or STS interface endpoints unless a VPC-attached workload actually calls those services.
+- The current regional API Gateway endpoint and Supabase pooler are public HTTPS endpoints; private worker subnets need NAT or another approved egress path to reach them.
+
+No region, VPC, subnet, NAT Gateway, endpoint, or route is selected for deployment by this ADR. The final choice requires measured latency, validated pricing, and separate explicit staging approval.
+
 ## Mandatory identity boundary
 
 Do not treat ECS environment variables, task names, container labels, or user-supplied HTTP headers as proof of worker identity.
