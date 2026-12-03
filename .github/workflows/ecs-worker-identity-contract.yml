@@ -98,8 +98,11 @@ jobs:
       - name: Validate staging broker SAM template
         run: sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
 
-      - name: Install SAM esbuild bundler
-        run: npm install --no-save --package-lock=false esbuild@0.25.12
+      - name: Install SAM esbuild bundler on runner PATH
+        run: |
+          npm install --global esbuild@0.25.12
+          command -v esbuild
+          esbuild --version
 
       - name: Build staging broker SAM application
         run: sam build --template-file infra/aws/ecs-worker-staging/broker-template.yaml
