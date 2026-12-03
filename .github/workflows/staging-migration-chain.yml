@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - security/staging-migration-chain
+      - docs/node-worker-host-architecture-decision
     paths:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql"
       - ".github/workflows/staging-migration-chain.yml"
       - "supabase/drafts/**"
       - "supabase/migrations/**"
@@ -56,6 +59,9 @@ jobs:
 
       - name: Verify real Supabase Auth JWT tenant isolation on local stack
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
+
+      - name: Verify dedicated PostgreSQL worker tenant-persistence CRUD and ACLs
+        run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
 
       - name: Verify local migration history
         run: supabase migration list
