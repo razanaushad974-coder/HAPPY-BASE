@@ -16,6 +16,8 @@ on:
       - "src/core/mission/aws-ecs-task-attestation-verifier.test.ts"
       - "src/core/mission/ecs-worker-aws-runtime-composition.ts"
       - "src/core/mission/ecs-worker-aws-sdk-runtime.test.ts"
+      - "src/core/mission/ecs-worker-runtime-environment.ts"
+      - "src/core/mission/ecs-worker-runtime-environment.test.ts"
       - "src/core/mission/ecs-worker-identity-broker.ts"
       - "src/core/mission/ecs-worker-identity-broker-lambda.ts"
       - "src/core/mission/ecs-worker-identity-broker.test.ts"
