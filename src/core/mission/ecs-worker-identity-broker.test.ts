@@ -5,7 +5,7 @@ import { JwksOidcWorkerCredentialVerifier } from "./jwks-oidc-worker-credential-
 
 async function main():Promise<void>{
   const role="arn:aws:iam::123456789012:role/happy/staging-worker";
-  const principal="arn:aws:sts::123456789012:assumed-role/staging-worker/task-session-123";
+  const principal="arn:aws:sts::123456789012:assumed-role/staging-worker/0123456789abcdef0123456789abcdef";
   assert.equal(matchesExpectedTaskRole(principal,role),true);
   assert.equal(matchesExpectedTaskRole("arn:aws:sts::123456789012:assumed-role/staging-worker/other/extra",role),false);
   assert.equal(matchesExpectedTaskRole("arn:aws:sts::999999999999:assumed-role/staging-worker/session",role),false);
@@ -33,6 +33,9 @@ async function main():Promise<void>{
   let randomCounter=0;
   const randomBytes=(size:number)=>Buffer.alloc(size,++randomCounter);
   const store=new MemoryStore(),key=new TestSigningKey();
+  let taskAttestationAllowed=true;
+  const attestationCalls:string[]=[];
+  const taskAttestation={async isExpectedRunningTask(input:{readonly taskId:string}){attestationCalls.push(input.taskId);return taskAttestationAllowed;}};
   const broker=new EcsWorkerIdentityBroker(store,key,{
     issuer:"https://broker.staging.example",audience:"happy-worker-staging",environment:"staging",
     ownerId:"staging-owner",projectId:"happy-worker",subject:"happy:worker:staging",
@@ -45,7 +48,11 @@ async function main():Promise<void>{
 
   const denied=await broker.handle(event("/challenge",undefined,"arn:aws:iam::123456789012:user/human"));
   assert.equal(denied.statusCode,403);
+  taskAttestationAllowed=false;
+  assert.equal((await broker.handle(event("/challenge"))).statusCode,403,"non-running or wrong ECS service task must be denied");
+  taskAttestationAllowed=true;
   const issued=await broker.handle(event("/challenge"));
+  assert.ok(attestationCalls.includes("0123456789abcdef0123456789abcdef"));
   assert.equal(issued.statusCode,200);
   const challenge=parse(issued);
   assert.equal(typeof challenge.nonce,"string");
