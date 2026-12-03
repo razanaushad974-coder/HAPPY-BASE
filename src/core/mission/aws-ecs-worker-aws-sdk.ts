@@ -1,14 +1,14 @@
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
 import { Hash } from "@smithy/hash-node";
+import { HttpRequest } from "@smithy/protocol-http";
+import { SignatureV4 } from "@smithy/signature-v4";
+import type { SourceData } from "@smithy/types";
 
 class Sha256 extends Hash {
   constructor(secret?: SourceData) {
     super("sha256", secret);
   }
 }
-import { HttpRequest } from "@smithy/protocol-http";
-import { SignatureV4 } from "@smithy/signature-v4";
-import type { SourceData } from "@smithy/types";
 import type { AwsIamSignedJsonClient } from "./ecs-broker-worker-credential-source";
 
 /**
@@ -110,10 +110,26 @@ export class EcsSigV4JsonClient implements AwsIamSignedJsonClient {
       throw new Error("ECS_BROKER_RESPONSE_TOO_LARGE");
     }
 
-    const raw = await response.text();
-    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
-      throw new Error("ECS_BROKER_RESPONSE_TOO_LARGE");
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    const reader = response.body?.getReader();
+    if (reader) {
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          totalBytes += chunk.value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel();
+            throw new Error("ECS_BROKER_RESPONSE_TOO_LARGE");
+          }
+          chunks.push(chunk.value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
     }
+    const raw = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8");
     let body: unknown = null;
     if (raw) {
       try {
