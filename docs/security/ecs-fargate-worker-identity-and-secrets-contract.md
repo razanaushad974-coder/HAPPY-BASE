@@ -1,6 +1,6 @@
 # ECS Fargate worker identity and secret-delivery implementation contract
 
-**Status: DESIGN + FAIL-CLOSED CONTRACT ADAPTERS; AWS IMPLEMENTATION NOT PROVISIONED**  
+**Status: BROKER + AWS SDK IMPLEMENTATION IN REPOSITORY; AWS INFRASTRUCTURE NOT PROVISIONED**  
 **Parent architecture decision:** `docs/architecture/adr-node-worker-host-aws-ecs-fargate.md`
 
 ## 1. Purpose and security boundary
@@ -17,9 +17,9 @@ Use a small, separately deployed identity-broker service for the staging worker.
 
 1. The ECS task receives a dedicated task role through the ECS task-role mechanism. The task role is not the ECS task execution role.
 2. The worker obtains short-lived AWS credentials from the ECS task credential provider chain. It never reads credentials from user input or a checked-in file.
-3. The worker requests a fresh, one-time challenge from the identity broker over TLS.
+3. The worker requests a fresh, one-time challenge from the identity broker over TLS. The repository now implements the broker Lambda protocol, API Gateway IAM route template, DynamoDB challenge store, KMS RS256 signer, public JWKS response, and AWS SDK v3 SigV4 transport.
 4. The worker submits the challenge using an AWS SigV4-signed request. The broker endpoint must enforce AWS IAM authentication (for example, an API Gateway route with `AWS_IAM` authorization) so AWS validates the signature and exposes the authenticated IAM principal to the broker backend.
-5. The broker maps the authenticated principal ARN to an exact allowlisted staging task role and deployment identity. It must not accept an ARN asserted in the request body.
+5. The broker maps the authenticated principal ARN to the exact staging task role, extracts the ECS task ID from the STS role-session name, and calls ECS DescribeTasks. It requires the task to be RUNNING in the exact configured cluster, service, Fargate launch type, and task-definition family. It must not accept a role ARN, task ARN, cluster, service, or capability asserted in the request body.
 6. The broker verifies challenge freshness and one-time use, then issues a short-lived HAPPY worker credential signed by a dedicated asymmetric key held in AWS KMS. The credential carries exact issuer, audience, subject, environment, issued-at, not-before, expiry, token ID, and server-assigned capabilities.
 7. The worker passes that credential to the existing `TrustedWorkerIdentityProvider`. A verifier pinned to the broker issuer, JWKS URI, audience, exact ECS worker subject, environment, and bounded lifetime verifies the signature and claims.
 8. The existing principal registry and operation authorization remain mandatory. A valid platform credential alone does not authorize a database operation.
@@ -37,7 +37,7 @@ The broker's signed identity should identify a stable logical worker principal, 
 - Separate staging and production issuer, audience, signing key, task role, and broker deployment.
 - Broker outage or verification failure means worker dispatch is denied; no fallback to Vercel OIDC, user JWT, service-role credentials, or unsigned identity.
 
-The existing JWKS verifier supports RS256 and strict issuer/audience/subject/workload-claim checks. Before implementation, confirm whether its exact claim schema should be extended for the broker's account/region/cluster/service bindings or whether those bindings should be enforced by the broker's authenticated-principal mapping and encoded in the signed subject. Do not weaken existing Vercel-specific verification to accommodate ECS.
+The existing JWKS verifier supports RS256 and strict issuer/audience/subject/workload-claim checks. The broker credential uses its existing exact claim schema (`owner_id`, `project_id`, `environment`) and the server-side verifier returns only configured capabilities. The broker enforces account/role and live cluster/service/task-family binding before signing. Do not weaken existing Vercel-specific verification to accommodate ECS.
 
 ## 3. Secrets Manager delivery
 
@@ -46,13 +46,13 @@ The PostgreSQL connection string is a runtime secret and must be stored in AWS S
 - Create a dedicated staging secret only after the staging database login has been provisioned and independently reviewed.
 - Give the ECS **task role** `secretsmanager:GetSecretValue` for the exact secret ARN only; add `kms:Decrypt` only for the exact customer-managed key if one is used.
 - Keep the ECS **task execution role** limited to image pull, log delivery, and ECS startup needs. It must not receive application database access.
-- The repository now includes `EcsWorkerDatabaseSecretReader`, a fail-closed exact-ARN, exact-host allowlist, single-TLS-mode contract adapter with regression tests. Its `SecretsManagerJsonClient` must be implemented with the AWS SDK default credential provider chain and the ECS task role before runtime use. The approved database hostname list must be environment-specific deployment configuration, not request input.
+- The repository includes `EcsWorkerDatabaseSecretReader` and an AWS SDK v3 Secrets Manager client using the ECS task-role default credential provider chain. The runtime rejects static credentials, profiles, web identity, full-URI credential overrides, and IMDS fallback. The task definition must set `AWS_EC2_METADATA_DISABLED=true`. The approved database hostname list must be environment-specific deployment configuration, not request input.
 - Retrieve the secret at process startup. Validate that it is present and uses the approved TLS/pooler endpoint; never print it.
 - Keep the secret in process memory only as long as required to construct the PostgreSQL pool. Do not put it in logs, telemetry, crash reports, command arguments, or diagnostic output.
 - Rotation must use a controlled deployment/reconnect procedure. Do not silently switch principals or retry with a fallback URL.
 - Use separate secret ARNs and task roles for staging and production. Staging tasks must be unable to read production secrets.
 
-The AWS SDK dependency and exact secret payload schema must be selected during implementation after checking the repository's Node version, dependency policy, and deployment packaging. This design does not add a dependency or assume an AWS account/resource exists.
+The AWS SDK v3 dependencies are pinned in `package.json`/`package-lock.json`. The SDK clients and runtime composition are source-tested; no AWS account/resource is assumed or provisioned.
 
 ## 4. PostgreSQL principal remains a separate gate
 
@@ -100,7 +100,7 @@ Every stage is independently gated. Passing a unit test, building an image, or r
 
 This document does not provision AWS resources, create IAM roles, create KMS keys, create a broker, store secrets, add dependencies, modify Supabase, create PostgreSQL roles, apply migrations, grant RPC execution, run a worker, or deploy anything.
 
-Current repository foundations include the trusted worker identity contract, strict JWKS verifier, worker database broker, Node PostgreSQL worker host, and bounded process supervisor. The ECS credential source contract and exact-ARN/TLS secret-reader contract now exist with focused CI tests. The AWS SDK SigV4 transport, SDK-backed Secrets Manager client, broker service, ECS image/task definition, hosted DB principal proof, and live staging dispatch are **not established**.
+Current repository foundations include the trusted worker identity contract, strict JWKS verifier, worker database broker, Node PostgreSQL worker host, and bounded process supervisor. The ECS credential source and exact-ARN/TLS secret reader are backed by SDK transports. The broker challenge flow, real RSA/JWKS verification, task role binding, replay rejection, and ECS task attestation have focused CI tests. The AWS SDK SigV4 transport, SDK-backed Secrets Manager client, broker service, ECS image/task definition, hosted DB principal proof, and live staging dispatch are **not established**.
 
 ## 8. Go/no-go rule
 
