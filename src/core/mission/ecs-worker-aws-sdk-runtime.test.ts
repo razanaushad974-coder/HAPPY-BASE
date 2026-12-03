@@ -10,7 +10,7 @@ const ecsEnv = {
 };
 
 assert.equal(hasEcsTaskRoleCredentialEnvironment(ecsEnv), true);
-assert.equal(hasEcsTaskRoleCredentialEnvironment({}), false);
+assert.equal(hasEcsTaskRoleCredentialEnvironment({}), false);\nassert.equal(hasEcsTaskRoleCredentialEnvironment({ AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/abc" }), false, "IMDS fallback must be explicitly disabled");
 assert.equal(hasEcsTaskRoleCredentialEnvironment({
   ...ecsEnv,
   AWS_ACCESS_KEY_ID: "static-key",
