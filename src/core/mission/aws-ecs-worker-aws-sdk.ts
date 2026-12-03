@@ -1,5 +1,11 @@
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
 import { Hash } from "@smithy/hash-node";
+
+class Sha256 extends Hash {
+  constructor(secret?: string | Uint8Array) {
+    super("sha256", secret);
+  }
+}
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
 import type { AwsIamSignedJsonClient } from "./ecs-broker-worker-credential-source";
@@ -27,7 +33,13 @@ export function hasEcsTaskRoleCredentialEnvironment(
     !env.AWS_SECRET_ACCESS_KEY &&
     !env.AWS_SESSION_TOKEN &&
     !env.AWS_PROFILE &&
-    !env.AWS_SHARED_CREDENTIALS_FILE;
+    !env.AWS_DEFAULT_PROFILE &&
+    !env.AWS_SHARED_CREDENTIALS_FILE &&
+    !env.AWS_CONFIG_FILE &&
+    !env.AWS_WEB_IDENTITY_TOKEN_FILE &&
+    !env.AWS_ROLE_ARN &&
+    !env.AWS_CONTAINER_CREDENTIALS_FULL_URI &&
+    !env.AWS_SDK_LOAD_CONFIG;
 }
 
 export class EcsSigV4JsonClient implements AwsIamSignedJsonClient {
@@ -47,7 +59,7 @@ export class EcsSigV4JsonClient implements AwsIamSignedJsonClient {
       credentials: defaultProvider(),
       region: config.region,
       service: "execute-api",
-      sha256: Hash,
+      sha256: Sha256,
     });
   }
 
