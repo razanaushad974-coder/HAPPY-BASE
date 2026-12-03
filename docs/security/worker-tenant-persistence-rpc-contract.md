@@ -108,6 +108,19 @@ The branch already contains reusable isolated test infrastructure; do not create
 
 The migration chain document labels the chain as a local-replay candidate, not approved for hosted apply. The `0008` SQL header also contains an older note saying no standalone Stage 0 baseline exists; the later generated chain includes `0001` as that baseline candidate, but this does not promote either file to hosted-approved status. Preserve that distinction and do not rewrite migration SQL/checksums merely to make the comments look current.
 
+## 9. Source-only SQL candidate added
+
+A first design-only SQL candidate now exists at `supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql`. It proposes:
+
+- A separate `happy_worker_tenant_persistence_rpc_owner` NOLOGIN/NOINHERIT/NOBYPASSRLS role, distinct from registry and scheduler owners.
+- Five fixed SECURITY DEFINER functions in the private schema: get, list, create, update, delete.
+- Per-operation `DATABASE` capability and exact tenant grant/membership revalidation through `happy_worker_tenant_scope_policy`, which derives the worker from PostgreSQL `session_user`.
+- RLS policies and narrowly scoped table/column privileges for the function owner; no direct tenant-record table privileges for the worker LOGIN.
+- Database-enforced list bounds (1–500), JSON-object checks, version-1 create, atomic compare-and-swap update/delete, deterministic list ordering, and immutable verification-record restrictions.
+- No worker LOGIN creation, registry row, grant, function EXECUTE activation, migration-chain inclusion, or hosted apply.
+
+**Validation status:** this is an authored SQL candidate, not a verified migration. It has not yet been executed by PostgreSQL 17 or tested against the full local Supabase chain. Do not promote it into `supabase/migrations` or enable a worker adapter until the integration extension in section 8 passes. The exact five EXECUTE grants and schema USAGE for the dedicated worker LOGIN remain a separate activation step, intentionally absent from the candidate.
+
 ## 8. Required worker CRUD integration extension
 
 Extend the existing local Supabase replay harness, rather than testing against a hand-written approximation. After a dedicated worker-persistence owner and RPC candidate have been authored and reviewed, the integration test must:
