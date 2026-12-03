@@ -12,6 +12,8 @@ on:
       - "src/core/mission/aws-ecs-worker-aws-sdk.ts"
       - "src/core/mission/aws-ecs-secrets-manager-client.ts"
       - "src/core/mission/aws-ecs-identity-broker-adapters.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.test.ts"
       - "src/core/mission/ecs-worker-aws-runtime-composition.ts"
       - "src/core/mission/ecs-worker-aws-sdk-runtime.test.ts"
       - "src/core/mission/ecs-worker-identity-broker.ts"
@@ -76,6 +78,9 @@ jobs:
 
       - name: Type-check repository
         run: npx tsc --noEmit --pretty false
+
+      - name: Validate staging broker CloudFormation YAML syntax
+        run: ruby -e 'require "yaml"; YAML.parse_file("infra/aws/ecs-worker-staging/broker-template.yaml")'
 
       - name: Run ECS identity contract tests
         run: npm run test:ecs-worker-identity
