@@ -3,7 +3,7 @@ import { KMSClient } from "@aws-sdk/client-kms";
 import {
   DynamoDbEcsBrokerChallengeStore,KmsEcsBrokerSigningKey,
 } from "./aws-ecs-identity-broker-adapters";
-import { EcsWorkerIdentityBroker,type ApiGatewayRestEvent } from "./ecs-worker-identity-broker";
+import { EcsWorkerIdentityBroker,type ApiGatewayRestEvent } from "./ecs-worker-identity-broker";\nimport type { WorkerCapability } from "./trusted-worker-identity";
 
 const region=process.env.AWS_REGION??"";
 const tableName=process.env.HAPPY_ECS_BROKER_CHALLENGE_TABLE??"";
@@ -16,7 +16,7 @@ const config={
   projectId:process.env.HAPPY_ECS_BROKER_PROJECT_ID??"",
   subject:process.env.HAPPY_ECS_BROKER_SUBJECT??"",
   allowedTaskRoleArn:process.env.HAPPY_ECS_BROKER_ALLOWED_TASK_ROLE_ARN??"",
-  capabilities:(process.env.HAPPY_ECS_BROKER_CAPABILITIES??"").split(",").filter(Boolean),
+  capabilities:(process.env.HAPPY_ECS_BROKER_CAPABILITIES??"").split(",").filter(Boolean) as WorkerCapability[],
   challengeTtlSeconds:60,
   credentialTtlSeconds:300,
 };
