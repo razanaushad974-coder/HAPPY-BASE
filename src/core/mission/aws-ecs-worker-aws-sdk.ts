@@ -40,7 +40,8 @@ export function hasEcsTaskRoleCredentialEnvironment(
     !env.AWS_WEB_IDENTITY_TOKEN_FILE &&
     !env.AWS_ROLE_ARN &&
     !env.AWS_CONTAINER_CREDENTIALS_FULL_URI &&
-    !env.AWS_SDK_LOAD_CONFIG;
+    !env.AWS_SDK_LOAD_CONFIG &&
+    env.AWS_EC2_METADATA_DISABLED === "true";
 }
 
 export class EcsSigV4JsonClient implements AwsIamSignedJsonClient {
