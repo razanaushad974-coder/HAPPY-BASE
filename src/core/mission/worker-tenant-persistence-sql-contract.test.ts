@@ -30,6 +30,11 @@ assert.match(
   /happy_require_worker_tenant_scope\([\s\S]*?p_organization_id,[\s\S]*?p_workspace_id,[\s\S]*?p_user_id,[\s\S]*?p_required_capability/i,
 );
 
+assert.match(
+  candidate,
+  /grant execute on function private\.happy_worker_tenant_scope_policy\(uuid,uuid,uuid,text\)[\s\S]*?to happy_worker_tenant_persistence_rpc_owner/i,
+);
+
 // All five fixed RPCs must independently authorize the exact scope and keep
 // the SQL operation bounded to the full tenant key.
 const rpcNames = [
