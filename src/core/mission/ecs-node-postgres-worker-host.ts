@@ -70,7 +70,7 @@ export async function runEcsNodePostgresWorkerHost(input: {
         (!Number.isSafeInteger(input.leaseMilliseconds) ||
          input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))
     ) {
-      throw new TypeError("ECS worker startup requires complete tenant persistence, an idempotent provider, matching reconciliation, a trusted AWS runtime, and bounded worker settings.");
+      throw new TypeError("ECS worker startup requires a trusted AWS runtime, dedicated worker login, idempotent provider, matching reconciliation, and bounded worker settings.");
     }
 
     const connectionString = await input.aws.databaseSecretReader.readDatabaseUrl();
