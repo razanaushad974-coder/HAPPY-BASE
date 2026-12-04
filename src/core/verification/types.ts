@@ -58,3 +58,23 @@ export interface VerificationResult {
   failureReason?: string;
   verifiedAt: string;
 }
+
+/**
+ * A trusted, criterion-specific verifier supplied by the runtime composition.
+ * Implementations must validate outcomes from authoritative observations; evidence
+ * IDs alone are references and must never be treated as proof of success.
+ */
+export type CriterionEvaluationStatus = "PASSED" | "FAILED" | "PARTIAL";
+
+export interface CriterionEvaluation {
+  criterionId: string;
+  status: CriterionEvaluationStatus;
+  summary: string;
+}
+
+export interface TrustedCriterionEvaluator {
+  evaluate(input: {
+    request: VerificationRequest;
+    boundEvidenceIds: string[];
+  }): Promise<CriterionEvaluation[]> | CriterionEvaluation[];
+}
