@@ -547,29 +547,49 @@ export async function dispatchClaimedOutboxItem(
 
   let outcome: PersistedDispatchOutcome;
   try {
-    const observation = await provider.dispatch(dispatch.request, {
+    const observation: unknown = await provider.dispatch(dispatch.request, {
       idempotencyKey: dispatch.idempotencyKey,
     });
-    if (observation.kind === "ACKNOWLEDGED") {
-      if (!observation.provider.trim() || !observation.providerRequestId.trim()) {
-        outcome = {
-          status: "AMBIGUOUS",
-          outcome: { reason: "PROVIDER_ACKNOWLEDGEMENT_MISSING_IDENTITY", provider: provider.providerId },
-        };
-      } else {
-        outcome = {
-          status: "ACKNOWLEDGED",
-          outcome: {
-            provider: observation.provider,
-            providerRequestId: observation.providerRequestId,
-            response: observation.response,
-          },
-        };
-      }
-    } else {
+    if (!observation || typeof observation !== "object" || Array.isArray(observation)) {
+      outcome = {
+        status: "AMBIGUOUS",
+        outcome: { provider: provider.providerId, reason: "PROVIDER_OBSERVATION_MALFORMED" },
+      };
+    } else if (
+      (observation as { kind?: unknown }).kind === "ACKNOWLEDGED" &&
+      typeof (observation as { provider?: unknown }).provider === "string" &&
+      !!(observation as { provider: string }).provider.trim() &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
+      !!(observation as { providerRequestId: string }).providerRequestId.trim()
+    ) {
+      const acknowledged = observation as Extract<ProviderDispatchObservation, { kind: "ACKNOWLEDGED" }>;
+      outcome = {
+        status: "ACKNOWLEDGED",
+        outcome: {
+          provider: acknowledged.provider,
+          providerRequestId: acknowledged.providerRequestId,
+          response: acknowledged.response,
+        },
+      };
+    } else if (
+      (observation as { kind?: unknown }).kind === "DEFINITIVE_FAILURE" &&
+      typeof (observation as { provider?: unknown }).provider === "string" &&
+      !!(observation as { provider: string }).provider.trim() &&
+      typeof (observation as { code?: unknown }).code === "string" &&
+      !!(observation as { code: string }).code.trim() &&
+      typeof (observation as { message?: unknown }).message === "string" &&
+      !!(observation as { message: string }).message.trim()
+    ) {
+      const failure = observation as Extract<ProviderDispatchObservation, { kind: "DEFINITIVE_FAILURE" }>;
       outcome = {
         status: "FAILED",
-        outcome: { provider: observation.provider, code: observation.code, message: observation.message },
+        outcome: { provider: failure.provider, code: failure.code, message: failure.message },
+      };
+    } else {
+      // An unknown or malformed response cannot prove either success or failure.
+      outcome = {
+        status: "AMBIGUOUS",
+        outcome: { provider: provider.providerId, reason: "PROVIDER_OBSERVATION_MALFORMED" },
       };
     }
   } catch {
