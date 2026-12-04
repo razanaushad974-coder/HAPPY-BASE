@@ -211,6 +211,15 @@ begin
       'private.happy_require_worker_principal(text)','EXECUTE') then
     raise exception 'worker principal helper grants are not least-privilege';
   end if;
+end
+$least_privilege$;
+SQL
+
+"${psql[@]}" -f "$SCOPE_LIST_GRANTS_SQL"
+
+"${psql[@]}" <<'SQL'
+do $scope_list_grants$
+begin
   if has_function_privilege('authenticated',
       'private.happy_worker_list_authorized_tenant_scopes()','EXECUTE')
      or has_function_privilege('service_role',
@@ -220,10 +229,8 @@ begin
     raise exception 'worker tenant scope discovery grants are not least-privilege';
   end if;
 end
-$least_privilege$;
+$scope_list_grants$;
 SQL
-
-"${psql[@]}" -f "$SCOPE_LIST_GRANTS_SQL"
 
 "${psql[@]}" <<'SQL'
 select 'registry-precheck' as check_name, db_login_role, enabled,
