@@ -24,6 +24,10 @@ export interface VercelHappyWorkerProcessOptions extends Omit<DurableWorkerLoopO
   readonly maximumTenantScopesPerPoll?: number;
 }
 
+function isTenantScopeArray(value: WorkerTenantScopeSourceResult): value is readonly WorkerTenantScope[] {
+  return Array.isArray(value);
+}
+
 function validateTenantScopes(
   scopes: readonly WorkerTenantScope[],
   maximum: number,
@@ -67,7 +71,8 @@ export function runVercelHappyWorkerProcess(
   options: VercelHappyWorkerProcessOptions,
 ): Promise<DurableWorkerLoopResult> {
   const tenantScopes = options.tenantScopes ?? options.worker;
-  if (typeof tenantScopes.listAuthorizedTenantScopes !== "function") {
+  const listAuthorizedTenantScopes = tenantScopes.listAuthorizedTenantScopes;
+  if (typeof listAuthorizedTenantScopes !== "function") {
     throw new TypeError("WORKER_TENANT_SCOPE_SOURCE_NOT_CONFIGURED");
   }
   const maximumScopes = options.maximumTenantScopesPerPoll ?? 200;
@@ -83,8 +88,8 @@ export function runVercelHappyWorkerProcess(
     ...(options.maximumConsecutiveFailures !== undefined ? { maximumConsecutiveFailures: options.maximumConsecutiveFailures } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
     runOne: async () => {
-      const discovered = await tenantScopes.listAuthorizedTenantScopes();
-      if (!Array.isArray(discovered)) return discovered;
+      const discovered = await listAuthorizedTenantScopes.call(tenantScopes);
+      if (!isTenantScopeArray(discovered)) return discovered;
       const scopes = validateTenantScopes(discovered, maximumScopes);
       for (const scope of scopes) {
         const result = await options.worker.runOnePendingDispatch(scope);
