@@ -148,7 +148,7 @@ export class AsyncVerificationService {
       } else {
         let evaluations: CriterionEvaluation[];
         try {
-          evaluations = this.evaluator.evaluate({ request, boundEvidenceIds: evidenceIds });
+          evaluations = this.evaluator.evaluate({ request, boundEvidenceIds: evidenceIds, evidence: matchedEvidence.map((item) => item.data) });
         } catch {
           result = this.partialResult(request, evidenceIds, "TRUSTED_EVALUATOR_ERROR",
             "The trusted criterion evaluator failed; no criteria were marked as passed.");
