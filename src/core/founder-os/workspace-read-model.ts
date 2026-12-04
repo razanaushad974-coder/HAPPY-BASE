@@ -36,9 +36,10 @@ const TASK_STATUSES: readonly TaskStatus[] = [
   "PENDING", "BLOCKED", "READY", "RUNNING", "VERIFYING",
   "COMPLETED", "FAILED", "CANCELLED",
 ];
-const ENTITY_TYPES = new Set([
-  "MISSION", "TASK", "EXECUTION", "VERIFICATION",
-  "EVIDENCE", "APPROVAL",
+const SUPPORTED_ENTITY_TYPES = new Set([
+  "USER", "WORKSPACE", "PROJECT", "COMMAND", "MISSION", "TASK",
+  "EXECUTION", "VERIFICATION", "VERIFICATION_REQUEST", "EVIDENCE",
+  "MEMORY", "APPROVAL", "AUDIT_EVENT",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,7 +69,7 @@ export function buildFounderWorkspaceMetrics(
   const recentMissions: FounderMissionSummary[] = [];
 
   for (const row of rows) {
-    if (!ENTITY_TYPES.has(row.entity_type) || !row.record_id?.trim() ||
+    if (!SUPPORTED_ENTITY_TYPES.has(row.entity_type) || !row.record_id?.trim() ||
         !isRecord(row.data) || !row.updated_at?.trim()) {
       throw new Error("FOUNDER_READ_MODEL_INVALID_ROW");
     }
@@ -112,6 +113,16 @@ export function buildFounderWorkspaceMetrics(
       case "VERIFICATION": verificationCount += 1; break;
       case "EVIDENCE": evidenceCount += 1; break;
       case "APPROVAL": approvalRecordCount += 1; break;
+      // Valid tenant entities outside the dashboard's current metric surface
+      // are intentionally ignored, not treated as malformed records.
+      case "USER":
+      case "WORKSPACE":
+      case "PROJECT":
+      case "COMMAND":
+      case "VERIFICATION_REQUEST":
+      case "MEMORY":
+      case "AUDIT_EVENT":
+        break;
     }
   }
 
