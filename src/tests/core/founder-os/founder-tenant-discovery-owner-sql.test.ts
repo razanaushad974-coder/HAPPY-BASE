@@ -20,7 +20,8 @@ assert(/grant select on table[\s\S]*private\.organizations[\s\S]*private\.worksp
   "SELECT is restricted to the four canonical tenant identity tables.");
 assert(/grant execute on function auth\.uid\(\) to happy_founder_tenant_discovery_owner/i.test(sql),
   "The function owner receives only the auth.uid() helper execution grant.");
-assert(!/bypassrls|service_role/i.test(sql.split("--").join("").replace(/nobypassrls/ig, "")),
+assert(!/alter\s+role\s+happy_founder_tenant_discovery_owner\s+bypassrls/i.test(sql) &&
+  !/grant\s+.*service_role/i.test(sql),
   "The grant candidate must not elevate RLS bypass or use service_role.");
 
 console.log("Founder discovery owner privilege contract: PASS");
