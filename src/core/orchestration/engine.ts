@@ -6,6 +6,7 @@ import {
     resolveContext,
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
+import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
 import { MissionOrchestrator } from "../mission/orchestrator";
 import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-runtime-composition";
@@ -76,6 +77,7 @@ import {
 import {
     createHappyStateStore,
 } from "../state/factory";
+import { AsyncCompatibleStateStore } from "../state/async-compatible-state-store";
 
 import type {
     HappyPipelineRequest,
@@ -253,8 +255,20 @@ export class HappyOrchestrationEngine {
             };
         }
 
-        const state =
-            createHappyStateStore(
+        // Bind durable state to the authenticated requester before constructing
+        // repositories. Durable mode never uses the JSON state store.
+        const durableTenantScope =
+            this.tenantPersistence && durablePrincipalMatchesRequest && request.userId !== undefined
+                ? {
+                    organizationId: trustedContext.organizationId,
+                    workspaceId: trustedContext.workspaceId,
+                    userId: trustedContext.authenticatedActorUserId,
+                }
+                : undefined;
+
+        const state = durableTenantScope && this.tenantPersistence
+            ? new AsyncCompatibleStateStore(this.tenantPersistence, durableTenantScope)
+            : createHappyStateStore(
                 this.persistence,
                 request.organizationId,
                 request.workspaceId,
@@ -290,8 +304,9 @@ export class HappyOrchestrationEngine {
         // MEMORY
         // ==================================================
 
-        const persistentMemory =
-            new PersistentMemoryService(
+        const persistentMemory = durableTenantScope && this.tenantPersistence
+            ? new AsyncPersistentMemoryService(durableTenantScope, this.tenantPersistence)
+            : new PersistentMemoryService(
                 request.organizationId,
                 request.workspaceId,
                 request.userId,
@@ -495,42 +510,6 @@ contextSummary:
             );
 
         const requesterUserId = request.userId;
-
-        // Durable pipeline mode binds persistence to the verified current actor.
-        // A caller-supplied request.userId is never accepted as the database principal.
-        const durableTenantScope =
-            this.tenantPersistence &&
-            durablePrincipalMatchesRequest &&
-            requesterUserId !== undefined
-                ? {
-                    organizationId: trustedContext.organizationId,
-                    workspaceId: trustedContext.workspaceId,
-                    userId: trustedContext.authenticatedActorUserId,
-                }
-                : undefined;
-
-        if (this.tenantPersistence && !durableTenantScope) {
-            addStage({
-                stage: "PERSIST",
-                status: "NOT_YET_CONNECTED",
-                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
-            });
-            return {
-                requestId: request.id,
-                status: "NOT_YET_CONNECTED",
-                currentStage: "PERSIST",
-                trace: {
-                    requestId: request.id,
-                    stages,
-                    currentStage: "PERSIST",
-                    status: "NOT_YET_CONNECTED",
-                    startedAt,
-                    completedAt: new Date().toISOString(),
-                },
-                evidenceIds: [],
-                persisted: false,
-            };
-        }
 
         let verifiedApproval = false;
 
