@@ -13,6 +13,18 @@ type FounderSnapshot = {
   };
   runtime?: Record<string, string>;
   metricsStatus?: string;
+  metrics?: {
+    missionCount: number;
+    missionsByStatus: Record<string, number>;
+    taskCount: number;
+    tasksByStatus: Record<string, number>;
+    executionCount: number;
+    verificationCount: number;
+    evidenceCount: number;
+    approvalRecordCount: number;
+    recentMissions: Array<{ id: string; goal: string; status: string; progressPercent: number; updatedAt: string }>;
+    source: string;
+  };
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -61,7 +73,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         return;
       }
       setSnapshot(payload);
-      setMessage("Founder role verified. Operational metrics remain unavailable until authoritative runtime read models are connected.");
+      setMessage(payload.metricsStatus === "AUTHORITATIVE_TENANT_READ_MODEL_VERIFIED" ? "Founder role and tenant-scoped persisted read model verified." : "Founder role verified; persisted operational read model is not connected.");
     } catch {
       setError(true);
       setMessage("Could not reach the founder access service. No dashboard access was granted.");
@@ -126,6 +138,48 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
               </div>
               <p className="mt-4 text-xs leading-5 text-slate-500">Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
             </article>
+          </section>
+        ) : null}
+
+        {snapshot?.metrics ? (
+          <section className="mt-6 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ["MISSIONS", snapshot.metrics.missionCount],
+                ["TASKS", snapshot.metrics.taskCount],
+                ["EXECUTIONS", snapshot.metrics.executionCount],
+                ["APPROVAL RECORDS", snapshot.metrics.approvalRecordCount],
+                ["VERIFICATIONS", snapshot.metrics.verificationCount],
+                ["EVIDENCE RECORDS", snapshot.metrics.evidenceCount],
+              ].map(([label, value]) => (
+                <article key={String(label)} className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-4">
+                  <p className="text-[10px] font-bold tracking-[0.16em] text-slate-500">{label}</p>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
+                  <p className="mt-1 text-[10px] text-slate-500">Persisted tenant records</p>
+                </article>
+              ))}
+            </div>
+            <article className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><p className="text-[10px] font-bold tracking-[0.18em] text-cyan-200">RECENT MISSIONS</p><h2 className="mt-2 text-lg font-semibold">Persisted mission activity</h2></div>
+                <span className="text-[10px] text-slate-500">Source: {snapshot.metrics.source.replaceAll("_", " ")}</span>
+              </div>
+              {snapshot.metrics.recentMissions.length ? (
+                <div className="mt-4 space-y-3">
+                  {snapshot.metrics.recentMissions.map((mission) => (
+                    <div key={mission.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="max-w-2xl text-sm font-medium text-slate-100">{mission.goal}</p>
+                        <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-cyan-100">{mission.status}</span>
+                      </div>
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-cyan-300" style={{ width: `${mission.progressPercent}%` }} /></div>
+                      <p className="mt-2 text-[10px] text-slate-500">{mission.progressPercent}% · Updated {new Date(mission.updatedAt).toLocaleString()}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="mt-4 text-sm text-slate-500">No persisted missions are recorded in this verified workspace yet.</p>}
+            </article>
+            <p className="text-[10px] leading-5 text-slate-500">Counts reflect the authenticated user’s visible records in this exact organization/workspace scope. They are not organization-wide totals unless records are stored under this founder principal.</p>
           </section>
         ) : null}
       </div>
