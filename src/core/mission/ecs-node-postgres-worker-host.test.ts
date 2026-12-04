@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
 import type { PgPoolLike } from "../persistence/adapters/postgres-tenant-adapter";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import {
@@ -27,21 +26,15 @@ async function main(): Promise<void> {
       return { kind: "ACKNOWLEDGED", provider: "ecs-host-test", providerRequestId: "unused", response: {} };
     },
   };
-  // All six adapter operations exist, but are never invoked in this identity-denial test.
-  const tenantPersistence = Object.fromEntries(
-    ["get", "list", "create", "update", "delete", "transaction"].map((name) => [name, async () => {
-      throw new Error("tenant persistence must not be used without verified workload identity");
-    }]),
-  ) as unknown as AsyncTenantPersistenceAdapter;
   const signals = { on() {}, off() {} };
 
   await assert.rejects(
     () => runEcsNodePostgresWorkerHost({
       aws: noSecretAws, poolFactory: unusedPoolFactory, expectedLoginRole: "happy_worker_dispatch",
-      signals, tenantPersistence: {} as AsyncTenantPersistenceAdapter,
+      signals,
       provider, operation: "PENDING_DISPATCH", maxTenants: 1,
     }),
-    /complete tenant persistence/,
+    /complete trusted AWS runtime/,
   );
   assert.equal(secretReads, 0, "invalid persistence must be rejected before reading the database secret");
   assert.equal(closed, 1, "AWS clients must close when dependency validation fails");
@@ -49,7 +42,7 @@ async function main(): Promise<void> {
   await assert.rejects(
     () => runEcsNodePostgresWorkerHost({
       aws: noSecretAws, poolFactory: unusedPoolFactory, expectedLoginRole: "happy_worker_dispatch",
-      signals, tenantPersistence,
+      signals,
       provider: { ...provider, supportsIdempotencyKeys: false } as unknown as IdempotentDispatchProvider,
       operation: "PENDING_DISPATCH", maxTenants: 1,
     }),
@@ -60,7 +53,7 @@ async function main(): Promise<void> {
 
   const missing = await runEcsNodePostgresWorkerHost({
     aws: noSecretAws, poolFactory: unusedPoolFactory, expectedLoginRole: "happy_worker_dispatch",
-    signals, tenantPersistence, provider, operation: "PENDING_DISPATCH", maxTenants: 1,
+    signals, provider, operation: "PENDING_DISPATCH", maxTenants: 1,
   });
   assert.deepEqual(missing, { status: "NOT_CONNECTED", reason: "DATABASE_SECRET_UNAVAILABLE" });
   assert.equal(poolCreated, 0);
@@ -89,7 +82,7 @@ async function main(): Promise<void> {
   };
   const result = await runEcsNodePostgresWorkerHost({
     aws, poolFactory, expectedLoginRole: "happy_worker_dispatch", signals,
-    tenantPersistence, provider, operation: "PENDING_DISPATCH", maxTenants: 1,
+    provider, operation: "PENDING_DISPATCH", maxTenants: 1,
   });
   assert.equal(result.status, "COMPLETED");
   if (result.status === "COMPLETED") {
