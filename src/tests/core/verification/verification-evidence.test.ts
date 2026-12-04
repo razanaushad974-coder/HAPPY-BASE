@@ -2,7 +2,7 @@ import { InMemoryEvidenceRepository } from "../../../core/evidence/repository";
 import { EvidenceService } from "../../../core/evidence/service";
 import { VerificationEngine } from "../../../core/verification/engine";
 import { VerificationOrchestrator } from "../../../core/verification/orchestrator";
-import type { VerificationRequest } from "../../../core/verification/types";
+import type { TrustedCriterionEvaluator, VerificationRequest } from "../../../core/verification/types";
 
 async function main(): Promise<void> {
   const repository = new InMemoryEvidenceRepository();
@@ -104,6 +104,61 @@ async function main(): Promise<void> {
     throw new Error("Semantic-verifier NOT_YET_CONNECTED state is incorrect.");
   }
 
+  const trustedEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: verifiedRequest, boundEvidenceIds }) => {
+      if (boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== evidence.id) {
+        throw new Error("Evaluator received evidence outside the bound request.");
+      }
+      return verifiedRequest.criteria.map((criterion) => ({
+        criterionId: criterion.id,
+        status: "PASSED" as const,
+        summary: "Trusted test evaluator confirmed the criterion.",
+      }));
+    },
+  };
+  const trustedEngine = new VerificationEngine(evidenceService, trustedEvaluator);
+  const trustedResult = trustedEngine.verify(request, [evidence.id]);
+  if (trustedResult.status !== "PASSED" || trustedResult.confidence !== "HIGH" ||
+      trustedResult.passedCriteria.length !== request.criteria.length) {
+    throw new Error("A complete trusted criterion evaluation did not pass.");
+  }
+
+  const failingEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: verifiedRequest }) => verifiedRequest.criteria.map((criterion, index) => ({
+      criterionId: criterion.id,
+      status: index === 0 ? "FAILED" as const : "PASSED" as const,
+      summary: "Trusted test evaluator decision.",
+    })),
+  };
+  const failedSemanticResult = new VerificationEngine(evidenceService, failingEvaluator)
+    .verify(request, [evidence.id]);
+  if (failedSemanticResult.status !== "FAILED" || !failedSemanticResult.failedCriteria.includes("criterion-1")) {
+    throw new Error("A trusted failure of a required criterion was not propagated.");
+  }
+
+  const malformedEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: verifiedRequest }) => verifiedRequest.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      status: "PASSED" as const,
+      summary: "Trusted test evaluator decision.",
+    })).map((decision, index) => index === 1 ? { ...decision, criterionId: "foreign-criterion" } : decision),
+  };
+  const malformedResult = new VerificationEngine(evidenceService, malformedEvaluator)
+    .verify(request, [evidence.id]);
+  if (malformedResult.status !== "PARTIAL" || malformedResult.failureReason !== "INVALID_EVALUATOR_OUTPUT" ||
+      malformedResult.passedCriteria.length !== 0) {
+    throw new Error("Malformed evaluator output did not fail closed.");
+  }
+
+  const throwingEvaluator: TrustedCriterionEvaluator = {
+    evaluate: () => { throw new Error("simulated evaluator outage"); },
+  };
+  const evaluatorErrorResult = new VerificationEngine(evidenceService, throwingEvaluator)
+    .verify(request, [evidence.id]);
+  if (evaluatorErrorResult.status !== "PARTIAL" || evaluatorErrorResult.failureReason !== "TRUSTED_EVALUATOR_ERROR") {
+    throw new Error("Evaluator failure did not fail closed.");
+  }
+
   const invalidRequest: VerificationRequest = {
     ...request,
     id: "verification-no-criteria",
@@ -130,7 +185,7 @@ async function main(): Promise<void> {
     semanticVerifierNotConnected:
       result.failureReason === "SEMANTIC_VERIFIER_NOT_CONNECTED",
     emptyCriteriaBlocked: blocked.status === "BLOCKED",
-    fakePassPrevented: result.status === "PARTIAL",
+    fakePassPrevented: result.status === "PARTIAL",\n    trustedEvaluatorPass: trustedResult.status === "PASSED",\n    trustedRequiredFailure: failedSemanticResult.status === "FAILED",\n    malformedEvaluatorFailsClosed: malformedResult.status === "PARTIAL",\n    evaluatorErrorFailsClosed: evaluatorErrorResult.status === "PARTIAL",
   });
 }
 
