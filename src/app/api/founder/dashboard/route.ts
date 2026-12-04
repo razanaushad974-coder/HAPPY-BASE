@@ -5,6 +5,7 @@ import {
   type RequestScopedSupabaseClient,
 } from "@/core/tenant/supabase-request-tenant-composition";
 import { createClient } from "@/lib/supabase/server";
+import { hasFounderDashboardAccess } from "@/core/founder-os/access-policy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
     if (tenant.status !== "AUTHENTICATED") {
       return response(403, { status: "TENANT_ACCESS_DENIED" });
     }
-    if (tenant.context.organizationRole.trim().toUpperCase() !== "FOUNDER") {
+    if (!hasFounderDashboardAccess(tenant.context.organizationRole)) {
       return response(403, { status: "FOUNDER_ACCESS_REQUIRED" });
     }
 
