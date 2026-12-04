@@ -23,13 +23,15 @@ async function main(): Promise<void> {
 
   const streamedOversize = new Request("https://happy.test/api", {
     method: "POST",
-    duplex: "half",
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode('"'.padEnd(65, "x")));
-        controller.close();
-      },
-    }),
+    ...({
+      duplex: "half",
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('"'.padEnd(65, "x")));
+          controller.close();
+        },
+      }),
+    } as RequestInit & { duplex: "half" }),
   });
   assert.deepEqual(await readBoundedJsonRequest(streamedOversize, 64), {
     ok: false,
@@ -47,13 +49,15 @@ async function main(): Promise<void> {
 
   const invalidUtf8 = new Request("https://happy.test/api", {
     method: "POST",
-    duplex: "half",
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array([0xc3, 0x28]));
-        controller.close();
-      },
-    }),
+    ...({
+      duplex: "half",
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([0xc3, 0x28]));
+          controller.close();
+        },
+      }),
+    } as RequestInit & { duplex: "half" }),
   });
   assert.deepEqual(await readBoundedJsonRequest(invalidUtf8, 128), {
     ok: false,
