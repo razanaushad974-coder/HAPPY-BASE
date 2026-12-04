@@ -11,6 +11,28 @@ async function main(): Promise<void> {
   assert(parsed.ok, "A valid bounded JSON body must parse.");
   assert.deepEqual(parsed.value, { organizationId: "org", label: "नमस्ते" });
 
+  const fragmentedText = new TextEncoder().encode('{"safe":true}');
+  const fragmented = new Request("https://happy.test/api", {
+    method: "POST",
+    ...({
+      duplex: "half",
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const byte of fragmentedText) controller.enqueue(new Uint8Array([byte]));
+          controller.close();
+        },
+      }),
+    } as RequestInit & { duplex: "half" }),
+  });
+  const fragmentedParsed = await readBoundedJsonRequest(fragmented, 32);
+  assert(fragmentedParsed.ok, "JSON split into many small chunks must parse.");
+  assert.deepEqual(fragmentedParsed.value, { safe: true });
+
+  await assert.rejects(
+    () => readBoundedJsonRequest(valid.clone(), 0),
+    /INVALID_REQUEST_BODY_LIMIT/,
+  );
+
   const declaredOversize = new Request("https://happy.test/api", {
     method: "POST",
     headers: { "content-length": "129" },
