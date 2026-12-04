@@ -173,6 +173,25 @@ SQL
 )"
 [[ "$updated" == "2" ]] || { echo "CAS update did not increment version to 2: $updated" >&2; exit 1; }
 
+# Two independent TCP sessions race the same expected version. Exactly one
+# compare-and-swap update may commit; the other must observe a serialization/
+# version conflict rather than overwrite the winner.
+set +e
+psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,'{\\"race\\":\\"A\\"}'::jsonb)).version" >"$tmp_dir/cas-a.out" 2>"$tmp_dir/cas-a.err" &
+cas_a_pid=$!
+psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,'{\\"race\\":\\"B\\"}'::jsonb)).version" >"$tmp_dir/cas-b.out" 2>"$tmp_dir/cas-b.err" &
+cas_b_pid=$!
+wait "$cas_a_pid"; cas_a_status=$?
+wait "$cas_b_pid"; cas_b_status=$?
+set -e
+if ! { [[ "$cas_a_status" -eq 0 && "$cas_b_status" -ne 0 ]] || [[ "$cas_a_status" -ne 0 && "$cas_b_status" -eq 0 ]]; }; then
+  echo "Concurrent CAS must have exactly one winner (A=$cas_a_status, B=$cas_b_status)." >&2
+  cat "$tmp_dir/cas-a.err" "$tmp_dir/cas-b.err" >&2
+  exit 1
+fi
+cas_winner_version="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" -v record_id="$record_id" -c "SELECT version FROM public.happy_tenant_records WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND entity_type='PROJECT' AND record_id='$record_id'")"
+[[ "$cas_winner_version" == "3" ]] || { echo "Concurrent CAS left unexpected version: $cas_winner_version" >&2; exit 1; }
+
 expect_denied() {
   local label="$1"
   shift
@@ -183,6 +202,8 @@ expect_denied() {
 }
 expect_denied "stale CAS update" -c "SELECT private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',1,'{\"stale\":true}'::jsonb)"
 expect_denied "cross-tenant selector" -c "SELECT private.happy_worker_get_tenant_record('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','$workspace_id','$user_id','PROJECT','$record_id')"
+expect_denied "cross-workspace selector" -c "SELECT private.happy_worker_get_tenant_record('$org_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','$user_id','PROJECT','$record_id')"
+expect_denied "cross-user selector" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','PROJECT','$record_id')"
 expect_denied "unbounded list" -c "SELECT count(*) FROM private.happy_worker_list_tenant_records('$org_id','$workspace_id','$user_id',NULL,501)"
 expect_denied "verification record create" -c "SELECT private.happy_worker_create_tenant_record('$org_id','$workspace_id','$user_id','EVIDENCE','forbidden','{}'::jsonb)"
 # Independently revoke the exact worker->tenant grant, then the worker principal.
@@ -207,7 +228,13 @@ expect_denied "disabled worker principal" -c "SELECT private.happy_worker_get_te
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
 UPDATE private.happy_worker_principal_registry
-   SET enabled = true
+   SET enabled = true, capabilities = ARRAY[]::text[]
+ WHERE worker_principal_id = :'principal_id';
+SQL
+expect_denied "missing DATABASE capability" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET capabilities = ARRAY['DATABASE']::text[]
  WHERE worker_principal_id = :'principal_id';
 SQL
 expect_denied "direct table read" -c "SELECT count(*) FROM public.happy_tenant_records"
@@ -222,11 +249,17 @@ SQL
 )"
 [[ "$deleted" == "t" ]] || { echo "CAS delete did not return true: $deleted" >&2; exit 1; }
 
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_id="$user_id" -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
+UPDATE private.workspace_memberships SET status='REVOKED'
+ WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'user_id';
+SQL
+expect_denied "revoked workspace membership" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_id="$user_id" -v org_id="$org_id" <<'SQL'
 UPDATE private.organization_memberships SET status='REVOKED'
  WHERE organization_id=:'org_id' AND user_id=:'user_id';
 SQL
-expect_denied "revoked membership" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+expect_denied "revoked organization membership" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
 
 echo "PASS: full local Supabase migration replay plus real dedicated PostgreSQL worker LOGIN."
 echo "PASS: session_user identity, ACL boundaries, exact-scope get/list/create/CAS-update/CAS-delete, and fail-closed scope checks."
