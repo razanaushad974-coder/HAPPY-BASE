@@ -47,6 +47,7 @@ on:
     branches:
       - security/durable-file-mutation-grants
       - platform/full-happy-audit-and-integration
+      - agent/happy-completion-hardening-20261204
 
 permissions:
   contents: read
