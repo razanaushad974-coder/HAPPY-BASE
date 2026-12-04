@@ -5,10 +5,12 @@
 -- principal source; no user ID is accepted from the client. The 101-row cap
 -- lets the API fail closed rather than silently presenting a partial list.
 --
--- Before granting authenticated execution, transfer ownership to a dedicated
--- NOLOGIN function owner with narrowly reviewed SELECT privileges on the
--- four private identity tables and EXECUTE on auth.uid(). Do not use
--- service_role as owner. Confirm the actual Supabase role/RLS model first.
+-- Provision happy_founder_tenant_discovery_owner as a dedicated NOLOGIN role
+-- first. Grant it only USAGE on private/auth, SELECT on the four identity
+-- tables, and EXECUTE on auth.uid(); review whether narrowly scoped BYPASSRLS
+-- is required by the actual private-table policies. Do not use service_role,
+-- a superuser, or an application LOGIN as owner. The ALTER OWNER below makes
+-- this script fail before API grants if the dedicated role is absent.
 
 create or replace function public.list_authenticated_founder_tenants()
 returns table (
