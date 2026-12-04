@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 import {
   resolveSupabaseRequestTenantContext,
   type RequestScopedSupabaseClient,
@@ -43,18 +44,14 @@ export async function POST(request: NextRequest) {
       return response(415, { status: "UNSUPPORTED_MEDIA_TYPE" });
     }
 
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return response(413, { status: "REQUEST_TOO_LARGE" });
+    const parsed = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!parsed.ok) {
+      return response(parsed.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsed.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
     }
 
-    let body: unknown;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return response(400, { status: "INVALID_JSON" });
-    }
-
+    const body = parsed.value;
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
       return response(400, { status: "INVALID_REQUEST" });
     }
