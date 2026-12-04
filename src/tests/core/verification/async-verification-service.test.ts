@@ -172,7 +172,11 @@ async function main(): Promise<void> {
   console.log("Async tenant-scoped verification lifecycle: PASS");
   console.log({
     persistedRequestAndResult: true, missionTaskExecutionBinding: true,
-    tenantIsolation: true, evidenceProvenance: true, semanticSuccessFailClosed: true,\n    trustedSemanticPass: trustedResult.status === "PASSED",\n    trustedRequiredFailure: failedResult.status === "FAILED",\n    malformedEvaluatorFailClosed: malformedResult.status === "PARTIAL",\n    evaluatorOutageFailClosed: evaluatorError.status === "PARTIAL",
+    tenantIsolation: true, evidenceProvenance: true, semanticSuccessFailClosed: true,
+    trustedSemanticPass: trustedResult.status === "PASSED",
+    trustedRequiredFailure: failedResult.status === "FAILED",
+    malformedEvaluatorFailClosed: malformedResult.status === "PARTIAL",
+    evaluatorOutageFailClosed: evaluatorError.status === "PARTIAL",
   });
 }
 main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
