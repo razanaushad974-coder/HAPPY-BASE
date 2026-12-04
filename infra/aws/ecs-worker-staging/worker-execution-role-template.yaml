@@ -1,0 +1,62 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: HAPPY staging ECS task execution role only; no ECS service or AWS resources are deployed by this repository change.
+Parameters:
+  EcsWorkerTaskExecutionPermissionsBoundaryArn:
+    Type: String
+    Description: Exact ARN exported by the separately reviewed HAPPY staging broker stack.
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+  WorkerEcrRepositoryArn:
+    Type: String
+    Description: Exact existing ECR repository ARN containing the reviewed worker image.
+    AllowedPattern: "^arn:aws:ecr:[a-z0-9-]+:[0-9]{12}:repository/[A-Za-z0-9._/-]+$"
+  WorkerLogStreamArnPattern:
+    Type: String
+    Description: Exact CloudWatch Logs stream ARN pattern for the pre-created worker log group, ending in :*.
+    AllowedPattern: '^arn:aws:logs:[a-z0-9-]+:[0-9]{12}:log-group:[A-Za-z0-9._/-]+:\*$'
+Resources:
+  EcsWorkerTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: happy-staging-worker-execution
+      PermissionsBoundary: !Ref EcsWorkerTaskExecutionPermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EcsTasksOnlyFromThisAccount
+            Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*"
+      Policies:
+        - PolicyName: exact-worker-image-and-log-delivery
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: GetEcrAuthorizationToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PullOnlyExactWorkerRepository
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: !Ref WorkerEcrRepositoryArn
+              - Sid: WriteOnlyExactWorkerLogStreams
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Ref WorkerLogStreamArnPattern
+Outputs:
+  EcsWorkerTaskExecutionRoleArn:
+    Description: Attach this role as executionRoleArn in the reviewed ECS task definition.
+    Value: !GetAtt EcsWorkerTaskExecutionRole.Arn
+  EcsWorkerTaskExecutionPermissionsBoundaryArn:
+    Value: !Ref EcsWorkerTaskExecutionPermissionsBoundaryArn

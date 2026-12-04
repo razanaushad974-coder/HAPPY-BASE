@@ -112,6 +112,13 @@ export class JwksOidcWorkerCredentialVerifier implements WorkerCredentialVerifie
         payload.project_id !== this.config.expectedWorkloadClaims.projectId ||
         payload.environment !== this.config.expectedWorkloadClaims.environment ||
         payload.environment !== this.config.environment ||
+        (payload.capabilities !== undefined && (
+          !Array.isArray(payload.capabilities) ||
+          payload.capabilities.some((capability) => typeof capability !== "string") ||
+          new Set(payload.capabilities).size !== payload.capabilities.length ||
+          new Set(payload.capabilities).size !== new Set(this.config.capabilities).size ||
+          payload.capabilities.some((capability) => !this.config.capabilities.includes(capability as WorkerCapability))
+        )) ||
         !isTimestamp(payload.iat) || !isTimestamp(payload.nbf) || !isTimestamp(payload.exp) ||
         payload.iat > now + skew || payload.nbf > now + skew || payload.exp <= now - skew ||
         payload.exp <= payload.iat ||

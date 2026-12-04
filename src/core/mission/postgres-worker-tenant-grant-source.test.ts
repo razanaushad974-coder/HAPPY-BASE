@@ -49,6 +49,11 @@ async function main(): Promise<void> {
   });
   
   let calls = 0;
+  let responseRows: Array<{ organization_id: string; workspace_id: string; user_id: string }> = [{
+    organization_id: "22222222-2222-4222-8222-222222222222",
+    workspace_id: "33333333-3333-4333-8333-333333333333",
+    user_id: "44444444-4444-4444-8444-444444444444",
+  }];
   let lastSql = "";
   let lastValues: readonly unknown[] = [];
   const sessions: WorkerDatabaseSessionProvider = {
@@ -59,11 +64,7 @@ async function main(): Promise<void> {
           lastSql = sql;
           lastValues = values;
           return {
-            rows: [{
-              organization_id: "22222222-2222-4222-8222-222222222222",
-              workspace_id: "33333333-3333-4333-8333-333333333333",
-              user_id: "44444444-4444-4444-8444-444444444444",
-            }],
+            rows: responseRows,
           };
         },
       } as unknown as PgQueryable);
@@ -107,6 +108,63 @@ async function main(): Promise<void> {
     /Invalid worker tenant grant cursor/,
   );
   assert.equal(calls, 1, "malformed cursor must fail before database access");
+
+  await assert.rejects(
+    () => source.nextAuthorizedTenant({
+      identity,
+      registration: { ...registration, enabled: false },
+      cursor: null,
+    }),
+    /WORKER_TENANT_GRANT_IDENTITY_MISMATCH/,
+  );
+  await assert.rejects(
+    () => source.nextAuthorizedTenant({
+      identity,
+      registration: { ...registration, revokedAt: fixedNow },
+      cursor: null,
+    }),
+    /WORKER_TENANT_GRANT_IDENTITY_MISMATCH/,
+  );
+  await assert.rejects(
+    () => source.nextAuthorizedTenant({
+      identity,
+      registration: { ...registration, capabilities: Object.freeze(["VERIFY" as const]) },
+      cursor: null,
+    }),
+    /WORKER_TENANT_GRANT_IDENTITY_MISMATCH/,
+  );
+  assert.equal(calls, 1, "disabled, revoked, and under-capable registrations must fail before database access");
+
+  const alreadyAborted = new AbortController();
+  alreadyAborted.abort();
+  assert.equal(await source.nextAuthorizedTenant({
+    identity,
+    registration,
+    cursor: null,
+    signal: alreadyAborted.signal,
+  }), null);
+  assert.equal(calls, 1, "an already-aborted request must not open a database transaction");
+
+  responseRows = [];
+  assert.equal(await source.nextAuthorizedTenant({ identity, registration, cursor: null }), null);
+  assert.equal(calls, 2, "an empty page must terminate enumeration");
+
+  responseRows = [
+    { organization_id: "22222222-2222-4222-8222-222222222222", workspace_id: "33333333-3333-4333-8333-333333333333", user_id: "44444444-4444-4444-8444-444444444444" },
+    { organization_id: "55555555-5555-4555-8555-555555555555", workspace_id: "66666666-6666-4666-8666-666666666666", user_id: "77777777-7777-4777-8777-777777777777" },
+  ];
+  await assert.rejects(
+    () => source.nextAuthorizedTenant({ identity, registration, cursor: null }),
+    /WORKER_TENANT_GRANT_PAGE_INVALID/,
+  );
+  assert.equal(calls, 3, "the source must reject a database page larger than its requested limit");
+
+  responseRows = [{ organization_id: "not-a-uuid", workspace_id: "33333333-3333-4333-8333-333333333333", user_id: "44444444-4444-4444-8444-444444444444" }];
+  await assert.rejects(
+    () => source.nextAuthorizedTenant({ identity, registration, cursor: null }),
+    /Invalid worker tenant grant field: organizationId/,
+  );
+  assert.equal(calls, 4, "malformed database tenant identifiers must fail closed");
   
   console.log("PostgreSQL worker tenant grant source: PASS");
 }
