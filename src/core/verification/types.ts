@@ -1,3 +1,5 @@
+import type { Evidence } from "../evidence/types";
+
 export type VerificationStatus =
   | "PENDING"
   | "VERIFYING"
@@ -76,5 +78,6 @@ export interface TrustedCriterionEvaluator {
   evaluate(input: {
     request: VerificationRequest;
     boundEvidenceIds: string[];
+    evidence: Evidence[];
   }): CriterionEvaluation[];
 }
