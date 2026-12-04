@@ -90,7 +90,8 @@ export class VerificationEngine {
 
     let evaluations: CriterionEvaluation[];
     try {
-      evaluations = this.evaluator.evaluate({ request, boundEvidenceIds: evidenceIds });
+      const boundEvidence = evidenceIds.flatMap((id) => { const item = this.evidence.get(id); return item ? [item] : []; });
+      evaluations = this.evaluator.evaluate({ request, boundEvidenceIds: evidenceIds, evidence: boundEvidence });
     } catch {
       return this.partialResult(request, evidenceIds, "TRUSTED_EVALUATOR_ERROR",
         "The trusted criterion evaluator failed; no criteria were marked as passed.");
