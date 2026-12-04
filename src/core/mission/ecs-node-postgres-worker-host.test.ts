@@ -30,13 +30,13 @@ async function main(): Promise<void> {
 
   await assert.rejects(
     () => runEcsNodePostgresWorkerHost({
-      aws: noSecretAws, poolFactory: unusedPoolFactory, expectedLoginRole: "happy_worker_dispatch",
+      aws: noSecretAws, poolFactory: unusedPoolFactory, expectedLoginRole: "postgres",
       signals,
       provider, operation: "PENDING_DISPATCH", maxTenants: 1,
     }),
-    /complete trusted AWS runtime/,
+    /dedicated worker login/,
   );
-  assert.equal(secretReads, 0, "invalid persistence must be rejected before reading the database secret");
+  assert.equal(secretReads, 0, "invalid worker login must be rejected before reading the database secret");
   assert.equal(closed, 1, "AWS clients must close when dependency validation fails");
 
   await assert.rejects(
