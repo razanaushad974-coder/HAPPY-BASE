@@ -112,10 +112,11 @@ async function main(): Promise<void> {
 
   const beforeWrongScope = calls.length;
   await assert.rejects(
-    () => adapter.get({ ...scope, workspaceId: "44444444-4444-4444-8444-444444444444" }, "PROJECT", "project-1"),
+    () => adapter.transaction(scope, async (tx) =>
+      tx.get({ ...scope, workspaceId: "44444444-4444-4444-8444-444444444444" }, "PROJECT", "project-1")),
     (error: unknown) => error instanceof TenantPersistenceError && error.code === "INVALID_TENANT_SCOPE",
   );
-  assert.equal(calls.length, beforeWrongScope, "invalid scope must fail before RPC execution");
+  assert.equal(calls.length, beforeWrongScope, "cross-scope nested calls must fail before RPC execution");
 
   console.log("PostgreSQL worker tenant persistence adapter: PASS");
 }
