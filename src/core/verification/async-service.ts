@@ -22,6 +22,7 @@ function isVerificationResult(value: unknown): value is VerificationResult {
 export class AsyncVerificationService {
   constructor(
     private readonly state: AsyncHappyStateStore,
+    private readonly evaluator?: TrustedCriterionEvaluator,
   ) {}
 
   async registerRequest(request: VerificationRequest): Promise<VerificationRequest> {
