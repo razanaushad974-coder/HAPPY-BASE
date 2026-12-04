@@ -181,8 +181,8 @@ psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_upd
 cas_a_pid=$!
 psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,jsonb_build_object('race','B'))).version" >"$tmp_dir/cas-b.out" 2>"$tmp_dir/cas-b.err" &
 cas_b_pid=$!
-wait "$cas_a_pid"; cas_a_status=$?
-wait "$cas_b_pid"; cas_b_status=$?
+if wait "$cas_a_pid"; then cas_a_status=0; else cas_a_status=$?; fi
+if wait "$cas_b_pid"; then cas_b_status=0; else cas_b_status=$?; fi
 set -e
 if ! { [[ "$cas_a_status" -eq 0 && "$cas_b_status" -ne 0 ]] || [[ "$cas_a_status" -ne 0 && "$cas_b_status" -eq 0 ]]; }; then
   echo "Concurrent CAS must have exactly one winner (A=$cas_a_status, B=$cas_b_status)." >&2
