@@ -903,6 +903,10 @@ contextSummary:
                 const persistedExecutionResult = {
                     ...executionRequest,
                     ...executionResult,
+                    // The tenant record is keyed by the execution request ID.
+                    // Keep that identity stable and retain the adapter result ID separately.
+                    id: executionRequest.id,
+                    executionResultId: executionResult.id,
                     targetReference: executionRequest.targetReference,
                 };
                 if (durableTenantScope && this.tenantPersistence && durableExecutionVersion !== undefined) {
