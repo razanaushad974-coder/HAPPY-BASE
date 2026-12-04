@@ -2,7 +2,7 @@ import type { AsyncHappyStateStore } from "../state/async-happy-state-store";
 import type { Evidence } from "../evidence/types";
 import type { Mission, MissionTask } from "../mission/types";
 import type { ExecutionRequest } from "../execution/types";
-import type { VerificationRequest, VerificationResult } from "./types";
+import type { CriterionEvaluation, TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "./types";
 
 function isVerificationResult(value: unknown): value is VerificationResult {
   return Boolean(
@@ -131,18 +131,70 @@ export class AsyncVerificationService {
           summary: "Required evidence is missing or does not match this verification request.",
           failureReason: "REQUIRED_EVIDENCE_MISSING_OR_MISMATCHED",
         });
-      } else {
+      } else if (requiredCriteria.length === 0) {
         result = this.result(request, {
           status: "PARTIAL",
           confidence: "LOW",
           passedCriteria: [],
           failedCriteria: [],
-          partialCriteria: (requiredCriteria.length > 0 ? requiredCriteria : request.criteria)
-            .map((criterion) => criterion.id),
+          partialCriteria: request.criteria.map((criterion) => criterion.id),
           evidenceIds,
-          summary: "Evidence provenance was checked, but semantic outcome verification is not connected.",
-          failureReason: "SEMANTIC_VERIFIER_NOT_CONNECTED",
+          summary: "No required semantic verification criteria were supplied.",
+          failureReason: "NO_REQUIRED_CRITERIA",
         });
+      } else if (!this.evaluator) {
+        result = this.partialResult(request, evidenceIds, "SEMANTIC_VERIFIER_NOT_CONNECTED",
+          "Evidence provenance was checked, but no trusted semantic evaluator is connected.");
+      } else {
+        let evaluations: CriterionEvaluation[];
+        try {
+          evaluations = this.evaluator.evaluate({ request, boundEvidenceIds: evidenceIds });
+        } catch {
+          result = this.partialResult(request, evidenceIds, "TRUSTED_EVALUATOR_ERROR",
+            "The trusted criterion evaluator failed; no criteria were marked as passed.");
+          await transactionState.verification<VerificationResult>().create(result.id, result);
+          return result;
+        }
+
+        const expectedIds = new Set(request.criteria.map((criterion) => criterion.id));
+        const seen = new Set<string>();
+        const validOutput = Array.isArray(evaluations) &&
+          evaluations.length === request.criteria.length &&
+          evaluations.every((item) => {
+            if (!item || typeof item.criterionId !== "string" ||
+                !expectedIds.has(item.criterionId) || seen.has(item.criterionId) ||
+                !["PASSED", "FAILED", "PARTIAL"].includes(item.status) ||
+                typeof item.summary !== "string" || !item.summary.trim()) return false;
+            seen.add(item.criterionId);
+            return true;
+          });
+
+        if (!validOutput) {
+          result = this.partialResult(request, evidenceIds, "INVALID_EVALUATOR_OUTPUT",
+            "The trusted evaluator returned incomplete, duplicate, foreign or malformed criterion decisions.");
+        } else {
+          const byId = new Map(evaluations.map((item) => [item.criterionId, item]));
+          const passedCriteria = evaluations.filter((item) => item.status === "PASSED").map((item) => item.criterionId);
+          const failedCriteria = evaluations.filter((item) => item.status === "FAILED").map((item) => item.criterionId);
+          const partialCriteria = evaluations.filter((item) => item.status === "PARTIAL").map((item) => item.criterionId);
+          const requiredFailed = requiredCriteria.some((criterion) => byId.get(criterion.id)?.status === "FAILED");
+          const allRequiredPassed = requiredCriteria.every((criterion) => byId.get(criterion.id)?.status === "PASSED");
+          result = this.result(request, {
+            status: requiredFailed ? "FAILED" : allRequiredPassed ? "PASSED" : "PARTIAL",
+            confidence: requiredFailed && requiredCriteria.every((criterion) =>
+              byId.get(criterion.id)?.status === "PASSED" || byId.get(criterion.id)?.status === "FAILED")
+              ? "HIGH" : allRequiredPassed ? "HIGH" : "LOW",
+            passedCriteria,
+            failedCriteria,
+            partialCriteria,
+            evidenceIds,
+            summary: requiredFailed
+              ? "One or more required criteria failed trusted semantic verification."
+              : allRequiredPassed
+                ? "All required criteria passed trusted semantic verification."
+                : "Trusted semantic verification completed, but one or more required criteria remain partial.",
+          });
+        }
       }
 
       await transactionState.verification<VerificationResult>().create(result.id, result);
@@ -162,6 +214,24 @@ export class AsyncVerificationService {
     return records
       .map((record) => record.data)
       .filter((result) => isVerificationResult(result) && result.requestId === normalizedId);
+  }
+
+  private partialResult(
+    request: VerificationRequest,
+    evidenceIds: string[],
+    failureReason: string,
+    summary: string,
+  ): VerificationResult {
+    return this.result(request, {
+      status: "PARTIAL",
+      confidence: "LOW",
+      passedCriteria: [],
+      failedCriteria: [],
+      partialCriteria: request.criteria.filter((criterion) => criterion.required).map((criterion) => criterion.id),
+      evidenceIds,
+      summary,
+      failureReason,
+    });
   }
 
   private normalizeRequest(request: VerificationRequest): VerificationRequest {
