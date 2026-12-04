@@ -3,22 +3,24 @@ import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 import { runDurableWorkerLoop, type DurableWorkerLoopOptions, type DurableWorkerLoopResult } from "./durable-worker-loop";
 import type { WorkerTenantScope } from "./worker-database-broker";
 
+export type WorkerTenantScopeSourceResult = readonly WorkerTenantScope[] | Extract<WorkerRuntimeComposition, { readonly status: "NOT_CONNECTED" | "DENIED" }>;
+
 export interface WorkerTenantScopeSource {
   /**
    * Operator-controlled source of tenant work selectors for this worker
    * principal. It must not be populated from an HTTP/user request.
    * Each subsequent broker RPC independently re-checks the live tenant grant.
    */
-  listAuthorizedTenantScopes(): Promise<readonly WorkerTenantScope[]>;
+  listAuthorizedTenantScopes(): Promise<WorkerTenantScopeSourceResult>;
 }
 
-export interface OneDispatchWorker {
+export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
   runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
 }
 
 export interface VercelHappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
   readonly worker: OneDispatchWorker;
-  readonly tenantScopes: WorkerTenantScopeSource;
+  readonly tenantScopes?: WorkerTenantScopeSource;
   readonly maximumTenantScopesPerPoll?: number;
 }
 
@@ -64,6 +66,10 @@ function validateTenantScopes(
 export function runVercelHappyWorkerProcess(
   options: VercelHappyWorkerProcessOptions,
 ): Promise<DurableWorkerLoopResult> {
+  const tenantScopes = options.tenantScopes ?? options.worker;
+  if (typeof tenantScopes.listAuthorizedTenantScopes !== "function") {
+    throw new TypeError("WORKER_TENANT_SCOPE_SOURCE_NOT_CONFIGURED");
+  }
   const maximumScopes = options.maximumTenantScopesPerPoll ?? 200;
   if (!Number.isSafeInteger(maximumScopes) || maximumScopes < 1 || maximumScopes > 2_000) {
     throw new RangeError("maximumTenantScopesPerPoll must be between 1 and 2,000.");
@@ -77,10 +83,9 @@ export function runVercelHappyWorkerProcess(
     ...(options.maximumConsecutiveFailures !== undefined ? { maximumConsecutiveFailures: options.maximumConsecutiveFailures } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
     runOne: async () => {
-      const scopes = validateTenantScopes(
-        await options.tenantScopes.listAuthorizedTenantScopes(),
-        maximumScopes,
-      );
+      const discovered = await tenantScopes.listAuthorizedTenantScopes();
+      if (!Array.isArray(discovered)) return discovered;
+      const scopes = validateTenantScopes(discovered, maximumScopes);
       for (const scope of scopes) {
         const result = await options.worker.runOnePendingDispatch(scope);
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
