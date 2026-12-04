@@ -41,6 +41,16 @@ export function createVercelPostgresHappyWorker(input: {
   const orchestrator = new MissionOrchestrator(dependencies);
 
   return Object.freeze({
+    /** Reads the session_user-derived, active CONTROL tenant grants via the guarded broker. */
+    async listAuthorizedTenantScopes() {
+      const composition = await orchestrator.prepareWorkerRuntimeOperation("list_authorized_tenant_scopes");
+      if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+      if (!composition.broker.listAuthorizedTenantScopes) {
+        return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
+      }
+      return composition.broker.listAuthorizedTenantScopes();
+    },
+
     /** Scans only this exact tenant and processes at most one ready task. */
     runOneReadyTask(tenant: { readonly scope: TenantScope; readonly workerScope: WorkerTenantScope }) {
       return orchestrator.runNextReadyMissionTaskDispatch({
