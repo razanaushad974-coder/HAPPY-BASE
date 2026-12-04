@@ -1,0 +1,92 @@
+import type { DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
+import { runDurableWorkerLoop, type DurableWorkerLoopOptions, type DurableWorkerLoopResult } from "./durable-worker-loop";
+import type { WorkerTenantScope } from "./worker-database-broker";
+
+export interface WorkerTenantScopeSource {
+  /**
+   * Operator-controlled source of tenant work selectors for this worker
+   * principal. It must not be populated from an HTTP/user request.
+   * Each subsequent broker RPC independently re-checks the live tenant grant.
+   */
+  listAuthorizedTenantScopes(): Promise<readonly WorkerTenantScope[]>;
+}
+
+export interface OneDispatchWorker {
+  runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
+}
+
+export interface VercelHappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
+  readonly worker: OneDispatchWorker;
+  readonly tenantScopes: WorkerTenantScopeSource;
+  readonly maximumTenantScopesPerPoll?: number;
+}
+
+function validateTenantScopes(
+  scopes: readonly WorkerTenantScope[],
+  maximum: number,
+): readonly WorkerTenantScope[] {
+  if (!Array.isArray(scopes) || scopes.length > maximum) {
+    throw new TypeError("WORKER_TENANT_SCOPE_SOURCE_INVALID");
+  }
+  const seen = new Set<string>();
+  const copy: WorkerTenantScope[] = [];
+  for (const scope of scopes) {
+    if (
+      !scope || typeof scope !== "object" ||
+      typeof scope.workerPrincipalId !== "string" || !scope.workerPrincipalId.trim() ||
+      typeof scope.organizationId !== "string" || !scope.organizationId.trim() ||
+      typeof scope.workspaceId !== "string" || !scope.workspaceId.trim() ||
+      typeof scope.userId !== "string" || !scope.userId.trim()
+    ) {
+      throw new TypeError("WORKER_TENANT_SCOPE_SOURCE_INVALID");
+    }
+    const key = [scope.workerPrincipalId, scope.organizationId, scope.workspaceId, scope.userId].join("\u0000");
+    if (seen.has(key)) throw new TypeError("WORKER_TENANT_SCOPE_SOURCE_DUPLICATE");
+    seen.add(key);
+    copy.push(Object.freeze({
+      workerPrincipalId: scope.workerPrincipalId,
+      organizationId: scope.organizationId,
+      workspaceId: scope.workspaceId,
+      userId: scope.userId,
+    }));
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * Runs the concrete one-shot Vercel/PostgreSQL worker as a long-lived,
+ * host-controlled process. Tenant discovery is deliberately injected from an
+ * operator-owned grant index; every tenant operation still passes through
+ * the dedicated worker LOGIN role, live identity registry and tenant-grant
+ * RPCs. Scopes are processed serially and bounded per poll.
+ */
+export function runVercelHappyWorkerProcess(
+  options: VercelHappyWorkerProcessOptions,
+): Promise<DurableWorkerLoopResult> {
+  const maximumScopes = options.maximumTenantScopesPerPoll ?? 200;
+  if (!Number.isSafeInteger(maximumScopes) || maximumScopes < 1 || maximumScopes > 2_000) {
+    throw new RangeError("maximumTenantScopesPerPoll must be between 1 and 2,000.");
+  }
+
+  return runDurableWorkerLoop({
+    signal: options.signal,
+    ...(options.idleDelayMilliseconds !== undefined ? { idleDelayMilliseconds: options.idleDelayMilliseconds } : {}),
+    ...(options.initialFailureBackoffMilliseconds !== undefined ? { initialFailureBackoffMilliseconds: options.initialFailureBackoffMilliseconds } : {}),
+    ...(options.maximumFailureBackoffMilliseconds !== undefined ? { maximumFailureBackoffMilliseconds: options.maximumFailureBackoffMilliseconds } : {}),
+    ...(options.maximumConsecutiveFailures !== undefined ? { maximumConsecutiveFailures: options.maximumConsecutiveFailures } : {}),
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+    runOne: async () => {
+      const scopes = validateTenantScopes(
+        await options.tenantScopes.listAuthorizedTenantScopes(),
+        maximumScopes,
+      );
+      for (const scope of scopes) {
+        const result = await options.worker.runOnePendingDispatch(scope);
+        if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
+        if (result.status !== "NO_PENDING_DISPATCH") return result;
+      }
+      return { status: "NO_PENDING_DISPATCH" };
+    },
+  });
+}
