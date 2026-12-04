@@ -38,6 +38,33 @@ async function main() {
   assert.equal(calls, 2, "tenant scan must stop after first processed dispatch");
   assert.deepEqual(visited, ["org-a", "org-b"], "tenant scopes must be processed sequentially");
 
+  const fairnessController = new AbortController();
+  const fairnessVisited: string[] = [];
+  let fairnessCalls = 0;
+  const fairness = await runVercelHappyWorkerProcess({
+    signal: fairnessController.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        fairnessVisited.push(scope.organizationId);
+        fairnessCalls += 1;
+        if (fairnessCalls === 2) fairnessController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: `outbox-${fairnessCalls}`,
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { throw new Error("processed work must immediately rotate to the next tenant"); },
+  });
+  assert.equal(fairness.status, "STOPPED");
+  assert.deepEqual(
+    fairnessVisited,
+    ["org-a", "org-b"],
+    "a continuously busy tenant must not starve the next authorized tenant",
+  );
+
   const idleController = new AbortController();
   let idleSleeps = 0;
   const idle = await runVercelHappyWorkerProcess({
