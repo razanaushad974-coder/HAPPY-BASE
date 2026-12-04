@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+
+type FounderTenantOption = { organizationId: string; workspaceId: string; organizationRole: string; workspaceRole: string };
 
 type FounderSnapshot = {
   status?: string;
@@ -31,11 +33,37 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [organizationId, setOrganizationId] = useState("");
+  const [tenantOptions, setTenantOptions] = useState<FounderTenantOption[]>([]);
+  const [tenantDiscovery, setTenantDiscovery] = useState("Checking your active founder workspaces…");
+  const [selectedTenant, setSelectedTenant] = useState("");
   const [workspaceId, setWorkspaceId] = useState("");
   const [snapshot, setSnapshot] = useState<FounderSnapshot | null>(null);
   const [message, setMessage] = useState("Founder membership has not been verified for a workspace.");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/founder/tenants", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => ({ ok: response.ok, payload: await response.json() as { status?: string; tenants?: FounderTenantOption[] } }))
+      .then(({ ok, payload }) => {
+        if (!active) return;
+        if (!ok || payload.status !== "FOUNDER_TENANTS_DISCOVERED" || !Array.isArray(payload.tenants)) {
+          setTenantDiscovery("Automatic tenant discovery is not connected yet. Enter your verified IDs below.");
+          return;
+        }
+        setTenantOptions(payload.tenants);
+        setTenantDiscovery(payload.tenants.length ? "Active founder workspaces discovered from your signed-in account." : "No active FOUNDER workspace membership was returned.");
+        if (payload.tenants.length === 1) {
+          const option = payload.tenants[0];
+          setSelectedTenant("0");
+          setOrganizationId(option.organizationId);
+          setWorkspaceId(option.workspaceId);
+        }
+      })
+      .catch(() => { if (active) setTenantDiscovery("Automatic tenant discovery is unavailable. Enter your verified IDs below."); });
+    return () => { active = false; };
+  }, []);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,13 +134,29 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
             <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.08] px-3 py-1 text-[10px] font-semibold tracking-[0.12em] text-amber-200">ROLE CHECK REQUIRED</span>
           </div>
           <p className="mt-3 text-xs text-slate-500">Signed-in user: <span className="font-mono">{userId}</span></p>
+          <p className="mt-2 text-xs text-slate-400" role="status">{tenantDiscovery}</p>
+          {tenantOptions.length ? (
+            <label className="mt-4 block text-xs font-medium text-slate-300">Your active founder workspace
+              <select value={selectedTenant} onChange={(event) => {
+                const option = tenantOptions[Number(event.target.value)];
+                setSelectedTenant(event.target.value);
+                setOrganizationId(option?.organizationId ?? "");
+                setWorkspaceId(option?.workspaceId ?? "");
+                setSnapshot(null);
+              }} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50">
+                {tenantOptions.map((option, index) => <option key={`${option.organizationId}:${option.workspaceId}`} value={String(index)} className="bg-slate-900">{option.organizationId} / {option.workspaceId}</option>)}
+              </select>
+            </label>
+          ) : null}
           <form onSubmit={verify} className="mt-5 grid gap-3 md:grid-cols-2">
-            <label className="text-xs font-medium text-slate-300">Organization ID
-              <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
-            </label>
-            <label className="text-xs font-medium text-slate-300">Workspace ID
-              <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
-            </label>
+            {!tenantOptions.length ? <>
+              <label className="text-xs font-medium text-slate-300">Organization ID
+                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+              </label>
+              <label className="text-xs font-medium text-slate-300">Workspace ID
+                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+              </label>
+            </> : null}
             <div className="md:col-span-2 flex flex-wrap items-center gap-3">
               <button disabled={loading} className="h-11 rounded-xl bg-cyan-300 px-5 text-sm font-semibold text-slate-950 disabled:opacity-50">{loading ? "Verifying…" : "Verify founder access"}</button>
               <p role="status" aria-live="polite" className={`text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
