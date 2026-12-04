@@ -70,6 +70,7 @@ const broker = {
   heartbeatLease: async () => { brokerCalls += 1; return "2026-11-22T20:00:00.000Z"; },
   enqueueDispatch: async () => { brokerCalls += 1; return {}; },
   claimNextDispatch: async () => { brokerCalls += 1; return null; },
+  listAuthorizedTenantScopes: async () => { brokerCalls += 1; return [{ workerPrincipalId: "principal-1", organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" }]; },
   claimDispatch: async () => { brokerCalls += 1; return {}; },
   recordDispatchOutcome: async () => { brokerCalls += 1; return {}; },
   appendReconciliationEvidence: async () => { brokerCalls += 1; return "evidence-1"; },
@@ -150,7 +151,12 @@ async function run() {
       missionId: "mission-1", taskId: "task-1", ownerId: claims.subject, leaseMilliseconds: 30_000,
     });
   }
-  assert(brokerCalls === 1, "authorized broker call should reach the underlying broker");
+  const discoveredScopes = composed.status === "COMPOSITION_AVAILABLE"
+    ? await composed.broker.listAuthorizedTenantScopes?.()
+    : undefined;
+  assert(discoveredScopes?.length === 1 && discoveredScopes[0].organizationId === "org-1",
+    "tenant discovery must pass through the trusted worker broker facade");
+  assert(brokerCalls === 2, "authorized broker calls should reach the underlying broker");
   liveRegistration = { ...liveRegistration, enabled: false };
   let revokedCallDenied = false;
   try {
@@ -186,6 +192,7 @@ async function run() {
         executionRequestId: "request-1", idempotencyKey: "idem-1",
         capability: "API", action: "GET", payloadDigest: "sha256:test", payload: {},
       }),
+      () => composed.broker.listAuthorizedTenantScopes!(),
       () => composed.broker.claimNextDispatch({
         tenantScope: scope, ownerId: "worker-instance-1",
       }),
@@ -220,7 +227,7 @@ async function run() {
       assert(denied, "every broker method must recheck and reject a revoked principal");
     }
   }
-  assert(brokerCalls === 1,
+  assert(brokerCalls === 2,
     "revocation must block every guarded broker method before any raw broker operation");
   liveRegistration = { ...liveRegistration, enabled: true };
 
