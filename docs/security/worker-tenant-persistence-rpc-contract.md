@@ -119,7 +119,7 @@ A design-only SQL candidate now exists at `supabase/drafts/20261203_worker_tenan
 - Database-enforced list bounds (1–500), JSON-object checks, version-1 create, atomic compare-and-swap update/delete, deterministic list ordering, and immutable verification-record restrictions.
 - No worker LOGIN creation, registry row, grant, function EXECUTE activation, migration-chain inclusion, or hosted apply.
 
-**Validation status:** this remains a draft, not an ordered or hosted migration. The latest full-chain run is being used to execute it against a disposable local Supabase/PostgreSQL stack; promote it only after all CRUD/ACL/adversarial tests pass and a separate review approves the exact staging migration. The exact five EXECUTE grants and schema USAGE for the dedicated worker LOGIN remain a separate activation step, intentionally absent from the candidate.
+**Validation status:** this remains a draft, not an ordered or hosted migration. Migration-chain run #43 passed on the disposable local Supabase/PostgreSQL stack, including worker CRUD/ACL, concurrent CAS, capability/grant/principal revocation, membership revocation, and migration-history checks. This proves local behavior only. Promote it only after separate SQL/security review and explicit staging approval. The exact five EXECUTE grants and schema USAGE for the dedicated worker LOGIN remain a separate activation step, intentionally absent from the candidate.
 
 ## 8. Required worker CRUD integration extension
 
@@ -135,7 +135,7 @@ Extend the existing local Supabase replay harness, rather than testing against a
 8. Assert nested adapter transactions use one connection/savepoints, then run TypeScript adapter contract tests against the real RPC signatures.
 9. Keep hosted Supabase dedicated-login/pooler `session_user` verification as a separate gate. Local PostgreSQL success does not prove hosted identity preservation.
 
-No existing worker CRUD implementation or test result is implied by this test plan.
+This test plan describes the local integration gates; it does not imply hosted Supabase activation.
 
 ## 7. Current blockers and explicit boundary
 
@@ -145,7 +145,7 @@ The intended branch's migration history and relevant SQL candidates have been in
 2. The existing tenant-record CRUD functions are authenticated-user functions whose identity comes from `auth.uid()`. They are not valid for a dedicated PostgreSQL worker LOGIN.
 3. The worker registry/scope helpers are internal authorization primitives. They do not implement tenant-record get/list/create/update/delete.
 4. Scheduler RPCs cover mission/task execution and reconciliation; they do not implement the general tenant persistence port.
-5. Existing local JWT tenant-isolation evidence covers the user-bound RPC/RLS path. Existing worker-principal integration uses a hand-built PostgreSQL schema and proves registry/scope behavior, not CRUD against the complete migration chain.
+5. The existing hand-built worker-principal integration remains a separate focused test. In addition, the new full-chain disposable Supabase harness now tests worker CRUD/ACL behavior against the replayed migration schema and applies the SQL candidate only inside that disposable database.
 6. The `staging-migration-chain` workflow now runs on the PR #16 branch and includes the disposable full-chain worker CRUD/ACL harness. The ECS identity workflow also runs the TypeScript adapter contract tests. Hosted PostgreSQL behavior—especially whether Supabase preserves the expected `session_user`—remains unverified.
 
 For these reasons, the worker CRUD path is implemented as a separate worker-persistence RPC boundary and TypeScript adapter; it does not rename/reuse user-bound functions or widen scheduler grants. The existing local Supabase replay harness exercises exact worker LOGIN identity, owner/RLS/ACL behavior, CRUD, revocation, and CAS. Keep the SQL candidate unpromoted and the runtime fail-closed until the latest full-chain run passes and hosted Supabase session_user behavior is separately verified.
@@ -170,7 +170,7 @@ The SQL candidate was tightened in commit `d0f05c1`:
 
 A source-level contract test was added at `src/core/mission/worker-tenant-persistence-sql-contract.test.ts` and included in `test:ecs-worker-identity`. The workflow path filters now include this test, the SQL candidate, and its prerequisite migration files.
 
-**Validation boundary:** this is a static source-contract test, not PostgreSQL execution. No SQL parser or PostgreSQL 17/Supabase integration result is claimed. The test will be exercised by GitHub Actions on the updated branch; until an exact-head CI result is available and the disposable full-chain integration suite passes, the candidate remains design-only and the worker adapter remains unimplemented.
+**Validation boundary:** the static source-contract test is separate from PostgreSQL execution. The latest verified runs are migration-chain #43 (full local Supabase replay plus worker CRUD/ACL harness: PASS) and ECS identity #227 (repository TypeScript, SAM build, and worker adapter unit tests: PASS). The TypeScript adapter unit test uses a fake session provider; the real local SQL RPCs are exercised separately by the `psql` integration harness. The candidate remains a draft and is not hosted-applied.
 
 ## 11. Implementation update (2026-12-04)
 
