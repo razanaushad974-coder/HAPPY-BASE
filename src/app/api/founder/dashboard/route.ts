@@ -32,9 +32,9 @@ function response(status: number, payload: Record<string, unknown>) {
  * auth.uid() and active organization/workspace membership. Only the exact
  * FOUNDER organization role may receive founder-scoped information.
  *
- * This endpoint intentionally does not manufacture operational metrics:
- * live worker, hosted persistence and runtime telemetry are reported as
- * unavailable until their authoritative read models are connected.
+ * This endpoint reports only records returned by the authenticated user's
+ * RLS-filtered tenant read model. Worker dispatch, heartbeat and billing
+ * telemetry remain unavailable until their own authoritative sources connect.
  */
 export async function POST(request: NextRequest) {
   try {
