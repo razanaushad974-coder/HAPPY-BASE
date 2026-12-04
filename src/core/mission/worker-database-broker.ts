@@ -51,6 +51,7 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
+  list_authorized_tenant_scopes: "CONTROL",
 };
 
 export type WorkerBrokerAuthorization =
