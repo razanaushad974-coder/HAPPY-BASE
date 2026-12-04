@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+
+type FounderSnapshot = {
+  status?: string;
+  identity?: {
+    organizationId: string;
+    workspaceId: string;
+    organizationRole: string;
+    workspaceRole: string;
+  };
+  runtime?: Record<string, string>;
+  metricsStatus?: string;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export default function FounderDashboardClient({ userId }: { userId: string }) {
+  const [organizationId, setOrganizationId] = useState("");
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [snapshot, setSnapshot] = useState<FounderSnapshot | null>(null);
+  const [message, setMessage] = useState("Founder membership has not been verified for a workspace.");
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSnapshot(null);
+    setError(false);
+    if (!UUID_PATTERN.test(organizationId.trim()) || !UUID_PATTERN.test(workspaceId.trim())) {
+      setError(true);
+      setMessage("Enter valid organization and workspace UUIDs.");
+      return;
+    }
+
+    setLoading(true);
+    setMessage("Verifying your signed-in identity, active membership and founder role…");
+    try {
+      const response = await fetch("/api/founder/dashboard", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: organizationId.trim(),
+          workspaceId: workspaceId.trim(),
+        }),
+      });
+      const payload = await response.json() as FounderSnapshot & { status?: string };
+      if (!response.ok || payload.status !== "FOUNDER_SCOPE_VERIFIED") {
+        setError(true);
+        const messages: Record<string, string> = {
+          FOUNDER_ACCESS_REQUIRED: "Access denied. This organization membership is not assigned the FOUNDER role.",
+          TENANT_ACCESS_DENIED: "Access denied. Active organization and workspace membership could not be verified.",
+          TENANT_CONTEXT_NOT_YET_CONNECTED: "Founder access verification is unavailable until the authenticated membership RPC is deployed.",
+          UNAUTHENTICATED: "Your session is no longer valid. Sign in again.",
+        };
+        setMessage(messages[payload.status ?? ""] ?? "Founder dashboard access could not be verified.");
+        return;
+      }
+      setSnapshot(payload);
+      setMessage("Founder role verified. Operational metrics remain unavailable until authoritative runtime read models are connected.");
+    } catch {
+      setError(true);
+      setMessage("Could not reach the founder access service. No dashboard access was granted.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#080b12] text-white">
+      <header className="border-b border-white/[0.08] bg-[#080b12]/90">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
+          <Link href="/founder" className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 font-black text-cyan-200">H</span>
+            <span><span className="block text-sm font-bold tracking-[0.2em]">HAPPY</span><span className="block text-[10px] tracking-[0.18em] text-slate-500">FOUNDER CONTROL</span></span>
+          </Link>
+          <Link href="/workspace" className="text-xs text-cyan-200 hover:text-white">Workspace OS →</Link>
+        </div>
+      </header>
+      <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+        <p className="text-[10px] font-bold tracking-[0.24em] text-cyan-200">FOUNDER DASHBOARD</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Aapka HAPPY control center, boss.</h1>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-400">Founder-only access is checked server-side against your verified Supabase identity and active organization/workspace membership. This screen does not fabricate mission counts, provider health or execution status.</p>
+
+        <section className="mt-8 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">ACCESS CONTROL</p><h2 className="mt-2 text-lg font-semibold">Verify founder workspace</h2></div>
+            <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.08] px-3 py-1 text-[10px] font-semibold tracking-[0.12em] text-amber-200">ROLE CHECK REQUIRED</span>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">Signed-in user: <span className="font-mono">{userId}</span></p>
+          <form onSubmit={verify} className="mt-5 grid gap-3 md:grid-cols-2">
+            <label className="text-xs font-medium text-slate-300">Organization ID
+              <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+            </label>
+            <label className="text-xs font-medium text-slate-300">Workspace ID
+              <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+            </label>
+            <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+              <button disabled={loading} className="h-11 rounded-xl bg-cyan-300 px-5 text-sm font-semibold text-slate-950 disabled:opacity-50">{loading ? "Verifying…" : "Verify founder access"}</button>
+              <p role="status" aria-live="polite" className={`text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
+            </div>
+          </form>
+        </section>
+
+        {snapshot?.identity && snapshot.runtime ? (
+          <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_1.3fr]">
+            <article className="rounded-2xl border border-emerald-300/20 bg-emerald-300/[0.05] p-5">
+              <p className="text-[10px] font-bold tracking-[0.18em] text-emerald-200">FOUNDER IDENTITY VERIFIED</p>
+              <p className="mt-3 text-lg font-semibold">{snapshot.identity.organizationRole}</p>
+              <p className="mt-1 text-xs text-slate-400">Workspace role: {snapshot.identity.workspaceRole}</p>
+              <p className="mt-4 break-all font-mono text-[10px] leading-5 text-slate-500">Organization: {snapshot.identity.organizationId}<br />Workspace: {snapshot.identity.workspaceId}</p>
+            </article>
+            <article className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5">
+              <p className="text-[10px] font-bold tracking-[0.18em] text-cyan-200">LIVE RUNTIME READINESS</p>
+              <div className="mt-4 space-y-3">
+                {Object.entries(snapshot.runtime).map(([name, value]) => (
+                  <div key={name} className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
+                    <span className="text-xs text-slate-300">{name.replace(/[A-Z]/g, (letter) => ` ${letter}`)}</span>
+                    <span className="text-[10px] font-semibold tracking-wide text-amber-200">{value.replaceAll("_", " ")}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 text-xs leading-5 text-slate-500">Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
+            </article>
+          </section>
+        ) : null}
+      </div>
+    </main>
+  );
+}
