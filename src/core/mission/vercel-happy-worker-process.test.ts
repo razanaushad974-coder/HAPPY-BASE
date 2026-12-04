@@ -26,9 +26,9 @@ async function main() {
       async runOnePendingDispatch(scope) {
         visited.push(scope.organizationId);
         calls += 1;
-        return calls === 1
-          ? { status: "NO_PENDING_DISPATCH" }
-          : { status: "PROCESSED", outboxId: "outbox-1", result: { status: "RECORDED", outcome: "ACKNOWLEDGED" } };
+        if (calls === 1) return { status: "NO_PENDING_DISPATCH" };
+        controller.abort();
+        return { status: "PROCESSED", outboxId: "outbox-1", result: { status: "RECORDED", outcome: "ACKNOWLEDGED" } };
       },
     },
     tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
