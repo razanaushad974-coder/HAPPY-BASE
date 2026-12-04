@@ -105,8 +105,10 @@ async function main(): Promise<void> {
   }
 
   const trustedEvaluator: TrustedCriterionEvaluator = {
-    evaluate: ({ request: verifiedRequest, boundEvidenceIds }) => {
-      if (boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== evidence.id) {
+    evaluate: ({ request: verifiedRequest, boundEvidenceIds, evidence: boundEvidence }) => {
+      if (boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== evidence.id ||
+          boundEvidence.length !== 1 || boundEvidence[0].id !== evidence.id ||
+          boundEvidence[0].content !== "Synthetic evidence captured by the Step 17 foundation test.") {
         throw new Error("Evaluator received evidence outside the bound request.");
       }
       return verifiedRequest.criteria.map((criterion) => ({
