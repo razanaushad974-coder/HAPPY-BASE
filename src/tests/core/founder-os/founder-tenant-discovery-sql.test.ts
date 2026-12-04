@@ -24,6 +24,8 @@ assert(/security definer[\s\S]*set search_path = pg_catalog/i.test(sql),
   "The function must use a fixed search_path.");
 assert(/limit 101/i.test(sql),
   "The RPC must return at most 101 rows so the API can fail closed above its 100-scope limit.");
+assert(/owner to happy_founder_tenant_discovery_owner/i.test(sql),
+  "The SECURITY DEFINER function must be owned by a dedicated restricted NOLOGIN role.");
 assert(/revoke all on function public\.list_authenticated_founder_tenants\(\)[\s\S]*from public, anon, service_role/i.test(sql),
   "Public, anonymous and service roles must not receive this RPC grant.");
 assert(/grant execute on function public\.list_authenticated_founder_tenants\(\)[\s\S]*to authenticated/i.test(sql),
