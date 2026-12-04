@@ -7,6 +7,8 @@ import {
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
 import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
+import { AsyncEvidenceService } from "../evidence/async-service";
+import { AsyncVerificationService } from "../verification/async-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
 import { MissionOrchestrator } from "../mission/orchestrator";
 import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-runtime-composition";
@@ -78,6 +80,7 @@ import {
     createHappyStateStore,
 } from "../state/factory";
 import { AsyncCompatibleStateStore } from "../state/async-compatible-state-store";
+import { AsyncHappyStateStore } from "../state/async-happy-state-store";
 
 import type {
     HappyPipelineRequest,
@@ -266,7 +269,11 @@ export class HappyOrchestrationEngine {
                 }
                 : undefined;
 
-        const state = durableTenantScope && this.tenantPersistence
+        const asyncState = durableTenantScope && this.tenantPersistence
+            ? new AsyncHappyStateStore(this.tenantPersistence, durableTenantScope)
+            : undefined;
+
+        const state = asyncState && durableTenantScope && this.tenantPersistence
             ? new AsyncCompatibleStateStore(this.tenantPersistence, durableTenantScope)
             : createHappyStateStore(
                 this.persistence,
@@ -759,12 +766,16 @@ contextSummary:
 
         const graphEngine = new TaskGraphEngine();
         const missionEngine = new MissionEngine();
-        const evidenceRepository =
-            new InMemoryEvidenceRepository();
-        const evidenceService =
-            new EvidenceService(evidenceRepository);
-        const verificationEngine =
-            new VerificationEngine(evidenceService);
+        const evidenceRepository = new InMemoryEvidenceRepository();
+        const evidenceService = asyncState
+            ? new AsyncEvidenceService(asyncState)
+            : new EvidenceService(evidenceRepository);
+        const asyncVerificationService = asyncState
+            ? new AsyncVerificationService(asyncState)
+            : undefined;
+        const verificationEngine = asyncState
+            ? undefined
+            : new VerificationEngine(evidenceService as EvidenceService);
 
         let currentMission = missionSnapshot.mission;
         let currentTasks = missionSnapshot.graph.tasks;
@@ -988,14 +999,17 @@ contextSummary:
                 };
                 verificationRequestId = verificationRequest.id;
 
-                await state.verification().create(
-                    verificationRequest.id,
-                    verificationRequest,
-                    request.userId,
-                );
+                if (asyncVerificationService) {
+                    await asyncVerificationService.registerRequest(verificationRequest);
+                } else {
+                    await state.verification().create(
+                        verificationRequest.id,
+                        verificationRequest,
+                        request.userId,
+                    );
+                }
 
-                const executionEvidence =
-                    evidenceService.capture({
+                const executionEvidence = await evidenceService.capture({
                         verificationRequestId:
                             verificationRequest.id,
                         executionRequestId:
@@ -1018,22 +1032,30 @@ contextSummary:
                         isPrimary: true,
                     });
 
-                await state.evidence().create(
-                    executionEvidence.id,
-                    executionEvidence,
-                    request.userId,
-                );
+                if (!asyncState) {
+                    await state.evidence().create(
+                        executionEvidence.id,
+                        executionEvidence,
+                        request.userId,
+                    );
+                }
 
-                const verificationResult =
-                    verificationEngine.verify(
+                const verificationResult = asyncVerificationService
+                    ? await asyncVerificationService.verify(
+                        verificationRequest.id,
+                        [executionEvidence.id],
+                    )
+                    : verificationEngine!.verify(
                         verificationRequest,
                         [executionEvidence.id],
                     );
 
-                await state.verification().update(
-                    verificationRequest.id,
-                    verificationResult,
-                );
+                if (!asyncVerificationService) {
+                    await state.verification().update(
+                        verificationRequest.id,
+                        verificationResult,
+                    );
+                }
                 allEvidenceIds.push(
                     ...verificationResult.evidenceIds,
                 );
