@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+
+import { runDurableWorkerLoop } from "./durable-worker-loop";
+
+async function main() {
+  const idleController = new AbortController();
+  let idlePolls = 0;
+  let idleSleeps = 0;
+  const idleResult = await runDurableWorkerLoop({
+    signal: idleController.signal,
+    idleDelayMilliseconds: 25,
+    runOne: async () => {
+      idlePolls += 1;
+      return { status: "NO_PENDING_DISPATCH" };
+    },
+    sleep: async (milliseconds, signal) => {
+      assert.equal(milliseconds, 25, "idle polling must use the configured delay");
+      assert.equal(signal.aborted, false);
+      idleSleeps += 1;
+      if (idleSleeps === 2) idleController.abort();
+    },
+  });
+  assert.deepEqual(idleResult, {
+    status: "STOPPED",
+    reason: "ABORTED",
+    iterations: 2,
+    consecutiveFailures: 0,
+  });
+  assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
+
+  const backoffController = new AbortController();
+  const backoffs: number[] = [];
+  let failures = 0;
+  const backoffResult = await runDurableWorkerLoop({
+    signal: backoffController.signal,
+    initialFailureBackoffMilliseconds: 100,
+    maximumFailureBackoffMilliseconds: 250,
+    maximumConsecutiveFailures: 4,
+    runOne: async () => {
+      failures += 1;
+      return { status: "CLAIM_FAILED" };
+    },
+    sleep: async (milliseconds) => { backoffs.push(milliseconds); },
+  });
+  assert.equal(backoffResult.status, "STOPPED");
+  if (backoffResult.status === "STOPPED") {
+    assert.equal(backoffResult.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(backoffResult.consecutiveFailures, 4);
+    assert.equal(backoffResult.lastFailure, "CLAIM_FAILED");
+  }
+  assert.deepEqual(backoffs, [100, 200, 250], "failure backoff must grow exponentially and remain capped");
+  assert.equal(failures, 4, "worker must stop after the configured consecutive failure limit");
+
+  const disconnectedController = new AbortController();
+  let disconnectedSleeps = 0;
+  const disconnected = await runDurableWorkerLoop({
+    signal: disconnectedController.signal,
+    runOne: async () => ({ status: "NOT_CONNECTED", missing: "DATABASE_BROKER" }),
+    sleep: async () => { disconnectedSleeps += 1; },
+  });
+  assert.equal(disconnected.status, "STOPPED");
+  if (disconnected.status === "STOPPED") {
+    assert.equal(disconnected.reason, "IDENTITY_OR_DATABASE_NOT_CONNECTED");
+  }
+  assert.equal(disconnectedSleeps, 0, "disconnected worker must stop immediately, not retry without credentials");
+
+  const deniedController = new AbortController();
+  const denied = await runDurableWorkerLoop({
+    signal: deniedController.signal,
+    runOne: async () => ({ status: "DENIED", reason: "PRINCIPAL_NOT_AUTHORIZED" }),
+    sleep: async () => { throw new Error("denied worker must not sleep or retry"); },
+  });
+  assert.equal(denied.status, "STOPPED");
+  if (denied.status === "STOPPED") assert.equal(denied.reason, "WORKER_IDENTITY_DENIED");
+
+  const processedController = new AbortController();
+  let processed = 0;
+  const processedResult = await runDurableWorkerLoop({
+    signal: processedController.signal,
+    runOne: async () => {
+      processed += 1;
+      return processed === 3
+        ? { status: "NO_PENDING_DISPATCH" }
+        : { status: "PROCESSED", outboxId: `outbox-${processed}`, result: { status: "RECORDED", outcome: "ACKNOWLEDGED" } };
+    },
+    sleep: async (_milliseconds, signal) => { processedController.abort(); assert.equal(signal.aborted, false); },
+  });
+  assert.equal(processedResult.status, "STOPPED");
+  if (processedResult.status === "STOPPED") assert.equal(processedResult.reason, "ABORTED");
+  assert.equal(processed, 3, "successful dispatches should continue until idle or shutdown");
+
+  console.log("Durable worker loop tests: PASS");
+}
+
+void main();
