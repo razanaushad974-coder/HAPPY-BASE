@@ -228,7 +228,7 @@ expect_denied "disabled worker principal" -c "SELECT private.happy_worker_get_te
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
 UPDATE private.happy_worker_principal_registry
-   SET enabled = true, capabilities = ARRAY[]::text[]
+   SET enabled = true, capabilities = ARRAY['CONTROL']::text[]
  WHERE worker_principal_id = :'principal_id';
 SQL
 expect_denied "missing DATABASE capability" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
