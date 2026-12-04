@@ -80,6 +80,10 @@ export function runVercelHappyWorkerProcess(
     throw new RangeError("maximumTenantScopesPerPoll must be between 1 and 2,000.");
   }
 
+  // Rotate the first tenant on every completed dispatch so a continuously busy
+  // early tenant cannot starve later authorized tenants across worker polls.
+  let nextTenantScopeIndex = 0;
+
   return runDurableWorkerLoop({
     signal: options.signal,
     ...(options.idleDelayMilliseconds !== undefined ? { idleDelayMilliseconds: options.idleDelayMilliseconds } : {}),
@@ -91,11 +95,22 @@ export function runVercelHappyWorkerProcess(
       const discovered = await listAuthorizedTenantScopes.call(tenantScopes);
       if (!isTenantScopeArray(discovered)) return discovered;
       const scopes = validateTenantScopes(discovered, maximumScopes);
-      for (const scope of scopes) {
-        const result = await options.worker.runOnePendingDispatch(scope);
+      if (scopes.length === 0) return { status: "NO_PENDING_DISPATCH" };
+
+      const startIndex = nextTenantScopeIndex % scopes.length;
+      for (let offset = 0; offset < scopes.length; offset += 1) {
+        const index = (startIndex + offset) % scopes.length;
+        const result = await options.worker.runOnePendingDispatch(scopes[index]);
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
-        if (result.status !== "NO_PENDING_DISPATCH") return result;
+        if (result.status !== "NO_PENDING_DISPATCH") {
+          nextTenantScopeIndex = (index + 1) % scopes.length;
+          return result;
+        }
       }
+
+      // Rotate even on an idle pass: newly arriving work does not always wait
+      // behind the same tenant if the grant list changes between polls.
+      nextTenantScopeIndex = (startIndex + 1) % scopes.length;
       return { status: "NO_PENDING_DISPATCH" };
     },
   });
