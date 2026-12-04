@@ -5,6 +5,7 @@ import type {
   WorkerDispatchOutbox,
   WorkerReconciliationEvidence,
   WorkerTaskLease,
+  WorkerTenantScope,
 } from "./worker-database-broker";
 
 export interface WorkerDatabaseSessionProvider {
@@ -24,6 +25,13 @@ interface WorkerScopeRow {
   organizationId: string;
   workspaceId: string;
   userId: string;
+}
+
+interface TenantScopeRow {
+  worker_principal_id: string;
+  organization_id: string;
+  workspace_id: string;
+  user_id: string;
 }
 
 interface LeaseRow {
@@ -208,6 +216,30 @@ function mapEvidence(row: EvidenceRow): WorkerReconciliationEvidence {
  */
 export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
   constructor(private readonly sessions: WorkerDatabaseSessionProvider) {}
+
+  async listAuthorizedTenantScopes(): Promise<readonly WorkerTenantScope[]> {
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<TenantScopeRow>(
+        "select * from private.happy_worker_list_authorized_tenant_scopes()",
+      );
+      if (result.rows.length > 2_000) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      const scopes = result.rows.map((row) => Object.freeze({
+        workerPrincipalId: nonEmpty(row.worker_principal_id, "worker_principal_id"),
+        organizationId: nonEmpty(row.organization_id, "organization_id"),
+        workspaceId: nonEmpty(row.workspace_id, "workspace_id"),
+        userId: nonEmpty(row.user_id, "user_id"),
+      }));
+      const seen = new Set(scopes.map((scope) =>
+        [scope.workerPrincipalId, scope.organizationId, scope.workspaceId, scope.userId].join("\\u0000"),
+      ));
+      if (seen.size !== scopes.length) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      return Object.freeze(scopes);
+    });
+  }
 
   async claimTask(input: Parameters<WorkerDatabaseBroker["claimTask"]>[0]): Promise<WorkerTaskLease> {
     const scope = scopeValues(input.tenantScope);
