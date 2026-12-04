@@ -33,8 +33,9 @@ export type EcsNodePostgresWorkerHostResult =
 /**
  * Final host composition seam: read the exact-ARN DB secret, construct a
  * single-connection pool, then invoke the existing bounded Node worker host.
- * Startup validates the tenant persistence and provider contracts before
- * reading the database secret or opening PostgreSQL. The AWS runtime and pool
+ * Startup validates the trusted identity, dedicated LOGIN, and provider contracts before
+ * reading the database secret or opening PostgreSQL. It wires the fixed worker RPC
+ * persistence adapter to the same bounded pool. The AWS runtime and pool
  * are closed on all exits, including failed dependency validation.
  */
 export async function runEcsNodePostgresWorkerHost(input: {
@@ -130,3 +131,17 @@ export async function runEcsNodePostgresWorkerHost(input: {
   }
 }
 
+
+function isIdempotentDispatchProvider(value: unknown): value is IdempotentDispatchProvider {
+  if (!value || typeof value !== "object") return false;
+  const provider = value as Record<string, unknown>;
+  return typeof provider.providerId === "string" && provider.providerId.trim().length > 0 &&
+    provider.supportsIdempotencyKeys === true && typeof provider.dispatch === "function";
+}
+
+function isProviderStatusReader(value: unknown): value is ProviderStatusReader {
+  if (!value || typeof value !== "object") return false;
+  const provider = value as Record<string, unknown>;
+  return typeof provider.providerId === "string" && provider.providerId.trim().length > 0 &&
+    provider.supportsIdempotencyKeys === true && typeof provider.lookupByIdempotencyKey === "function";
+}
