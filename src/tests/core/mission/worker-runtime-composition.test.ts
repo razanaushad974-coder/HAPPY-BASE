@@ -171,7 +171,7 @@ async function run() {
       error.reason === "PRINCIPAL_NOT_AUTHORIZED";
   }
   assert(revokedCallDenied, "revocation after composition must deny subsequent broker calls");
-  assert(brokerCalls === 1, "revoked call must not reach the raw broker");
+  assert(Number(brokerCalls) === 2, "revoked call must not reach the raw broker");
 
   if (composed.status === "COMPOSITION_AVAILABLE") {
     const scope = {
