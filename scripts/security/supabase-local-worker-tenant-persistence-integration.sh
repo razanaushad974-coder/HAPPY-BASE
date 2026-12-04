@@ -177,9 +177,9 @@ SQL
 # compare-and-swap update may commit; the other must observe a serialization/
 # version conflict rather than overwrite the winner.
 set +e
-psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,'{\\"race\\":\\"A\\"}'::jsonb)).version" >"$tmp_dir/cas-a.out" 2>"$tmp_dir/cas-a.err" &
+psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,jsonb_build_object('race','A'))).version" >"$tmp_dir/cas-a.out" 2>"$tmp_dir/cas-a.err" &
 cas_a_pid=$!
-psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,'{\\"race\\":\\"B\\"}'::jsonb)).version" >"$tmp_dir/cas-b.out" 2>"$tmp_dir/cas-b.err" &
+psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT (private.happy_worker_update_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id',2,jsonb_build_object('race','B'))).version" >"$tmp_dir/cas-b.out" 2>"$tmp_dir/cas-b.err" &
 cas_b_pid=$!
 wait "$cas_a_pid"; cas_a_status=$?
 wait "$cas_b_pid"; cas_b_status=$?
@@ -189,7 +189,7 @@ if ! { [[ "$cas_a_status" -eq 0 && "$cas_b_status" -ne 0 ]] || [[ "$cas_a_status
   cat "$tmp_dir/cas-a.err" "$tmp_dir/cas-b.err" >&2
   exit 1
 fi
-cas_winner_version="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" -v record_id="$record_id" -c "SELECT version FROM public.happy_tenant_records WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND entity_type='PROJECT' AND record_id='$record_id'")"
+cas_winner_version="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" -v record_id="$record_id" -c "SELECT (private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')).version")"
 [[ "$cas_winner_version" == "3" ]] || { echo "Concurrent CAS left unexpected version: $cas_winner_version" >&2; exit 1; }
 
 expect_denied() {
