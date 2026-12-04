@@ -83,7 +83,7 @@ async function main() {
         ? { status: "NO_PENDING_DISPATCH" }
         : { status: "PROCESSED", outboxId: `outbox-${processed}`, result: { status: "RECORDED", outcome: "ACKNOWLEDGED" } };
     },
-    sleep: async (_milliseconds, signal) => { processedController.abort(); assert.equal(signal.aborted, false); },
+    sleep: async (_milliseconds, signal) => { assert.equal(signal.aborted, false); processedController.abort(); },
   });
   assert.equal(processedResult.status, "STOPPED");
   if (processedResult.status === "STOPPED") assert.equal(processedResult.reason, "ABORTED");
