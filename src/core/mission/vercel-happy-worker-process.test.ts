@@ -55,6 +55,20 @@ async function main() {
   if (idle.status === "STOPPED") assert.equal(idle.reason, "ABORTED");
   assert.equal(idleSleeps, 1, "empty grant index must idle instead of hot-looping");
 
+  const brokerSourceController = new AbortController();
+  let brokerSourcePolls = 0;
+  const brokerSource = await runVercelHappyWorkerProcess({
+    signal: brokerSourceController.signal,
+    worker: {
+      async listAuthorizedTenantScopes() { return [scopeA]; },
+      async runOnePendingDispatch() { brokerSourcePolls += 1; return { status: "NO_PENDING_DISPATCH" }; },
+    },
+    sleep: async () => { brokerSourceController.abort(); },
+  });
+  assert.equal(brokerSource.status, "STOPPED");
+  assert.equal(brokerSourcePolls, 1,
+    "worker should use its guarded database tenant-scope source when no external source is supplied");
+
   const denied = await runVercelHappyWorkerProcess({
     signal: new AbortController().signal,
     maximumConsecutiveFailures: 3,
