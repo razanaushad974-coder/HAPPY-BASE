@@ -228,11 +228,15 @@ export class HappyOrchestrationEngine {
             request.userId !== undefined &&
             trustedContext?.authenticatedActorUserId === request.userId;
 
-        if (this.tenantPersistence && !durablePrincipalMatchesRequest) {
+        if (this.tenantPersistence) {
+            const summary = !durablePrincipalMatchesRequest
+                ? "Durable mode requires a verified actor matching the request principal and exact tenant scope."
+                : "Tenant persistence is connected for mission scheduling, but the pipeline state, memory, and evidence composition is not yet durable. Legacy JSON/file persistence is disabled in this mode.";
+
             addStage({
                 stage: "PERSIST",
                 status: "NOT_YET_CONNECTED",
-                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
+                summary,
             });
             return {
                 requestId: request.id,
