@@ -38,7 +38,9 @@ const session = {
       async query<Row>(sql: string, values: readonly unknown[] = []) {
         calls.push({ sql, values });
         let rows: unknown[];
-        if (sql.includes("happy_worker_claim_next_dispatch_outbox(") && noPendingDispatch) {
+        if (sql.includes("happy_worker_list_authorized_tenant_scopes(")) {
+          rows = [{ worker_principal_id: "worker-principal-1", organization_id: "org-1", workspace_id: "workspace-1", user_id: "user-1" }];
+        } else if (sql.includes("happy_worker_claim_next_dispatch_outbox(") && noPendingDispatch) {
           rows = [];
         } else if (sql.includes("happy_worker_claim_mission_task(")) {
           rows = [{
@@ -79,6 +81,11 @@ async function run() {
     workspaceId: "workspace-1",
     userId: "user-1",
   };
+
+  const authorizedScopes = await broker.listAuthorizedTenantScopes();
+  assert(authorizedScopes.length === 1 && authorizedScopes[0].workerPrincipalId === "worker-principal-1" &&
+    authorizedScopes[0].organizationId === "org-1" && Object.isFrozen(authorizedScopes),
+    "tenant discovery must map a frozen list returned by the session_user-derived RPC");
 
   const lease = await broker.claimTask({
     tenantScope, missionId: "mission-1", taskId: "task-1",
@@ -143,7 +150,7 @@ async function run() {
   const emptyQueue = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(emptyQueue === null, "an empty dispatch queue must return null without fabricating work");
 
-  assert(transactionCount === 9 && calls.length === 9,
+  assert(transactionCount === 10 && calls.length === 10,
     "every fixed broker operation must execute in its own worker transaction");
   for (const call of calls) {
     const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
@@ -163,7 +170,7 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 9,
+  assert(rejected && transactionCount === 10,
     "invalid scope selectors must fail before opening a database transaction");
 
   console.log("PostgreSQL worker database broker contract: PASS");
