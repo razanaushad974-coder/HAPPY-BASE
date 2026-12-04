@@ -15,6 +15,7 @@ import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-run
 import { MissionEngine } from "../mission/mission-engine";
 import { TaskGraphEngine } from "../mission/task-graph";
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
+import type { TrustedCriterionEvaluator } from "../verification/types";
 
 import {
     ExecutionAdapterRegistry,
@@ -104,6 +105,7 @@ export class HappyOrchestrationEngine {
         private readonly approvalVerifier?: PipelineApprovalVerifier,
         private readonly tenantPersistence?: AsyncTenantPersistenceAdapter,
         workerRuntimeDependencies: WorkerRuntimeCompositionDependencies | null = null,
+        private readonly trustedCriterionEvaluator?: TrustedCriterionEvaluator,
     ) {
         this.reasoning = new ReasoningOrchestrator();
         this.mission = new MissionOrchestrator(workerRuntimeDependencies);
@@ -771,11 +773,11 @@ contextSummary:
             ? new AsyncEvidenceService(asyncState)
             : new EvidenceService(evidenceRepository);
         const asyncVerificationService = asyncState
-            ? new AsyncVerificationService(asyncState)
+            ? new AsyncVerificationService(asyncState, this.trustedCriterionEvaluator)
             : undefined;
         const verificationEngine = asyncState
             ? undefined
-            : new VerificationEngine(evidenceService as EvidenceService);
+            : new VerificationEngine(evidenceService as EvidenceService, this.trustedCriterionEvaluator);
 
         let currentMission = missionSnapshot.mission;
         let currentTasks = missionSnapshot.graph.tasks;
