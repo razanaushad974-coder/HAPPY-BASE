@@ -22,6 +22,8 @@ This package implements the staging identity broker used by the ECS task-role ad
 - `src/core/mission/ecs-worker-identity-broker.test.ts`: real RSA signing + JWKS verification integration test, role allowlist, challenge expiry, wrong-principal, replay, and capability-drift tests.
 - `src/core/mission/ecs-node-postgres-worker-host.ts`: composes the AWS identity/secret ports with the existing bounded Node PostgreSQL worker host; enforces a dedicated `happy_worker_*` LOGIN, one-connection pool, 5-second connect timeout, 15-second statement timeout, 30-second idle-transaction timeout, bounded tenant count, and deterministic pool/AWS-client cleanup.
 - `src/core/mission/ecs-node-postgres-worker-host.test.ts`: verifies missing-secret fail-closed behavior, no pool creation without a secret, and no PostgreSQL connection when workload identity is denied.
+- `src/core/mission/postgres-worker-tenant-persistence-adapter.ts`: implements the five fixed worker tenant-record RPC mappings, strict returned-row validation, SQLSTATE mapping, and same-connection nested savepoints.
+- `src/core/mission/postgres-worker-tenant-persistence-adapter.test.ts`: verifies the RPC contract, data mapping, SQLSTATE handling, scope binding, and nested savepoint reuse.
 
 ## Template inputs and outputs
 
@@ -52,21 +54,21 @@ Deployment is deliberately not performed by this change. Before a future deploym
 
 ## Node worker host composition
 
-The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes that runtime's `identityProvider`, `databaseSecretReader`, and `close()` into `runEcsNodePostgresWorkerHost(...)`. The caller must inject a real `pg.Pool` factory, the approved tenant-persistence adapter, the idempotent provider adapter, and the process signal emitter. The pool factory receives the unmodified secret URL and must never log it; the URL's TLS mode is enforced by the secret reader. The helper uses a single-connection pool and closes it and the AWS SDK clients on every exit path. Missing DB secret returns `NOT_CONNECTED`; missing/denied workload identity prevents dispatch.
+The host entrypoint first creates `createEcsWorkerAwsRuntime(...)`, then passes that runtime's `identityProvider`, `databaseSecretReader`, and `close()` into `runEcsNodePostgresWorkerHost(...)`. The caller must inject a real `pg.Pool` factory, the idempotent provider adapter, and the process signal emitter. The host itself constructs `PostgresWorkerDatabaseSessionProvider` against that pool and wires `PostgresWorkerTenantPersistenceAdapter`; the session provider checks PostgreSQL `session_user` and `current_user` against the exact dedicated LOGIN on each transaction. The pool factory receives the unmodified secret URL and must never log it; the URL's TLS mode is enforced by the secret reader. The helper uses a single-connection pool and closes it and the AWS SDK clients on every exit path. Missing DB secret returns `NOT_CONNECTED`; missing/denied workload identity prevents dispatch.
 
 This is source-level composition only. The real `happy_worker_dispatch` PostgreSQL principal, approved tenant-persistence grants/RPC, concrete provider credentials/adapter, ECR image, task definition and service remain unprovisioned.
 
-The ECS host now rejects startup before reading the database secret unless all six tenant-persistence operations are present, the dispatch provider explicitly declares idempotency-key support, and any reconciliation reader has the same provider ID and idempotency contract. Invalid dependency wiring closes the AWS SDK clients and does not create a pool. CI also runs the PostgreSQL tenant-grant source tests and the SQL draft contract test; the latter confirms the candidate function remains ungranted, so passing CI is not evidence of a deployed or enabled RPC.
+The ECS host rejects startup before reading the database secret unless the dedicated worker LOGIN name, trusted AWS runtime, bounded operation settings, idempotent dispatch provider, and matching reconciliation contract are valid. It constructs the worker persistence adapter internally rather than accepting a caller-supplied CRUD implementation. The SQL candidate still has no worker LOGIN EXECUTE grants; local integration and hosted activation remain separate gates.
 
 `src/core/mission/ecs-worker-runtime-environment.ts` validates the complete worker-owned environment contract (same-region exact secret ARN, same-origin HTTPS broker endpoints, pinned identity metadata, exact DB hostname allowlist, dedicated `happy_worker_*` login, explicit bounded operation/tenant/poll/batch settings). Missing or malformed settings return `NOT_CONFIGURED`; no production/staging identifiers or permissive defaults are synthesized. Its contract tests are included in `test:ecs-worker-identity`.
 
 ## Worker task-definition gate
 
-Do not author or register an ECS task definition until the worker has a reviewed, reproducible container build and a real process entrypoint. The current repository review did not locate a root or staging Dockerfile, and the host composition still requires caller-injected tenant-persistence and idempotent-provider adapters. A task definition that merely starts the Next.js web application, or that invents placeholder adapters, would not be a working HAPPY worker.
+Do not author or register an ECS task definition until the worker has a reviewed, reproducible container build and a real process entrypoint. The current repository review did not locate a root or staging Dockerfile, and the host composition now wires the worker tenant-persistence RPC adapter internally but still requires a caller-provided idempotent-provider adapter. A task definition that merely starts the Next.js web application, or that invents placeholder adapters, would not be a working HAPPY worker.
 
 Before a task-definition template is approved, settle and test:
 - the worker-only Docker image build, immutable image digest, process entrypoint, signal handling, and non-root runtime;
-- the concrete AWS runtime, JWKS verifier policy, approved tenant-grant source, tenant persistence adapter, idempotent staging provider adapter, and bounded operation mode;
+- the concrete AWS runtime, JWKS verifier policy, approved tenant-grant source, reviewed worker persistence RPC candidate and exact staging grants, idempotent staging provider adapter, and bounded operation mode;
 - exact broker URLs, issuer/audience/owner/project/subject/capabilities, exact staging database hostname/secret ARN, and the task-role/execution-role ARNs;
 - pre-created encrypted log group and exact log-stream ARN pattern, CPU/memory sizing, ephemeral storage, health/readiness behavior, and stop timeout;
 - approved VPC/subnets/security groups/egress path, region choice after measured database latency, and a one-task/no-autoscaling staging rollout.
