@@ -23,6 +23,7 @@ async function main(): Promise<void> {
 
   const streamedOversize = new Request("https://happy.test/api", {
     method: "POST",
+    duplex: "half",
     body: new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode('"'.padEnd(65, "x")));
