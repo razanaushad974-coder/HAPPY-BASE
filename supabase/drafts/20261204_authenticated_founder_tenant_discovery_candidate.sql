@@ -49,8 +49,10 @@ as $function$
   limit 101;
 $function$;
 
+grant create on schema public to happy_founder_tenant_discovery_owner;
 alter function public.list_authenticated_founder_tenants()
   owner to happy_founder_tenant_discovery_owner;
+revoke create on schema public from happy_founder_tenant_discovery_owner;
 
 revoke all on function public.list_authenticated_founder_tenants()
   from public, anon, service_role;
