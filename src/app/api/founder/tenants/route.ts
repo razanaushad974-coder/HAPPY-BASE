@@ -51,10 +51,6 @@ export async function GET(request: NextRequest) {
     if (!options) {
       return response(503, { status: "FOUNDER_TENANT_DISCOVERY_INVALID_RESPONSE" });
     }
-    if (options.length === 100) {
-      return response(503, { status: "FOUNDER_TENANT_DISCOVERY_LIMIT_EXCEEDED", limit: 100 });
-    }
-
     return response(200, { status: "FOUNDER_TENANTS_DISCOVERED", tenants: options });
   } catch {
     return response(503, { status: "FOUNDER_TENANT_DISCOVERY_UNAVAILABLE" });
