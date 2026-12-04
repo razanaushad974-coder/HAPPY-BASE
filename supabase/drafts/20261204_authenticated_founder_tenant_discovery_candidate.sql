@@ -7,9 +7,10 @@
 --
 -- Provision happy_founder_tenant_discovery_owner as a dedicated NOLOGIN role
 -- first. Grant it only USAGE on private/auth, SELECT on the four identity
--- tables, and EXECUTE on auth.uid(); review whether narrowly scoped BYPASSRLS
--- is required by the actual private-table policies. Do not use service_role,
--- a superuser, or an application LOGIN as owner. The ALTER OWNER below makes
+-- tables, and EXECUTE on auth.uid(). Do not grant BYPASSRLS: if the existing
+-- private-table RLS policies do not permit this owner to read the exact rows,
+-- stop and review the policies instead. Do not use service_role, a superuser,
+-- or an application LOGIN as owner. The ALTER OWNER below makes
 -- this script fail before API grants if the dedicated role is absent.
 
 create or replace function public.list_authenticated_founder_tenants()
