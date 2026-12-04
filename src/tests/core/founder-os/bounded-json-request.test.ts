@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   assert.deepEqual(fragmentedParsed.value, { safe: true });
 
   await assert.rejects(
-    () => readBoundedJsonRequest(new Request("https://happy.test/api", { body: "{}" }), 0),
+    () => readBoundedJsonRequest(new Request("https://happy.test/api", { method: "POST", body: "{}" }), 0),
     /INVALID_REQUEST_BODY_LIMIT/,
   );
 
