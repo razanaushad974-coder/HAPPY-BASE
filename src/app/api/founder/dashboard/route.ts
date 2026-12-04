@@ -7,6 +7,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { hasFounderDashboardAccess } from "@/core/founder-os/access-policy";
 import { buildFounderWorkspaceMetrics, type FounderReadModelRow } from "@/core/founder-os/workspace-read-model";
+import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -46,17 +47,15 @@ export async function POST(request: NextRequest) {
       return response(415, { status: "UNSUPPORTED_MEDIA_TYPE" });
     }
 
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return response(413, { status: "REQUEST_TOO_LARGE" });
+    // Enforce the body limit while streaming. Checking request.text() only
+    // after buffering would still allow an oversized body to consume memory.
+    const parsedBody = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return response(parsedBody.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsedBody.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
     }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return response(400, { status: "INVALID_JSON" });
-    }
+    const body = parsedBody.value;
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
       return response(400, { status: "INVALID_REQUEST" });
     }

@@ -47,6 +47,7 @@ async function main(): Promise<void> {
 
   const invalidUtf8 = new Request("https://happy.test/api", {
     method: "POST",
+    duplex: "half",
     body: new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new Uint8Array([0xc3, 0x28]));
