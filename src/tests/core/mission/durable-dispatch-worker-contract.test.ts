@@ -154,6 +154,26 @@ async function run(): Promise<void> {
   );
   assert(unknown.status === "RECORDED" && ambiguous?.status === "AMBIGUOUS", "transport failure was incorrectly treated as definitive failure");
 
+  let malformedObservationOutcome: PersistedDispatchOutcome | undefined;
+  const malformedObservation = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "provider-malformed",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        return { kind: "UNRECOGNIZED_PROVIDER_STATUS", provider: "provider-malformed" };
+      },
+    } as unknown as IdempotentDispatchProvider,
+    recorderFor(async (_item, outcome) => { malformedObservationOutcome = outcome; }),
+  );
+  assert(
+    malformedObservation.status === "RECORDED" &&
+    malformedObservation.outcome === "AMBIGUOUS" &&
+    malformedObservationOutcome?.status === "AMBIGUOUS",
+    "malformed provider observations must not be persisted as definitive failure or success",
+  );
+
   let retryCalls = 0;
   const persistenceFailure = await dispatchClaimedOutboxItem(
     dispatch,
