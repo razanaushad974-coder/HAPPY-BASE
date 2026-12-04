@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   assert.equal(await adapter.delete(scope, "PROJECT", "project-1", 2), true);
   assert.match(calls.at(-1)!.sql, /happy_worker_delete_tenant_record/);
 
-  nextRows = [{ organization_id: "99999999-9999-4999-8999-999999999999", ...row }];
+  nextRows = [{ ...row, organization_id: "99999999-9999-4999-8999-999999999999" }];
   await assert.rejects(() => adapter.get(scope, "PROJECT", "project-1"), /INVALID_DATABASE_ROW/);
 
   nextRows = [];
@@ -97,9 +97,10 @@ async function main(): Promise<void> {
   const beforeTransaction = transactionCount;
   nextRows = [{ ...row, version: 3 }];
   const transactionResult = await adapter.transaction(scope, async (tx) =>
-    tx.transaction(scope, async (nested) => nested.update(scope, "PROJECT", "project-1", 2, { title: "nested" })),
+    tx.transaction(scope, async (nested) =>
+      nested.transaction(scope, async (deep) => deep.update(scope, "PROJECT", "project-1", 2, { title: "nested" }))),
   );
-  assert.equal(transactionResult.version, 2);
+  assert.equal(transactionResult.version, 3);
   assert.equal(transactionCount, beforeTransaction + 1, "nested transactions must reuse one worker DB session");
   const savepointSql = calls.filter((call) => /^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)/.test(call.sql));
   assert.deepEqual(savepointSql.map((call) => call.sql), [
