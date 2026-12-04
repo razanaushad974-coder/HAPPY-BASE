@@ -5,10 +5,14 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REGISTRY_SQL="$ROOT_DIR/supabase/drafts/20261122_worker_principal_registry_candidate.sql"
-if [[ ! -f "$REGISTRY_SQL" ]]; then
-  echo "Worker principal registry SQL draft not found: $REGISTRY_SQL" >&2
-  exit 1
-fi
+SCOPE_LIST_SQL="$ROOT_DIR/supabase/drafts/20261204_worker_tenant_scope_list_candidate.sql"
+SCOPE_LIST_GRANTS_SQL="$ROOT_DIR/supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql"
+for sql_file in "$REGISTRY_SQL" "$SCOPE_LIST_SQL" "$SCOPE_LIST_GRANTS_SQL"; do
+  if [[ ! -f "$sql_file" ]]; then
+    echo "Required worker SQL draft not found: $sql_file" >&2
+    exit 1
+  fi
+done
 
 psql=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1)
 
@@ -116,6 +120,7 @@ if ! grep -q "'CODE','FILE','API','BROWSER','SHELL','DATABASE','AI','DEPLOYMENT'
 fi
 
 "${psql[@]}" -f "$REGISTRY_SQL"
+"${psql[@]}" -f "$SCOPE_LIST_SQL"
 
 "${psql[@]}" <<'SQL'
 -- Use a non-login, non-privileged SECURITY DEFINER owner in the test as well.
@@ -206,9 +211,19 @@ begin
       'private.happy_require_worker_principal(text)','EXECUTE') then
     raise exception 'worker principal helper grants are not least-privilege';
   end if;
+  if has_function_privilege('authenticated',
+      'private.happy_worker_list_authorized_tenant_scopes()','EXECUTE')
+     or has_function_privilege('service_role',
+      'private.happy_worker_list_authorized_tenant_scopes()','EXECUTE')
+     or not has_function_privilege('happy_worker_dispatch',
+      'private.happy_worker_list_authorized_tenant_scopes()','EXECUTE') then
+    raise exception 'worker tenant scope discovery grants are not least-privilege';
+  end if;
 end
 $least_privilege$;
 SQL
+
+"${psql[@]}" -f "$SCOPE_LIST_GRANTS_SQL"
 
 "${psql[@]}" <<'SQL'
 select 'registry-precheck' as check_name, db_login_role, enabled,
@@ -257,6 +272,10 @@ begin
     from private.happy_require_worker_principal('VERIFY');
   if not found then raise exception 'registered VERIFY capability was denied'; end if;
 
+  if (select count(*) from private.happy_worker_list_authorized_tenant_scopes()) <> 1 then
+    raise exception 'worker tenant scope discovery did not return exactly the active grant';
+  end if;
+
   if private.happy_require_worker_tenant_scope(
     '60000000-0000-4000-8000-000000000006',
     '10000000-0000-4000-8000-000000000001',
@@ -298,6 +317,10 @@ update private.workspace_memberships
 set session authorization happy_worker_dispatch;
 do $revoked_membership$
 begin
+  if (select count(*) from private.happy_worker_list_authorized_tenant_scopes()) <> 0 then
+    raise exception 'revoked workspace membership remained visible in worker scope discovery';
+  end if;
+
   begin
     perform private.happy_require_worker_tenant_scope(
       '60000000-0000-4000-8000-000000000006',
