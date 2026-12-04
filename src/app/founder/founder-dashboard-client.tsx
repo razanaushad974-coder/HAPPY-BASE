@@ -67,6 +67,8 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
           FOUNDER_ACCESS_REQUIRED: "Access denied. This organization membership is not assigned the FOUNDER role.",
           TENANT_ACCESS_DENIED: "Access denied. Active organization and workspace membership could not be verified.",
           TENANT_CONTEXT_NOT_YET_CONNECTED: "Founder access verification is unavailable until the authenticated membership RPC is deployed.",
+          FOUNDER_READ_MODEL_NOT_YET_CONNECTED: "Founder role is valid, but the tenant read-model table or its RLS policy is not connected.",
+          FOUNDER_READ_MODEL_LIMIT_EXCEEDED: "This workspace has more records than the safe dashboard read limit. No partial metrics were displayed.",
           UNAUTHENTICATED: "Your session is no longer valid. Sign in again.",
         };
         setMessage(messages[payload.status ?? ""] ?? "Founder dashboard access could not be verified.");
@@ -132,7 +134,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                 {Object.entries(snapshot.runtime).map(([name, value]) => (
                   <div key={name} className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
                     <span className="text-xs text-slate-300">{name.replace(/[A-Z]/g, (letter) => ` ${letter}`)}</span>
-                    <span className="text-[10px] font-semibold tracking-wide text-amber-200">{value.replaceAll("_", " ")}</span>
+                    <span className={`text-[10px] font-semibold tracking-wide ${value === "CONNECTED" || value === "TENANT_MEMBERSHIP_RPC_VERIFIED" ? "text-emerald-200" : "text-amber-200"}`}>{value.replaceAll("_", " ")}</span>
                   </div>
                 ))}
               </div>
