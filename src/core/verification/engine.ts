@@ -27,9 +27,22 @@ export class VerificationEngine {
       };
     }
 
-    const evidenceIds = observedEvidenceIds.filter(
-      (id) => this.evidence.get(id) !== undefined,
-    );
+    // Evidence IDs are untrusted observations. Bind every item to the exact
+    // verification, mission, task and execution before it can influence a
+    // result; existence alone is not proof that evidence belongs here.
+    const uniqueObservedIds = [...new Set(
+      Array.isArray(observedEvidenceIds)
+        ? observedEvidenceIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        : [],
+    )];
+    const evidenceIds = uniqueObservedIds.filter((id) => {
+      const item = this.evidence.get(id);
+      return item !== undefined &&
+        item.verificationRequestId === request.id &&
+        item.missionId === request.missionId &&
+        item.taskId === request.taskId &&
+        item.executionRequestId === request.executionRequestId;
+    });
 
     if (request.requiresEvidence && evidenceIds.length === 0) {
       return {
@@ -43,22 +56,17 @@ export class VerificationEngine {
           .map((criterion) => criterion.id),
         partialCriteria: [],
         evidenceIds: [],
-        summary: "Verification failed because required evidence is missing.",
+        summary: "Verification failed because required evidence is missing or is not bound to this execution.",
         failureReason: "REQUIRED_EVIDENCE_MISSING",
         verifiedAt: new Date().toISOString(),
       };
     }
 
     /*
-     * Foundation behavior:
-     * Evidence presence proves that evidence was captured.
-     * It does NOT pretend to prove the real-world criterion itself.
-     *
-     * Real semantic verification will be connected later to:
-     * browser observations, API responses, DB queries,
-     * test runners, screenshots, files and AI reasoning.
+     * Evidence presence proves capture and exact request binding only.
+     * It does NOT prove the real-world criterion itself. Semantic verification
+     * remains PARTIAL until a trusted, criterion-specific evaluator is wired.
      */
-
     const requiredCriteria = request.criteria.filter(
       (criterion) => criterion.required,
     );
@@ -74,7 +82,7 @@ export class VerificationEngine {
         partialCriteria: request.criteria.map((criterion) => criterion.id),
         evidenceIds,
         summary:
-          "Evidence was captured, but no required semantic verification criteria were evaluated.",
+          "Evidence was captured and bound to this request, but no required semantic verification criteria were evaluated.",
         verifiedAt: new Date().toISOString(),
       };
     }
@@ -89,7 +97,7 @@ export class VerificationEngine {
       partialCriteria: requiredCriteria.map((criterion) => criterion.id),
       evidenceIds,
       summary:
-        "Evidence exists, but real semantic outcome verification is not yet connected.",
+        "Evidence is bound to this execution, but real semantic outcome verification is not yet connected.",
       failureReason: "SEMANTIC_VERIFIER_NOT_CONNECTED",
       verifiedAt: new Date().toISOString(),
     };
