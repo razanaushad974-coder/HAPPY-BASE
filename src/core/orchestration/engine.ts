@@ -228,18 +228,13 @@ export class HappyOrchestrationEngine {
             request.userId !== undefined &&
             trustedContext?.authenticatedActorUserId === request.userId;
 
-        // Use a boolean snapshot so TypeScript does not narrow the adapter property
-        // to undefined for the remainder of this method after this fail-closed return.
-        const durablePipelineConfigured = Boolean(this.tenantPersistence);
-        if (durablePipelineConfigured) {
-            const summary = !durablePrincipalMatchesRequest
-                ? "Durable mode requires a verified actor matching the request principal and exact tenant scope."
-                : "Tenant persistence is connected for mission scheduling, but the pipeline state, memory, and evidence composition is not yet durable. Legacy JSON/file persistence is disabled in this mode.";
-
+        // Reject an unverified or mismatched principal before command, memory,
+        // planning, or any legacy JSON persistence can observe request data.
+        if (this.tenantPersistence && !durablePrincipalMatchesRequest) {
             addStage({
                 stage: "PERSIST",
                 status: "NOT_YET_CONNECTED",
-                summary,
+                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
             });
             return {
                 requestId: request.id,
