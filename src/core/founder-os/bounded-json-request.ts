@@ -3,8 +3,8 @@ export type BoundedJsonRequestResult =
   | { ok: false; reason: "TOO_LARGE" | "INVALID_JSON" };
 
 /**
- * Reads and parses a JSON request with a hard byte ceiling enforced during
- * streaming, not after an unbounded request.text() allocation.
+ * Reads and parses JSON with a hard byte ceiling enforced while streaming.
+ * A single fixed-size buffer avoids retaining attacker-controlled chunk arrays.
  */
 export async function readBoundedJsonRequest(
   request: Pick<Request, "headers" | "body">,
@@ -22,20 +22,20 @@ export async function readBoundedJsonRequest(
 
   if (!request.body) return { ok: false, reason: "INVALID_JSON" };
 
+  const buffer = new Uint8Array(maxBytes);
   const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
   let totalBytes = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
+      if (value.byteLength > maxBytes - totalBytes) {
         await reader.cancel().catch(() => undefined);
         return { ok: false, reason: "TOO_LARGE" };
       }
-      chunks.push(value);
+      buffer.set(value, totalBytes);
+      totalBytes += value.byteLength;
     }
   } catch {
     return { ok: false, reason: "INVALID_JSON" };
@@ -43,15 +43,9 @@ export async function readBoundedJsonRequest(
     reader.releaseLock();
   }
 
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
   try {
-    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const decoded = new TextDecoder("utf-8", { fatal: true })
+      .decode(buffer.subarray(0, totalBytes));
     return { ok: true, value: JSON.parse(decoded) as unknown };
   } catch {
     return { ok: false, reason: "INVALID_JSON" };
