@@ -6,6 +6,7 @@ import {
 } from "@/core/tenant/supabase-request-tenant-composition";
 import { createClient } from "@/lib/supabase/server";
 import { hasFounderDashboardAccess } from "@/core/founder-os/access-policy";
+import { buildFounderWorkspaceMetrics, type FounderReadModelRow } from "@/core/founder-os/workspace-read-model";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -91,6 +92,36 @@ export async function POST(request: NextRequest) {
       return response(403, { status: "FOUNDER_ACCESS_REQUIRED" });
     }
 
+    // Read through the current user's JWT-bound client. RLS is the authority;
+    // explicit filters narrow the result to the verified tenant and principal.
+    // No service-role client or global in-memory filtering is used.
+    const { data, error } = await supabase
+      .from("happy_tenant_records")
+      .select("entity_type,record_id,data,updated_at")
+      .eq("organization_id", tenant.context.organizationId)
+      .eq("workspace_id", tenant.context.workspaceId)
+      .eq("user_id", tenant.context.actor.userId)
+      .order("updated_at", { ascending: false })
+      .limit(501);
+
+    if (error || !Array.isArray(data)) {
+      return response(503, {
+        status: "FOUNDER_READ_MODEL_NOT_YET_CONNECTED",
+        runtime: {
+          database: "TENANT_MEMBERSHIP_RPC_VERIFIED",
+          durableMissionReadModel: "NOT_YET_CONNECTED",
+        },
+      });
+    }
+    if (data.length > 500) {
+      return response(503, {
+        status: "FOUNDER_READ_MODEL_LIMIT_EXCEEDED",
+        readModelLimit: 500,
+      });
+    }
+
+    const metrics = buildFounderWorkspaceMetrics(data as FounderReadModelRow[]);
+
     return response(200, {
       status: "FOUNDER_SCOPE_VERIFIED",
       identity: {
@@ -102,15 +133,16 @@ export async function POST(request: NextRequest) {
       },
       runtime: {
         database: "TENANT_MEMBERSHIP_RPC_VERIFIED",
-        durableMissionReadModel: "NOT_YET_CONNECTED",
+        durableMissionReadModel: "CONNECTED",
         workerDispatch: "NOT_YET_CONNECTED",
         workerHeartbeat: "NOT_YET_CONNECTED",
-        evidenceReadModel: "NOT_YET_CONNECTED",
-        verificationReadModel: "NOT_YET_CONNECTED",
+        evidenceReadModel: "CONNECTED",
+        verificationReadModel: "CONNECTED",
+        approvalReadModel: "CONNECTED",
         billingTelemetry: "NOT_YET_CONNECTED",
       },
-      metrics: null,
-      metricsStatus: "AUTHORITATIVE_READ_MODEL_NOT_CONNECTED",
+      metrics,
+      metricsStatus: "AUTHORITATIVE_TENANT_READ_MODEL_VERIFIED",
       generatedAt: new Date().toISOString(),
     });
   } catch {
