@@ -37,7 +37,7 @@ assert(/p\.capabilities @> array\['CONTROL'\]/i.test(grants) &&
   "Only active CONTROL worker login roles may receive the scope-list RPC grant.");
 assert(!/grant execute on function private\.happy_worker_list_authorized_tenant_scopes\(\)[^;]*to (?:public|anon|authenticated|service_role)/i.test(grants),
   "No API or service role may receive the scope-list RPC.");
-assert(/every later scheduler RPC independently revalidates the tenant scope/i.test(sql + grants),
+assert(/each later scheduler RPC independently revalidates the tenant scope/i.test(sql + grants),
   "Tenant scope discovery must remain a scheduling hint, not authorization.");
 
 console.log("Worker tenant scope discovery SQL contract: PASS");
