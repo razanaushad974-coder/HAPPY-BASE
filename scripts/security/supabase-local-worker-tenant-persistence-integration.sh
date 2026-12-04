@@ -243,7 +243,7 @@ deleted="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
   -v record_id="$record_id" <<'SQL'
 SELECT private.happy_worker_delete_tenant_record(
-  :'org_id',:'workspace_id',:'user_id','PROJECT',:'record_id',2
+  :'org_id',:'workspace_id',:'user_id','PROJECT',:'record_id',3
 );
 SQL
 )"
