@@ -187,7 +187,11 @@ async function main(): Promise<void> {
     semanticVerifierNotConnected:
       result.failureReason === "SEMANTIC_VERIFIER_NOT_CONNECTED",
     emptyCriteriaBlocked: blocked.status === "BLOCKED",
-    fakePassPrevented: result.status === "PARTIAL",\n    trustedEvaluatorPass: trustedResult.status === "PASSED",\n    trustedRequiredFailure: failedSemanticResult.status === "FAILED",\n    malformedEvaluatorFailsClosed: malformedResult.status === "PARTIAL",\n    evaluatorErrorFailsClosed: evaluatorErrorResult.status === "PARTIAL",
+    fakePassPrevented: result.status === "PARTIAL",
+    trustedEvaluatorPass: trustedResult.status === "PASSED",
+    trustedRequiredFailure: failedSemanticResult.status === "FAILED",
+    malformedEvaluatorFailsClosed: malformedResult.status === "PARTIAL",
+    evaluatorErrorFailsClosed: evaluatorErrorResult.status === "PARTIAL",
   });
 }
 
