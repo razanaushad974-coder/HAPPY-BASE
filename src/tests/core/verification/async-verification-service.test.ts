@@ -3,7 +3,7 @@ import type { Evidence } from "../../../core/evidence/types";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import { createAsyncHappyStateStore } from "../../../core/state/async-factory";
 import { AsyncVerificationService } from "../../../core/verification/async-service";
-import type { VerificationRequest } from "../../../core/verification/types";
+import type { TrustedCriterionEvaluator, VerificationRequest } from "../../../core/verification/types";
 
 async function main(): Promise<void> {
   const adapter = new InMemoryTenantPersistenceAdapter();
@@ -99,6 +99,61 @@ async function main(): Promise<void> {
   if ((await verifier.forRequest(" verify-1 ")).length !== 1) throw new Error("Request result lookup failed.");
   if (await otherVerifier.get(result.id)) throw new Error("Verification result leaked across tenant users.");
 
+  const trustedEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: candidate, boundEvidenceIds }) => {
+      if (candidate.id !== request.id || boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== valid.id) {
+        throw new Error("Trusted evaluator received unexpected tenant-bound evidence.");
+      }
+      return candidate.criteria.map((criterion) => ({
+        criterionId: criterion.id,
+        status: "PASSED" as const,
+        summary: "Trusted test evaluator confirmed the expected outcome.",
+      }));
+    },
+  };
+  const trustedVerifier = new AsyncVerificationService(ownerStore, trustedEvaluator);
+  const trustedResult = await trustedVerifier.verify(request.id, [valid.id]);
+  if (trustedResult.status !== "PASSED" || trustedResult.confidence !== "HIGH" ||
+      trustedResult.passedCriteria.length !== 1) {
+    throw new Error("Durable verification did not accept complete trusted criterion decisions.");
+  }
+
+  const failingEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: candidate }) => candidate.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      status: "FAILED" as const,
+      summary: "Trusted evaluator confirmed the required outcome failed.",
+    })),
+  };
+  const failedResult = await new AsyncVerificationService(ownerStore, failingEvaluator)
+    .verify(request.id, [valid.id]);
+  if (failedResult.status !== "FAILED" || failedResult.failedCriteria[0] !== "criterion-1") {
+    throw new Error("Durable verification did not propagate a trusted required-criterion failure.");
+  }
+
+  const malformedEvaluator: TrustedCriterionEvaluator = {
+    evaluate: ({ request: candidate }) => candidate.criteria.map((criterion) => ({
+      criterionId: "foreign-criterion",
+      status: "PASSED" as const,
+      summary: "Invalid foreign criterion decision.",
+    })),
+  };
+  const malformedResult = await new AsyncVerificationService(ownerStore, malformedEvaluator)
+    .verify(request.id, [valid.id]);
+  if (malformedResult.status !== "PARTIAL" || malformedResult.failureReason !== "INVALID_EVALUATOR_OUTPUT" ||
+      malformedResult.passedCriteria.length !== 0) {
+    throw new Error("Durable verification did not fail closed on malformed evaluator output.");
+  }
+
+  const throwingEvaluator: TrustedCriterionEvaluator = {
+    evaluate: () => { throw new Error("simulated trusted evaluator outage"); },
+  };
+  const evaluatorError = await new AsyncVerificationService(ownerStore, throwingEvaluator)
+    .verify(request.id, [valid.id]);
+  if (evaluatorError.status !== "PARTIAL" || evaluatorError.failureReason !== "TRUSTED_EVALUATOR_ERROR") {
+    throw new Error("Durable verification did not fail closed on evaluator error.");
+  }
+
   const missingRequest: VerificationRequest = { ...request, id: "verify-missing" };
   await verifier.registerRequest(missingRequest);
   const missing = await verifier.verify(missingRequest.id, [wrongTask.id]);
@@ -116,7 +171,7 @@ async function main(): Promise<void> {
   console.log("Async tenant-scoped verification lifecycle: PASS");
   console.log({
     persistedRequestAndResult: true, missionTaskExecutionBinding: true,
-    tenantIsolation: true, evidenceProvenance: true, semanticSuccessFailClosed: true,
+    tenantIsolation: true, evidenceProvenance: true, semanticSuccessFailClosed: true,\n    trustedSemanticPass: trustedResult.status === "PASSED",\n    trustedRequiredFailure: failedResult.status === "FAILED",\n    malformedEvaluatorFailClosed: malformedResult.status === "PARTIAL",\n    evaluatorOutageFailClosed: evaluatorError.status === "PARTIAL",
   });
 }
 main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
