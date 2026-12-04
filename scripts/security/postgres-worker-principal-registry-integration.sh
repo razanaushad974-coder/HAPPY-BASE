@@ -120,7 +120,6 @@ if ! grep -q "'CODE','FILE','API','BROWSER','SHELL','DATABASE','AI','DEPLOYMENT'
 fi
 
 "${psql[@]}" -f "$REGISTRY_SQL"
-"${psql[@]}" -f "$SCOPE_LIST_SQL"
 
 "${psql[@]}" <<'SQL'
 -- Use a non-login, non-privileged SECURITY DEFINER owner in the test as well.
@@ -215,6 +214,9 @@ end
 $least_privilege$;
 SQL
 
+"${psql[@]}" -c "grant create on schema private to happy_worker_registry_owner"
+"${psql[@]}" -f "$SCOPE_LIST_SQL"
+"${psql[@]}" -c "revoke create on schema private from happy_worker_registry_owner"
 "${psql[@]}" -f "$SCOPE_LIST_GRANTS_SQL"
 
 "${psql[@]}" <<'SQL'
