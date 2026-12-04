@@ -76,5 +76,5 @@ export interface TrustedCriterionEvaluator {
   evaluate(input: {
     request: VerificationRequest;
     boundEvidenceIds: string[];
-  }): Promise<CriterionEvaluation[]> | CriterionEvaluation[];
+  }): CriterionEvaluation[];
 }
