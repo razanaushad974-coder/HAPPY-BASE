@@ -61,7 +61,23 @@ async function main(): Promise<void> {
     isPrimary: true,
   });
 
-  const result = orchestrator.verify(request, [evidence.id]);
+  const unrelatedEvidence = evidenceService.capture({
+    verificationRequestId: "verification-other",
+    executionRequestId: "execution-other",
+    missionId: request.missionId,
+    taskId: request.taskId,
+    type: "TEST_RESULT",
+    source: "TEST",
+    title: "Evidence for a different verification",
+    content: "This evidence must not cross verification boundaries.",
+    metadata: { synthetic: true },
+  });
+
+  const result = orchestrator.verify(request, [
+    evidence.id,
+    unrelatedEvidence.id,
+    evidence.id,
+  ]);
 
   if (result.status !== "PARTIAL") {
     throw new Error("Unconnected semantic verification was not marked PARTIAL.");
@@ -73,6 +89,15 @@ async function main(): Promise<void> {
 
   if (!result.evidenceIds.includes(evidence.id)) {
     throw new Error("Evidence was not linked to verification result.");
+  }
+
+  if (result.evidenceIds.includes(unrelatedEvidence.id) || result.evidenceIds.length !== 1) {
+    throw new Error("Evidence from another verification or duplicate IDs crossed the verification boundary.");
+  }
+
+  const foreignOnly = orchestrator.verify(request, [unrelatedEvidence.id]);
+  if (foreignOnly.status !== "FAILED" || foreignOnly.failureReason !== "REQUIRED_EVIDENCE_MISSING") {
+    throw new Error("Foreign evidence must not satisfy this verification's evidence requirement.");
   }
 
   if (result.failureReason !== "SEMANTIC_VERIFIER_NOT_CONNECTED") {
@@ -91,7 +116,7 @@ async function main(): Promise<void> {
     throw new Error("Empty verification criteria were not blocked.");
   }
 
-  if (repository.count() !== 1) {
+  if (repository.count() !== 2) {
     throw new Error("Unexpected evidence repository count.");
   }
 
@@ -100,6 +125,7 @@ async function main(): Promise<void> {
     verificationStatus: result.status,
     missingEvidenceRejected: missingEvidence.status === "FAILED",
     evidenceCaptured: repository.count(),
+    foreignEvidenceRejected: !result.evidenceIds.includes(unrelatedEvidence.id),
     evidenceLinked: result.evidenceIds.length,
     semanticVerifierNotConnected:
       result.failureReason === "SEMANTIC_VERIFIER_NOT_CONNECTED",
