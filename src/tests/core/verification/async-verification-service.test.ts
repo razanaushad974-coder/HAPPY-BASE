@@ -100,8 +100,9 @@ async function main(): Promise<void> {
   if (await otherVerifier.get(result.id)) throw new Error("Verification result leaked across tenant users.");
 
   const trustedEvaluator: TrustedCriterionEvaluator = {
-    evaluate: ({ request: candidate, boundEvidenceIds }) => {
-      if (candidate.id !== request.id || boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== valid.id) {
+    evaluate: ({ request: candidate, boundEvidenceIds, evidence: boundEvidence }) => {
+      if (candidate.id !== request.id || boundEvidenceIds.length !== 1 || boundEvidenceIds[0] !== valid.id ||
+          boundEvidence.length !== 1 || boundEvidence[0].id !== valid.id || boundEvidence[0].content !== "Synthetic test evidence only.") {
         throw new Error("Trusted evaluator received unexpected tenant-bound evidence.");
       }
       return candidate.criteria.map((criterion) => ({
