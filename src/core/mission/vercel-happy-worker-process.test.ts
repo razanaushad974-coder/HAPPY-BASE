@@ -65,6 +65,35 @@ async function main() {
     "a continuously busy tenant must not starve the next authorized tenant",
   );
 
+  const readyController = new AbortController();
+  const readyCalls: string[] = [];
+  const readyTask = await runVercelHappyWorkerProcess({
+    signal: readyController.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        readyCalls.push(`outbox:${scope.organizationId}`);
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+      async runOneReadyTask(scope) {
+        readyCalls.push(`ready:${scope.organizationId}`);
+        readyController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: "ready-task-outbox",
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { throw new Error("ready task should execute without an idle delay"); },
+  });
+  assert.equal(readyTask.status, "STOPPED");
+  assert.deepEqual(
+    readyCalls,
+    ["outbox:org-a", "ready:org-a"],
+    "worker must recover pending outbox work first, then discover a new ready mission task",
+  );
+
   const idleController = new AbortController();
   let idleSleeps = 0;
   const idle = await runVercelHappyWorkerProcess({
