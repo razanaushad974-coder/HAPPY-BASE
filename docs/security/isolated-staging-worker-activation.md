@@ -62,4 +62,10 @@ Disable the worker principal and tenant grants first, stop the worker service, t
 
 ## Current verified boundary
 
-On commit `ac4afbede4b9c21b4851c2f504c46b980cb93bbf`, Security CI run #2198 and PostgreSQL security integration run #952 both completed successfully. Run #2198 passed dependency installation, TypeScript, all configured security and durability contracts, PostgreSQL RLS/CAS and worker-principal registry integrations, async tenant memory/state/evidence/verification contracts, orchestration and Workspace OS contracts, ESLint, dependency audit, and production build. Run #952 independently passed the PostgreSQL authorization/concurrency, transactional FILE grant RPC, authenticated execution/approval, and dedicated worker-principal registry integration checks. These prove the checked branch build and test harnesses only; they do not prove hosted staging connectivity or deployment.
+Latest source commit at the time of this verification: `e5edbbcd78432a7a9efc41d871848fbe2e8614fa` on `agent/happy-completion-hardening-20261204`.
+
+- Security validation run #2200 (`47499066307`): **completed successfully**. Passed dependency installation, TypeScript, all configured security and durability contracts, PostgreSQL RLS/CAS and worker-principal registry integrations, async tenant memory/state/evidence/verification contracts, orchestration and Workspace OS contracts, ESLint, dependency audit, and production build.
+- PostgreSQL security integration run #954 (`47499066306`): **completed successfully**. Passed PostgreSQL authorization/concurrency, transactional FILE grant RPC, authenticated execution/approval, and dedicated worker-principal registry integration checks.
+- Earlier runs #2198 and #952 also passed on the preceding source revision.
+
+These runs prove the checked branch build and CI integration harnesses only. They do not prove hosted staging connectivity, a live dedicated PostgreSQL LOGIN/pool, hosted SQL/grants, Vercel OIDC configuration, or an ECS worker deployment. All SQL candidates remain drafts; no staging or production resources have been changed. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
