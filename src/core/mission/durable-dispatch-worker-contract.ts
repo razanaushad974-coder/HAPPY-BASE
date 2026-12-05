@@ -559,6 +559,7 @@ export async function dispatchClaimedOutboxItem(
       (observation as { kind?: unknown }).kind === "ACKNOWLEDGED" &&
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
+      (observation as { provider: string }).provider === provider.providerId &&
       typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
       !!(observation as { providerRequestId: string }).providerRequestId.trim()
     ) {
@@ -575,6 +576,7 @@ export async function dispatchClaimedOutboxItem(
       (observation as { kind?: unknown }).kind === "DEFINITIVE_FAILURE" &&
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
+      (observation as { provider: string }).provider === provider.providerId &&
       typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
