@@ -3,7 +3,8 @@ import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 
 export type DurableWorkerIteration =
   | DurableDispatchPollResult
-  | WorkerRuntimeComposition;
+  | WorkerRuntimeComposition
+  | { readonly status: "NO_READY_TASK" };
 
 export interface DurableWorkerLoopOptions {
   /** One bounded worker iteration. It must use the dedicated worker runtime. */
@@ -105,7 +106,7 @@ export async function runDurableWorkerLoop(
     if (result.status === "DENIED") {
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
     }
-    if (result.status === "NO_PENDING_DISPATCH") {
+    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK") {
       consecutiveFailures = 0;
       await sleep(idleDelay, options.signal);
       continue;
