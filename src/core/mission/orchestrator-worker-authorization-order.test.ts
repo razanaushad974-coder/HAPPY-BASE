@@ -28,6 +28,14 @@ async function main(): Promise<void> {
   const persistedTask = { ...tenantScope, id: task.id, entityType: "TASK" as const, version: 1, data: task, createdAt: task.createdAt, updatedAt: task.updatedAt };
   assert.doesNotThrow(() => assertSchedulerTenantSnapshotIntegrity(tenantScope, [persistedMission], [persistedTask]));
   assert.throws(
+    () => assertSchedulerTenantSnapshotIntegrity(tenantScope, [{ ...persistedMission, entityType: "TASK" }], [persistedTask]),
+    /malformed or cross-scope mission record/,
+  );
+  assert.throws(
+    () => assertSchedulerTenantSnapshotIntegrity(tenantScope, [persistedMission], [{ ...persistedTask, entityType: "MISSION" }]),
+    /malformed or cross-scope task record/,
+  );
+  assert.throws(
     () => assertSchedulerTenantSnapshotIntegrity(tenantScope, [{ ...persistedMission, userId: "other-user" }], [persistedTask]),
     /cross-scope mission record/,
   );
