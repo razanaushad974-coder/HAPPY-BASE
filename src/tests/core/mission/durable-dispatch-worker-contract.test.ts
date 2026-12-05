@@ -174,6 +174,61 @@ async function run(): Promise<void> {
     "malformed provider observations must not be persisted as definitive failure or success",
   );
 
+  let spoofedProviderObservation: PersistedDispatchOutcome | undefined;
+  const spoofedProvider = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "configured-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        return { kind: "ACKNOWLEDGED", provider: "attacker-controlled-provider", providerRequestId: "remote-spoofed", response: { ok: true } };
+      },
+    },
+    recorderFor(async (_item, outcome) => { spoofedProviderObservation = outcome; }),
+  );
+  assert(
+    spoofedProvider.status === "RECORDED" &&
+    spoofedProvider.outcome === "AMBIGUOUS" &&
+    spoofedProviderObservation?.status === "AMBIGUOUS",
+    "provider identity mismatch must never be accepted as acknowledgement",
+  );
+
+  let spoofedFailureObservation: PersistedDispatchOutcome | undefined;
+  const spoofedFailure = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "configured-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", code: "REJECTED", message: "failed" };
+      },
+    },
+    recorderFor(async (_item, outcome) => { spoofedFailureObservation = outcome; }),
+  );
+  assert(
+    spoofedFailure.status === "RECORDED" &&
+    spoofedFailure.outcome === "AMBIGUOUS" &&
+    spoofedFailureObservation?.status === "AMBIGUOUS",
+    "provider identity mismatch must never be accepted as definitive failure",
+  );
+
+  const invalidProviderIdentity = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: null,
+      supportsIdempotencyKeys: true,
+      async dispatch() { throw new Error("must not be called"); },
+    } as unknown as IdempotentDispatchProvider,
+    recorderFor(async () => {}),
+  );
+  assert(
+    invalidProviderIdentity.status === "RECONCILIATION_REQUIRED",
+    "malformed provider configuration must fail closed without throwing",
+  );
+
   let retryCalls = 0;
   const persistenceFailure = await dispatchClaimedOutboxItem(
     dispatch,
