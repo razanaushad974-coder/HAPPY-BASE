@@ -60,5 +60,7 @@ const worker = createVercelPostgresHappyWorker({
 
 assert.equal(typeof worker.runOneReadyTask, "function");
 assert.equal(typeof worker.runOnePendingDispatch, "function");
+assert.equal(typeof worker.listAuthorizedTenantScopes, "function",
+  "worker must expose guarded PostgreSQL-backed tenant scope discovery");
 
 console.log("Vercel PostgreSQL HAPPY worker entrypoint: PASS");

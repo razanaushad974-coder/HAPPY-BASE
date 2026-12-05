@@ -9,6 +9,14 @@ import type {
 } from "./types";
 
 import { MissionEngine } from "./mission-engine";
+
+export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
+export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+
+export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
+  return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
+    taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
+}
 import { TaskGraphEngine } from "./task-graph";
 import {
   composeTrustedWorkerRuntime,
@@ -29,13 +37,89 @@ import {
 } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { TenantScope } from "../state/types";
+
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
 import {
   requireCompleteScope,
   TenantPersistenceError,
   type AsyncTenantPersistenceAdapter,
+  type TenantPersistedRecord,
 } from "../persistence/async-tenant-repository";
+
+export function assertSchedulerTenantSnapshotIntegrity(
+  scope: TenantScope & { userId: string },
+  missions: readonly TenantPersistedRecord<Mission>[],
+  tasks: readonly TenantPersistedRecord<MissionTask>[],
+): void {
+  const missionIds = new Set<string>();
+  for (const record of missions) {
+    const mission = record.data;
+    if (
+      record.organizationId !== scope.organizationId ||
+      record.workspaceId !== scope.workspaceId ||
+      record.userId !== scope.userId ||
+      record.entityType !== "MISSION" ||
+      !Number.isSafeInteger(record.version) || record.version < 1 ||
+      !mission || typeof mission !== "object" ||
+      record.id !== mission.id || typeof mission.id !== "string" || !mission.id.trim() ||
+      !Array.isArray(mission.taskIds) ||
+      new Set(mission.taskIds).size !== mission.taskIds.length ||
+      mission.taskIds.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope mission record.");
+    }
+    if (missionIds.has(mission.id)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate mission identifiers.");
+    }
+    missionIds.add(mission.id);
+  }
+
+  const taskIds = new Set<string>();
+  const tasksByMission = new Map<string, MissionTask[]>();
+  for (const record of tasks) {
+    const task = record.data;
+    if (
+      record.organizationId !== scope.organizationId ||
+      record.workspaceId !== scope.workspaceId ||
+      record.userId !== scope.userId ||
+      record.entityType !== "TASK" ||
+      !Number.isSafeInteger(record.version) || record.version < 1 ||
+      !task || typeof task !== "object" ||
+      record.id !== task.id || typeof task.id !== "string" || !task.id.trim() ||
+      typeof task.missionId !== "string" || !task.missionId.trim() ||
+      !Array.isArray(task.dependencyIds) ||
+      new Set(task.dependencyIds).size !== task.dependencyIds.length ||
+      task.dependencyIds.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope task record.");
+    }
+    if (taskIds.has(task.id)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate task identifiers.");
+    }
+    taskIds.add(task.id);
+    const group = tasksByMission.get(task.missionId) ?? [];
+    group.push(task);
+    tasksByMission.set(task.missionId, group);
+  }
+
+  for (const record of missions) {
+    const mission = record.data;
+    const missionTasks = tasksByMission.get(mission.id) ?? [];
+    const listedTaskIds = new Set(mission.taskIds);
+    if (
+      missionTasks.length !== mission.taskIds.length ||
+      missionTasks.some((task) => !listedTaskIds.has(task.id)) ||
+      mission.taskIds.some((taskId) => !missionTasks.some((task) => task.id === taskId))
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler mission graph is incomplete or contains foreign task references.");
+    }
+    const taskIdsForMission = new Set(missionTasks.map((task) => task.id));
+    if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
+    }
+  }
+}
 
 export class MissionOrchestrator {
   private readonly missionEngine = new MissionEngine();
@@ -165,7 +249,8 @@ export class MissionOrchestrator {
     ApprovedTaskEnqueueResult |
     DurableDispatchPollResult |
     { status: "NO_READY_TASK" } |
-    { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" }
+    { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } |
+    { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }
   > {
     // Resolve trusted workload identity and the live principal registry
     // before reading tenant scheduling metadata. The claim path re-authorizes
@@ -184,9 +269,20 @@ export class MissionOrchestrator {
     }
 
     const [missions, tasks] = await Promise.all([
-      input.persistence.list<Mission>(scope, { entityType: "MISSION", limit: 200 }),
-      input.persistence.list<MissionTask>(scope, { entityType: "TASK", limit: 1000 }),
+      input.persistence.list<Mission>(scope, { entityType: "MISSION", limit: MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN }),
+      input.persistence.list<MissionTask>(scope, { entityType: "TASK", limit: MAX_SCHEDULER_TASKS_PER_TENANT_SCAN }),
     ]);
+    // A full page may hide additional ready work. Never silently schedule from
+    // a truncated tenant snapshot; surface bounded capacity for operator action.
+    if (schedulerScanReachedCapacity(missions.length, tasks.length)) {
+      return {
+        status: "SCHEDULER_SCAN_LIMIT_REACHED",
+        missionsScanned: missions.length,
+        tasksScanned: tasks.length,
+      };
+    }
+
+    assertSchedulerTenantSnapshotIntegrity(scope, missions, tasks);
     const tasksByMission = new Map<string, MissionTask[]>();
     for (const record of tasks) {
       const task = record.data;

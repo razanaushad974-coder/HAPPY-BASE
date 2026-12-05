@@ -92,6 +92,12 @@ function createAuthorizedBroker(
       await authorize("append_reconciliation_evidence");
       return rawBroker.appendReconciliationEvidence(input);
     },
+    ...(rawBroker.listAuthorizedTenantScopes ? {
+      listAuthorizedTenantScopes: async () => {
+        await authorize("list_authorized_tenant_scopes");
+        return rawBroker.listAuthorizedTenantScopes!();
+      },
+    } : {}),
     listReconciliationEvidence: async (input: Parameters<WorkerDatabaseBroker["listReconciliationEvidence"]>[0]) => {
       await authorize("list_reconciliation_evidence");
       return rawBroker.listReconciliationEvidence(input);

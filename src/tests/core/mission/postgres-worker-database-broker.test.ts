@@ -24,7 +24,7 @@ const outboxRow = {
   capability: "FILE",
   action: "READ",
   payload_digest: "sha256:" + "a".repeat(64),
-  payload: { id: "request-1" },
+  payload: { id: "request-1", nested: { immutable: true }, items: [{ value: "safe" }] },
   outcome: {},
   status: "PENDING" as const,
   created_at: "2026-11-22T00:00:00.000Z",
@@ -38,7 +38,9 @@ const session = {
       async query<Row>(sql: string, values: readonly unknown[] = []) {
         calls.push({ sql, values });
         let rows: unknown[];
-        if (sql.includes("happy_worker_claim_next_dispatch_outbox(") && noPendingDispatch) {
+        if (sql.includes("happy_worker_list_authorized_tenant_scopes(")) {
+          rows = [{ worker_principal_id: "worker-principal-1", organization_id: "org-1", workspace_id: "workspace-1", user_id: "user-1" }];
+        } else if (sql.includes("happy_worker_claim_next_dispatch_outbox(") && noPendingDispatch) {
           rows = [];
         } else if (sql.includes("happy_worker_claim_mission_task(")) {
           rows = [{
@@ -46,7 +48,7 @@ const session = {
             expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
             execution_request: {
               id: "request-1", missionId: "mission-1", taskId: "task-1",
-              capability: "FILE", action: "READ", input: { path: "report.txt" },
+              capability: "FILE", action: "READ", input: { path: "report.txt", options: { recursive: true }, targets: [{ name: "report" }] },
               targetReference: null, requiresApproval: true, approved: true,
               risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z",
             },
@@ -59,7 +61,7 @@ const session = {
           rows = [{
             evidence_id: "evidence-1", outbox_id: "outbox-1", idempotency_key: "idem-1",
             provider_id: "provider-1", observation_status: "UNKNOWN",
-            observed_at: "2026-11-22T00:07:00.000Z", observation: { status: "UNKNOWN" },
+            observed_at: "2026-11-22T00:07:00.000Z", observation: { status: "UNKNOWN", details: { provider: "provider-1" } },
           }];
         } else {
           rows = [outboxRow];
@@ -80,6 +82,11 @@ async function run() {
     userId: "user-1",
   };
 
+  const authorizedScopes = await broker.listAuthorizedTenantScopes();
+  assert(authorizedScopes.length === 1 && authorizedScopes[0].workerPrincipalId === "worker-principal-1" &&
+    authorizedScopes[0].organizationId === "org-1" && Object.isFrozen(authorizedScopes),
+    "tenant discovery must map a frozen list returned by the session_user-derived RPC");
+
   const lease = await broker.claimTask({
     tenantScope, missionId: "mission-1", taskId: "task-1",
     ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
@@ -89,6 +96,12 @@ async function run() {
   assert(lease.executionRequest.id === "request-1" && lease.executionRequest.approved &&
     lease.executionRequest.requiresApproval && lease.executionRequest.risk === "HIGH",
     "claimTask must return only the exact approved execution envelope");
+  const executionInput = lease.executionRequest.input as Record<string, unknown>;
+  const executionOptions = executionInput.options as Record<string, unknown>;
+  const executionTargets = executionInput.targets as Array<Record<string, unknown>>;
+  assert(Object.isFrozen(executionInput) && Object.isFrozen(executionOptions) &&
+    Object.isFrozen(executionTargets) && Object.isFrozen(executionTargets[0]),
+    "execution input JSON must be copied and recursively frozen");
 
   const heartbeat = await broker.heartbeatLease({
     tenantScope, missionId: "mission-1", taskId: "task-1",
@@ -104,8 +117,18 @@ async function run() {
     capability: "FILE", action: "READ",
     payloadDigest: "sha256:" + "a".repeat(64), payload: { id: "request-1" },
   });
-  assert(dispatch.outboxId === "outbox-1" && Object.isFrozen(dispatch.payload),
-    "enqueueDispatch must return an immutable typed outbox snapshot");
+  const dispatchNested = dispatch.payload.nested as Record<string, unknown>;
+  const dispatchItems = dispatch.payload.items as Array<Record<string, unknown>>;
+  assert(dispatch.outboxId === "outbox-1" && Object.isFrozen(dispatch.payload) &&
+    Object.isFrozen(dispatchNested) && Object.isFrozen(dispatchItems) &&
+    Object.isFrozen(dispatchItems[0]),
+    "enqueueDispatch must return a recursively immutable typed outbox snapshot");
+  assert(dispatch.payload !== outboxRow.payload &&
+    dispatchNested !== outboxRow.payload.nested &&
+    dispatchItems !== outboxRow.payload.items &&
+    dispatchItems[0] !== outboxRow.payload.items[0] &&
+    !Object.isFrozen(outboxRow.payload.nested),
+    "database JSON must be defensively copied without freezing or sharing driver-owned objects");
 
   const nextDispatch = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(nextDispatch !== null && nextDispatch.outboxId === "outbox-1",
@@ -136,14 +159,16 @@ async function run() {
     tenantScope, outboxId: "outbox-1", missionId: "mission-1",
     taskId: "task-1", executionRequestId: "request-1",
   });
-  assert(evidence.length === 1 && evidence[0].evidenceId === "evidence-1",
-    "list evidence must map the scoped evidence rows");
+  const evidenceDetails = evidence[0]?.observation.details as Record<string, unknown>;
+  assert(evidence.length === 1 && evidence[0].evidenceId === "evidence-1" &&
+    Object.isFrozen(evidence[0].observation) && Object.isFrozen(evidenceDetails),
+    "list evidence must map recursively immutable scoped evidence rows");
 
   noPendingDispatch = true;
   const emptyQueue = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(emptyQueue === null, "an empty dispatch queue must return null without fabricating work");
 
-  assert(transactionCount === 9 && calls.length === 9,
+  assert(transactionCount === 10 && calls.length === 10,
     "every fixed broker operation must execute in its own worker transaction");
   for (const call of calls) {
     const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
@@ -163,8 +188,58 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 9,
+  assert(rejected && transactionCount === 10,
     "invalid scope selectors must fail before opening a database transaction");
+
+  const invalidRowSession = (row: unknown) => ({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      const client: PgQueryable = {
+        async query<Row>() {
+          return { rows: [row as Row], rowCount: 1 };
+        },
+      };
+      return operation(client);
+    },
+  });
+  for (const [label, badRow, invoke] of [
+    ["outbox status", { ...outboxRow, status: "UNRECOGNIZED" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["evidence status", {
+      evidence_id: "evidence-1", outbox_id: "outbox-1", idempotency_key: "idem-1",
+      provider_id: "provider-1", observation_status: "UNRECOGNIZED",
+      observed_at: "2026-11-22T00:07:00.000Z", observation: {},
+    }, (b: PostgresWorkerDatabaseBroker) => b.listReconciliationEvidence({
+      tenantScope, outboxId: "outbox-1", missionId: "mission-1",
+      taskId: "task-1", executionRequestId: "request-1",
+    })],
+    ["outbox fencing token", { ...outboxRow, fencing_token: "0" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["outbox attempt", { ...outboxRow, attempt: "0" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["nested non-JSON payload", { ...outboxRow, payload: { nested: { invalid: Number.NaN } } }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["lease fencing token", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "0",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "mission-1", taskId: "task-1",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+  ] as const) {
+    let malformedDenied = false;
+    try {
+      await invoke(new PostgresWorkerDatabaseBroker(invalidRowSession(badRow)));
+    } catch {
+      malformedDenied = true;
+    }
+    assert(malformedDenied, `Malformed database ${label} must fail closed.`);
+  }
 
   console.log("PostgreSQL worker database broker contract: PASS");
 }

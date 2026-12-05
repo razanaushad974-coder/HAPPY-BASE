@@ -41,12 +41,27 @@ export function createVercelPostgresHappyWorker(input: {
   const orchestrator = new MissionOrchestrator(dependencies);
 
   return Object.freeze({
-    /** Scans only this exact tenant and processes at most one ready task. */
-    runOneReadyTask(tenant: { readonly scope: TenantScope; readonly workerScope: WorkerTenantScope }) {
+    /** Reads the session_user-derived, active CONTROL tenant grants via the guarded broker. */
+    async listAuthorizedTenantScopes() {
+      const composition = await orchestrator.prepareWorkerRuntimeOperation("list_authorized_tenant_scopes");
+      if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+      if (!composition.broker.listAuthorizedTenantScopes) {
+        return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
+      }
+      return composition.broker.listAuthorizedTenantScopes();
+    },
+
+    /** Finds and runs one dependency-ready task; database claim remains authoritative. */
+    runOneReadyTask(workerScope: WorkerTenantScope) {
+      const scope: TenantScope = {
+        organizationId: workerScope.organizationId,
+        workspaceId: workerScope.workspaceId,
+        userId: workerScope.userId,
+      };
       return orchestrator.runNextReadyMissionTaskDispatch({
         persistence: input.tenantPersistence,
-        scope: tenant.scope,
-        tenantScope: tenant.workerScope,
+        scope,
+        tenantScope: workerScope,
         ownerId: randomUUID(),
         leaseMilliseconds,
         provider: input.provider,
