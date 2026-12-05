@@ -51,21 +51,6 @@ export function createVercelPostgresHappyWorker(input: {
       return composition.broker.listAuthorizedTenantScopes();
     },
 
-    /** Scans only this exact tenant and processes at most one ready task. */
-    runOneReadyTask(tenant: { readonly scope: TenantScope; readonly workerScope: WorkerTenantScope }) {
-      return orchestrator.runNextReadyMissionTaskDispatch({
-        persistence: input.tenantPersistence,
-        scope: tenant.scope,
-        tenantScope: tenant.workerScope,
-        ownerId: randomUUID(),
-        leaseMilliseconds,
-        provider: input.provider,
-        ...(input.reconciliationProvider
-          ? { reconciliationProvider: input.reconciliationProvider }
-          : {}),
-      });
-    },
-
     /** Finds and runs one dependency-ready task; database claim remains authoritative. */
     runOneReadyTask(workerScope: WorkerTenantScope) {
       const scope: TenantScope = {
