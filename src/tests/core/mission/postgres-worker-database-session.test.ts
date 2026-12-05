@@ -168,6 +168,24 @@ async function main(): Promise<void> {
     throw new Error("A non-positive worker statement timeout must be rejected.");
   }
 
+  for (const options of [
+    { statementTimeoutMs: 300_001 },
+    { idleTransactionTimeoutMs: 300_001 },
+  ]) {
+    let excessiveTimeoutDenied = false;
+    try {
+      new PostgresWorkerDatabaseSessionProvider(new FakeWorkerPool(), {
+        expectedLoginRole: "happy_worker_dispatch",
+        ...options,
+      });
+    } catch (error) {
+      excessiveTimeoutDenied = error instanceof RangeError;
+    }
+    if (!excessiveTimeoutDenied) {
+      throw new Error("Worker PostgreSQL timeouts above five minutes must be rejected.");
+    }
+  }
+
   console.log("PostgreSQL worker database session contract: PASS (fake pool; no live PostgreSQL)");
   console.log({
     dedicatedLoginRoleRequired: true,
