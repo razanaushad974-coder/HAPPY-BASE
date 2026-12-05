@@ -9,6 +9,14 @@ import type {
 } from "./types";
 
 import { MissionEngine } from "./mission-engine";
+
+export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
+export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+
+export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
+  return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
+    taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
+}
 import { TaskGraphEngine } from "./task-graph";
 import {
   composeTrustedWorkerRuntime,
@@ -29,14 +37,6 @@ import {
 } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { TenantScope } from "../state/types";
-
-export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
-export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
-
-export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
-  return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
-    taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
-}
 
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
