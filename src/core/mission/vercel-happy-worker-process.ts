@@ -1,6 +1,6 @@
-import type { DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
 import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
-import { runDurableWorkerLoop, type DurableWorkerLoopOptions, type DurableWorkerLoopResult } from "./durable-worker-loop";
+import { runDurableWorkerLoop, type DurableWorkerIteration, type DurableWorkerLoopOptions, type DurableWorkerLoopResult } from "./durable-worker-loop";
 import type { WorkerTenantScope } from "./worker-database-broker";
 
 export type WorkerTenantScopeSourceResult = readonly WorkerTenantScope[] | Extract<WorkerRuntimeComposition, { readonly status: "NOT_CONNECTED" | "DENIED" }>;
@@ -16,6 +16,8 @@ export interface WorkerTenantScopeSource {
 
 export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
   runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
+  /** Finds and runs one dependency-ready durable mission task after outbox recovery is checked. */
+  runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" }>;
 }
 
 export interface VercelHappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
@@ -100,9 +102,16 @@ export function runVercelHappyWorkerProcess(
       const startIndex = nextTenantScopeIndex % scopes.length;
       for (let offset = 0; offset < scopes.length; offset += 1) {
         const index = (startIndex + offset) % scopes.length;
-        const result = await options.worker.runOnePendingDispatch(scopes[index]);
+        let result: DurableWorkerIteration | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } =
+          await options.worker.runOnePendingDispatch(scopes[index]);
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
-        if (result.status !== "NO_PENDING_DISPATCH") {
+        // Recover existing durable outbox work first. Only when the queue is
+        // empty do we discover a new dependency-ready mission task.
+        if (result.status === "NO_PENDING_DISPATCH" && options.worker.runOneReadyTask) {
+          result = await options.worker.runOneReadyTask(scopes[index]);
+        }
+        if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
+        if (result.status !== "NO_PENDING_DISPATCH" && result.status !== "NO_READY_TASK") {
           nextTenantScopeIndex = (index + 1) % scopes.length;
           return result;
         }
