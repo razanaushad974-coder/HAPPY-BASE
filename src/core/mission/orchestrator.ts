@@ -46,6 +46,78 @@ import {
   type AsyncTenantPersistenceAdapter,
 } from "../persistence/async-tenant-repository";
 
+export function assertSchedulerTenantSnapshotIntegrity(
+  scope: TenantScope & { userId: string },
+  missions: readonly TenantPersistedRecord<Mission>[],
+  tasks: readonly TenantPersistedRecord<MissionTask>[],
+): void {
+  const missionIds = new Set<string>();
+  for (const record of missions) {
+    const mission = record.data;
+    if (
+      record.organizationId !== scope.organizationId ||
+      record.workspaceId !== scope.workspaceId ||
+      record.userId !== scope.userId ||
+      !Number.isSafeInteger(record.version) || record.version < 1 ||
+      !mission || typeof mission !== "object" ||
+      record.id !== mission.id || typeof mission.id !== "string" || !mission.id.trim() ||
+      !Array.isArray(mission.taskIds) ||
+      new Set(mission.taskIds).size !== mission.taskIds.length ||
+      mission.taskIds.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope mission record.");
+    }
+    if (missionIds.has(mission.id)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate mission identifiers.");
+    }
+    missionIds.add(mission.id);
+  }
+
+  const taskIds = new Set<string>();
+  const tasksByMission = new Map<string, MissionTask[]>();
+  for (const record of tasks) {
+    const task = record.data;
+    if (
+      record.organizationId !== scope.organizationId ||
+      record.workspaceId !== scope.workspaceId ||
+      record.userId !== scope.userId ||
+      !Number.isSafeInteger(record.version) || record.version < 1 ||
+      !task || typeof task !== "object" ||
+      record.id !== task.id || typeof task.id !== "string" || !task.id.trim() ||
+      typeof task.missionId !== "string" || !task.missionId.trim() ||
+      !Array.isArray(task.dependencyIds) ||
+      new Set(task.dependencyIds).size !== task.dependencyIds.length ||
+      task.dependencyIds.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope task record.");
+    }
+    if (taskIds.has(task.id)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate task identifiers.");
+    }
+    taskIds.add(task.id);
+    const group = tasksByMission.get(task.missionId) ?? [];
+    group.push(task);
+    tasksByMission.set(task.missionId, group);
+  }
+
+  for (const record of missions) {
+    const mission = record.data;
+    const missionTasks = tasksByMission.get(mission.id) ?? [];
+    const listedTaskIds = new Set(mission.taskIds);
+    if (
+      missionTasks.length !== mission.taskIds.length ||
+      missionTasks.some((task) => !listedTaskIds.has(task.id)) ||
+      mission.taskIds.some((taskId) => !missionTasks.some((task) => task.id === taskId))
+    ) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler mission graph is incomplete or contains foreign task references.");
+    }
+    const taskIdsForMission = new Set(missionTasks.map((task) => task.id));
+    if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
+    }
+  }
+}
+
 export class MissionOrchestrator {
   private readonly missionEngine = new MissionEngine();
   private readonly graphEngine = new TaskGraphEngine();
@@ -207,75 +279,13 @@ export class MissionOrchestrator {
       };
     }
 
-    const missionIds = new Set<string>();
-    for (const record of missions) {
-      const mission = record.data;
-      if (
-        record.organizationId !== scope.organizationId ||
-        record.workspaceId !== scope.workspaceId ||
-        record.userId !== scope.userId ||
-        !Number.isSafeInteger(record.version) || record.version < 1 ||
-        !mission || typeof mission !== "object" ||
-        record.id !== mission.id || typeof mission.id !== "string" || !mission.id.trim() ||
-        !Array.isArray(mission.taskIds) ||
-        new Set(mission.taskIds).size !== mission.taskIds.length ||
-        mission.taskIds.some((id) => typeof id !== "string" || !id.trim())
-      ) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope mission record.");
-      }
-      if (missionIds.has(mission.id)) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate mission identifiers.");
-      }
-      missionIds.add(mission.id);
-    }
-
-    const taskIds = new Set<string>();
-    for (const record of tasks) {
-      const task = record.data;
-      if (
-        record.organizationId !== scope.organizationId ||
-        record.workspaceId !== scope.workspaceId ||
-        record.userId !== scope.userId ||
-        !Number.isSafeInteger(record.version) || record.version < 1 ||
-        !task || typeof task !== "object" ||
-        record.id !== task.id || typeof task.id !== "string" || !task.id.trim() ||
-        typeof task.missionId !== "string" || !task.missionId.trim() ||
-        !Array.isArray(task.dependencyIds) ||
-        new Set(task.dependencyIds).size !== task.dependencyIds.length ||
-        task.dependencyIds.some((id) => typeof id !== "string" || !id.trim())
-      ) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received a malformed or cross-scope task record.");
-      }
-      if (taskIds.has(task.id)) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate task identifiers.");
-      }
-      taskIds.add(task.id);
-    }
-
+    assertSchedulerTenantSnapshotIntegrity(scope, missions, tasks);
     const tasksByMission = new Map<string, MissionTask[]>();
-
     for (const record of tasks) {
       const task = record.data;
       const group = tasksByMission.get(task.missionId) ?? [];
       group.push(task);
       tasksByMission.set(task.missionId, group);
-    }
-
-    for (const record of missions) {
-      const mission = record.data;
-      const missionTasks = tasksByMission.get(mission.id) ?? [];
-      const listedTaskIds = new Set(mission.taskIds);
-      if (
-        missionTasks.length !== mission.taskIds.length ||
-        missionTasks.some((task) => !listedTaskIds.has(task.id)) ||
-        mission.taskIds.some((taskId) => !missionTasks.some((task) => task.id === taskId))
-      ) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler mission graph is incomplete or contains foreign task references.");
-      }
-      const taskIdsForMission = new Set(missionTasks.map((task) => task.id));
-      if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
-      }
     }
 
     const candidates = missions
