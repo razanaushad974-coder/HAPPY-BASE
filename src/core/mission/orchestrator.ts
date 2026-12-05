@@ -44,6 +44,7 @@ import {
   requireCompleteScope,
   TenantPersistenceError,
   type AsyncTenantPersistenceAdapter,
+  type TenantPersistedRecord,
 } from "../persistence/async-tenant-repository";
 
 export function assertSchedulerTenantSnapshotIntegrity(
