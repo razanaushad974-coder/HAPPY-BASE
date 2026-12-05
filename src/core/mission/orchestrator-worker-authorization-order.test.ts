@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
-import { MissionOrchestrator } from "./orchestrator";
+import { MissionOrchestrator, schedulerScanReachedCapacity } from "./orchestrator";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 
 async function main(): Promise<void> {
+  assert.equal(schedulerScanReachedCapacity(0, 0), false);
+  assert.equal(schedulerScanReachedCapacity(199, 999), false);
+  assert.equal(schedulerScanReachedCapacity(200, 10), true);
+  assert.equal(schedulerScanReachedCapacity(10, 1_000), true);
+
   let tenantReads = 0;
   const persistence = {
     async list() {
