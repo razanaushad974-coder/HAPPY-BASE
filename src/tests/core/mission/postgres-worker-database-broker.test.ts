@@ -96,10 +96,11 @@ async function run() {
   assert(lease.executionRequest.id === "request-1" && lease.executionRequest.approved &&
     lease.executionRequest.requiresApproval && lease.executionRequest.risk === "HIGH",
     "claimTask must return only the exact approved execution envelope");
-  assert(Object.isFrozen(lease.executionRequest.input) &&
-    Object.isFrozen(lease.executionRequest.input.options) &&
-    Object.isFrozen(lease.executionRequest.input.targets) &&
-    Object.isFrozen(lease.executionRequest.input.targets[0]),
+  const executionInput = lease.executionRequest.input as Record<string, unknown>;
+  const executionOptions = executionInput.options as Record<string, unknown>;
+  const executionTargets = executionInput.targets as Array<Record<string, unknown>>;
+  assert(Object.isFrozen(executionInput) && Object.isFrozen(executionOptions) &&
+    Object.isFrozen(executionTargets) && Object.isFrozen(executionTargets[0]),
     "execution input JSON must be copied and recursively frozen");
 
   const heartbeat = await broker.heartbeatLease({
@@ -116,9 +117,11 @@ async function run() {
     capability: "FILE", action: "READ",
     payloadDigest: "sha256:" + "a".repeat(64), payload: { id: "request-1" },
   });
+  const dispatchNested = dispatch.payload.nested as Record<string, unknown>;
+  const dispatchItems = dispatch.payload.items as Array<Record<string, unknown>>;
   assert(dispatch.outboxId === "outbox-1" && Object.isFrozen(dispatch.payload) &&
-    Object.isFrozen(dispatch.payload.nested) && Object.isFrozen(dispatch.payload.items) &&
-    Object.isFrozen(dispatch.payload.items[0]),
+    Object.isFrozen(dispatchNested) && Object.isFrozen(dispatchItems) &&
+    Object.isFrozen(dispatchItems[0]),
     "enqueueDispatch must return a recursively immutable typed outbox snapshot");
 
   const nextDispatch = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
@@ -150,8 +153,9 @@ async function run() {
     tenantScope, outboxId: "outbox-1", missionId: "mission-1",
     taskId: "task-1", executionRequestId: "request-1",
   });
+  const evidenceDetails = evidence[0]?.observation.details as Record<string, unknown>;
   assert(evidence.length === 1 && evidence[0].evidenceId === "evidence-1" &&
-    Object.isFrozen(evidence[0].observation) && Object.isFrozen(evidence[0].observation.details),
+    Object.isFrozen(evidence[0].observation) && Object.isFrozen(evidenceDetails),
     "list evidence must map recursively immutable scoped evidence rows");
 
   noPendingDispatch = true;
