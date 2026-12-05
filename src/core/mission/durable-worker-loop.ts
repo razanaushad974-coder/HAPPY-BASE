@@ -25,6 +25,8 @@ export type DurableWorkerLoopResult =
   | {
       readonly status: "STOPPED";
       readonly reason: "ABORTED" | "IDENTITY_OR_DATABASE_NOT_CONNECTED" | "WORKER_IDENTITY_DENIED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
     }
   | {
       readonly status: "STOPPED";
@@ -33,8 +35,6 @@ export type DurableWorkerLoopResult =
       readonly consecutiveFailures: number;
       readonly missionsScanned: number;
       readonly tasksScanned: number;
-      readonly iterations: number;
-      readonly consecutiveFailures: number;
     }
   | {
       readonly status: "STOPPED";
