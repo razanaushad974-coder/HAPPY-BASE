@@ -106,6 +106,21 @@ function integer(value: number | string, field: string): number {
   return parsed;
 }
 
+function enumValue<const T extends readonly string[]>(
+  value: unknown,
+  allowed: T,
+): T[number] {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+  }
+  return value as T[number];
+}
+
+const OUTBOX_STATUSES = [
+  "PENDING", "DISPATCHED", "ACKNOWLEDGED", "AMBIGUOUS", "FAILED", "RECONCILIATION_REQUIRED",
+] as const;
+const EVIDENCE_STATUSES = ["SUCCEEDED", "FAILED", "PROCESSING", "NOT_FOUND", "UNKNOWN"] as const;
+
 function iso(value: string | Date, field: string): string {
   const parsed = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(parsed.getTime())) {
@@ -157,10 +172,10 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
 function mapLease(row: LeaseRow): WorkerTaskLease {
   return Object.freeze({
     leaseId: nonEmpty(row.lease_id, "lease_id"),
-    attempt: integer(row.attempt, "attempt"),
-    fencingToken: integer(row.fencing_token, "fencing_token"),
+    attempt: positiveInteger(integer(row.attempt, "attempt"), "attempt"),
+    fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
     expiresAt: iso(row.expires_at, "expires_at"),
-    taskVersion: integer(row.task_version, "task_version"),
+    taskVersion: positiveInteger(integer(row.task_version, "task_version"), "task_version"),
     executionRequest: mapApprovedExecutionRequest(row.execution_request),
   });
 }
@@ -187,7 +202,7 @@ function mapOutbox(row: OutboxRow): WorkerDispatchOutbox {
     payloadDigest: nonEmpty(row.payload_digest, "payload_digest"),
     payload: Object.freeze({ ...row.payload }),
     outcome: Object.freeze({ ...row.outcome }),
-    status: row.status,
+    status: enumValue(row.status, OUTBOX_STATUSES),
     createdAt: iso(row.created_at, "created_at"),
     updatedAt: iso(row.updated_at, "updated_at"),
   });
@@ -202,7 +217,7 @@ function mapEvidence(row: EvidenceRow): WorkerReconciliationEvidence {
     outboxId: nonEmpty(row.outbox_id, "outbox_id"),
     idempotencyKey: nonEmpty(row.idempotency_key, "idempotency_key"),
     providerId: nonEmpty(row.provider_id, "provider_id"),
-    observationStatus: row.observation_status,
+    observationStatus: enumValue(row.observation_status, EVIDENCE_STATUSES),
     observedAt: iso(row.observed_at, "observed_at"),
     observation: Object.freeze({ ...row.observation }),
   });
