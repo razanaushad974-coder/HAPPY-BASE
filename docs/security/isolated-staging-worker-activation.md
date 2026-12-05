@@ -62,10 +62,12 @@ Disable the worker principal and tenant grants first, stop the worker service, t
 
 ## Current verified boundary
 
-Latest source commit at the time of this verification: `e5edbbcd78432a7a9efc41d871848fbe2e8614fa` on `agent/happy-completion-hardening-20261204`.
+Latest source commit verified: `0d92bd748acbfee696d309d3253464458acda138` on `agent/happy-completion-hardening-20261204`.
 
-- Security validation run #2200 (`47499066307`): **completed successfully**. Passed dependency installation, TypeScript, all configured security and durability contracts, PostgreSQL RLS/CAS and worker-principal registry integrations, async tenant memory/state/evidence/verification contracts, orchestration and Workspace OS contracts, ESLint, dependency audit, and production build.
-- PostgreSQL security integration run #954 (`47499066306`): **completed successfully**. Passed PostgreSQL authorization/concurrency, transactional FILE grant RPC, authenticated execution/approval, and dedicated worker-principal registry integration checks.
-- Earlier runs #2198 and #952 also passed on the preceding source revision.
+- Security validation workflow: **completed successfully** on commit `0d92bd7`.
+- PostgreSQL security integration workflow: **completed successfully** on commit `0d92bd7`.
+- Hosted staging Supabase project check: **0 migrations**, **0 tables** across the checked `public` and `private` schemas. Security, performance, and health checks completed with no reported findings at the time of inspection.
+- Vercel Preview lookup for commit `0d92bd7`: **no matching deployment found**. The project's latest READY deployment is an older build and must not be treated as this commit's deployment.
+- AWS/ECS: no AWS infrastructure-management access is connected to this execution environment; no AWS resources or ECS worker were provisioned.
 
-These runs prove the checked branch build and CI integration harnesses only. They do not prove hosted staging connectivity, a live dedicated PostgreSQL LOGIN/pool, hosted SQL/grants, Vercel OIDC configuration, or an ECS worker deployment. All SQL candidates remain drafts; no staging or production resources have been changed. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
+These checks prove the source commit's GitHub Actions results and the stated point-in-time hosted project/deployment observations only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, Vercel OIDC configuration, provider idempotency, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
