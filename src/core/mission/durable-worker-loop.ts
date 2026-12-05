@@ -6,7 +6,8 @@ export type DurableWorkerIteration =
   | WorkerRuntimeComposition
   | ApprovedTaskEnqueueResult
   | { readonly status: "NO_READY_TASK" }
-  | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" };
+  | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" }
+  | { readonly status: "SCHEDULER_SCAN_LIMIT_REACHED"; readonly missionsScanned: number; readonly tasksScanned: number };
 
 export interface DurableWorkerLoopOptions {
   /** One bounded worker iteration. It must use the dedicated worker runtime. */
