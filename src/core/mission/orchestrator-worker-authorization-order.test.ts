@@ -24,8 +24,8 @@ async function main(): Promise<void> {
     maxRetries: 3, requiresApproval: false, verificationRequired: false,
     createdAt: "2026-12-05T00:00:00.000Z", updatedAt: "2026-12-05T00:00:00.000Z",
   };
-  const persistedMission = { ...tenantScope, id: mission.id, version: 1, data: mission, createdAt: mission.createdAt, updatedAt: mission.updatedAt };
-  const persistedTask = { ...tenantScope, id: task.id, version: 1, data: task, createdAt: task.createdAt, updatedAt: task.updatedAt };
+  const persistedMission = { ...tenantScope, id: mission.id, entityType: "MISSION" as const, version: 1, data: mission, createdAt: mission.createdAt, updatedAt: mission.updatedAt };
+  const persistedTask = { ...tenantScope, id: task.id, entityType: "TASK" as const, version: 1, data: task, createdAt: task.createdAt, updatedAt: task.updatedAt };
   assert.doesNotThrow(() => assertSchedulerTenantSnapshotIntegrity(tenantScope, [persistedMission], [persistedTask]));
   assert.throws(
     () => assertSchedulerTenantSnapshotIntegrity(tenantScope, [{ ...persistedMission, userId: "other-user" }], [persistedTask]),
