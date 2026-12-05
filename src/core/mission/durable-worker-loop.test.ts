@@ -73,6 +73,27 @@ async function main() {
   assert.equal(denied.status, "STOPPED");
   if (denied.status === "STOPPED") assert.equal(denied.reason, "WORKER_IDENTITY_DENIED");
 
+  const capacityController = new AbortController();
+  let capacitySleeps = 0;
+  const capacity = await runDurableWorkerLoop({
+    signal: capacityController.signal,
+    runOne: async () => ({
+      status: "SCHEDULER_SCAN_LIMIT_REACHED",
+      missionsScanned: 200,
+      tasksScanned: 1_000,
+    }),
+    sleep: async () => { capacitySleeps += 1; },
+  });
+  assert.deepEqual(capacity, {
+    status: "STOPPED",
+    reason: "SCHEDULER_SCAN_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 0,
+    missionsScanned: 200,
+    tasksScanned: 1_000,
+  });
+  assert.equal(capacitySleeps, 0, "truncated scheduler scans must stop immediately for operator action");
+
   const processedController = new AbortController();
   let processed = 0;
   const processedResult = await runDurableWorkerLoop({
