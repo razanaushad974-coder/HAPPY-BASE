@@ -173,6 +173,50 @@ async function run() {
   assert(rejected && transactionCount === 10,
     "invalid scope selectors must fail before opening a database transaction");
 
+  const invalidRowSession = (row: unknown) => ({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      const client: PgQueryable = {
+        async query<Row>() {
+          return { rows: [row as Row], rowCount: 1 };
+        },
+      };
+      return operation(client);
+    },
+  });
+  for (const [label, badRow, invoke] of [
+    ["outbox status", { ...outboxRow, status: "UNRECOGNIZED" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["evidence status", {
+      evidence_id: "evidence-1", outbox_id: "outbox-1", idempotency_key: "idem-1",
+      provider_id: "provider-1", observation_status: "UNRECOGNIZED",
+      observed_at: "2026-11-22T00:07:00.000Z", observation: {},
+    }, (b: PostgresWorkerDatabaseBroker) => b.listReconciliationEvidence({
+      tenantScope, outboxId: "outbox-1", missionId: "mission-1",
+      taskId: "task-1", executionRequestId: "request-1",
+    })],
+    ["lease fencing token", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "0",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "mission-1", taskId: "task-1",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+  ] as const) {
+    let malformedDenied = false;
+    try {
+      await invoke(new PostgresWorkerDatabaseBroker(invalidRowSession(badRow)));
+    } catch {
+      malformedDenied = true;
+    }
+    assert(malformedDenied, `Malformed database ${label} must fail closed.`);
+  }
+
   console.log("PostgreSQL worker database broker contract: PASS");
 }
 
