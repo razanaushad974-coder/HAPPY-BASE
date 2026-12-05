@@ -136,6 +136,38 @@ function one<Row>(rows: readonly Row[]): Row {
   return rows[0];
 }
 
+/**
+ * Copies and recursively freezes JSON values returned by PostgreSQL. A shallow
+ * Object.freeze is insufficient for nested execution inputs and outbox payloads:
+ * a provider could otherwise mutate data after its digest/idempotency boundary.
+ */
+function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> {
+  let visited = 0;
+  const invalid = () => {
+    throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+  };
+  const copyJson = (item: unknown, depth: number): unknown => {
+    visited += 1;
+    if (visited > 20_000 || depth > 64) return invalid();
+    if (item === null || typeof item === "string" || typeof item === "boolean") return item;
+    if (typeof item === "number") return Number.isFinite(item) ? item : invalid();
+    if (Array.isArray(item)) {
+      return Object.freeze(item.map((entry) => copyJson(entry, depth + 1)));
+    }
+    if (typeof item !== "object") return invalid();
+    const prototype = Object.getPrototypeOf(item);
+    if (prototype !== Object.prototype && prototype !== null) return invalid();
+    const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, entry] of Object.entries(item)) {
+      copy[key] = copyJson(entry, depth + 1);
+    }
+    return Object.freeze(copy);
+  };
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+  return copyJson(value, 0) as Readonly<Record<string, unknown>>;
+}
+
 function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
@@ -160,8 +192,8 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
     taskId: row.taskId,
     capability: row.capability as ExecutionRequest["capability"],
     action: row.action,
-    input: Object.freeze({ ...(row.input as Record<string, unknown>) }),
-    ...(row.targetReference ? { targetReference: row.targetReference as ExecutionRequest["targetReference"] } : {}),
+    input: immutableJsonRecord(row.input),
+    ...(row.targetReference ? { targetReference: immutableJsonRecord(row.targetReference) as ExecutionRequest["targetReference"] } : {}),
     requiresApproval: true,
     approved: true,
     risk: "HIGH",
@@ -200,8 +232,8 @@ function mapOutbox(row: OutboxRow): WorkerDispatchOutbox {
     capability: nonEmpty(row.capability, "capability"),
     action: nonEmpty(row.action, "action"),
     payloadDigest: nonEmpty(row.payload_digest, "payload_digest"),
-    payload: Object.freeze({ ...row.payload }),
-    outcome: Object.freeze({ ...row.outcome }),
+    payload: immutableJsonRecord(row.payload),
+    outcome: immutableJsonRecord(row.outcome),
     status: enumValue(row.status, OUTBOX_STATUSES),
     createdAt: iso(row.created_at, "created_at"),
     updatedAt: iso(row.updated_at, "updated_at"),
@@ -219,7 +251,7 @@ function mapEvidence(row: EvidenceRow): WorkerReconciliationEvidence {
     providerId: nonEmpty(row.provider_id, "provider_id"),
     observationStatus: enumValue(row.observation_status, EVIDENCE_STATUSES),
     observedAt: iso(row.observed_at, "observed_at"),
-    observation: Object.freeze({ ...row.observation }),
+    observation: immutableJsonRecord(row.observation),
   });
 }
 
