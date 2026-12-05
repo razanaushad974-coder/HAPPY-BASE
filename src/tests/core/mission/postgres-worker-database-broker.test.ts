@@ -194,6 +194,10 @@ async function run() {
       tenantScope, outboxId: "outbox-1", missionId: "mission-1",
       taskId: "task-1", executionRequestId: "request-1",
     })],
+    ["outbox fencing token", { ...outboxRow, fencing_token: "0" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
+    ["outbox attempt", { ...outboxRow, attempt: "0" }, (b: PostgresWorkerDatabaseBroker) =>
+      b.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" })],
     ["lease fencing token", {
       lease_id: "lease-1", attempt: "2", fencing_token: "0",
       expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
