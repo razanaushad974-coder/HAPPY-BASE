@@ -29,6 +29,15 @@ import {
 } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { TenantScope } from "../state/types";
+
+export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
+export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+
+export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
+  return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
+    taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
+}
+
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
 import {
@@ -165,7 +174,8 @@ export class MissionOrchestrator {
     ApprovedTaskEnqueueResult |
     DurableDispatchPollResult |
     { status: "NO_READY_TASK" } |
-    { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" }
+    { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } |
+    { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }
   > {
     // Resolve trusted workload identity and the live principal registry
     // before reading tenant scheduling metadata. The claim path re-authorizes
@@ -184,9 +194,19 @@ export class MissionOrchestrator {
     }
 
     const [missions, tasks] = await Promise.all([
-      input.persistence.list<Mission>(scope, { entityType: "MISSION", limit: 200 }),
-      input.persistence.list<MissionTask>(scope, { entityType: "TASK", limit: 1000 }),
+      input.persistence.list<Mission>(scope, { entityType: "MISSION", limit: MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN }),
+      input.persistence.list<MissionTask>(scope, { entityType: "TASK", limit: MAX_SCHEDULER_TASKS_PER_TENANT_SCAN }),
     ]);
+    // A full page may hide additional ready work. Never silently schedule from
+    // a truncated tenant snapshot; surface bounded capacity for operator action.
+    if (schedulerScanReachedCapacity(missions.length, tasks.length)) {
+      return {
+        status: "SCHEDULER_SCAN_LIMIT_REACHED",
+        missionsScanned: missions.length,
+        tasksScanned: tasks.length,
+      };
+    }
+
     const tasksByMission = new Map<string, MissionTask[]>();
     for (const record of tasks) {
       const task = record.data;
