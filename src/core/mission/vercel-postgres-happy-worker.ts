@@ -66,6 +66,26 @@ export function createVercelPostgresHappyWorker(input: {
       });
     },
 
+    /** Finds and runs one dependency-ready task; database claim remains authoritative. */
+    runOneReadyTask(workerScope: WorkerTenantScope) {
+      const scope: TenantScope = {
+        organizationId: workerScope.organizationId,
+        workspaceId: workerScope.workspaceId,
+        userId: workerScope.userId,
+      };
+      return orchestrator.runNextReadyMissionTaskDispatch({
+        persistence: input.tenantPersistence,
+        scope,
+        tenantScope: workerScope,
+        ownerId: randomUUID(),
+        leaseMilliseconds,
+        provider: input.provider,
+        ...(input.reconciliationProvider
+          ? { reconciliationProvider: input.reconciliationProvider }
+          : {}),
+      });
+    },
+
     /** Claims at most one already-enqueued outbox item for this tenant. */
     runOnePendingDispatch(workerScope: WorkerTenantScope) {
       return orchestrator.runNextWorkerDispatch({
