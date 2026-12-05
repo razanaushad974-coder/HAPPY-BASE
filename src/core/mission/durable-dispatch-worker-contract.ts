@@ -541,7 +541,7 @@ export async function dispatchClaimedOutboxItem(
     return { status: "RECONCILIATION_REQUIRED", reason: "CLAIMED_DISPATCH_BINDING_INVALID" };
   }
 
-  if (!provider.providerId.trim() || provider.supportsIdempotencyKeys !== true) {
+  if (typeof provider.providerId !== "string" || !provider.providerId.trim() || provider.supportsIdempotencyKeys !== true) {
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_IDEMPOTENCY_NOT_GUARANTEED" };
   }
 
