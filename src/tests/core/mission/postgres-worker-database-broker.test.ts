@@ -123,6 +123,12 @@ async function run() {
     Object.isFrozen(dispatchNested) && Object.isFrozen(dispatchItems) &&
     Object.isFrozen(dispatchItems[0]),
     "enqueueDispatch must return a recursively immutable typed outbox snapshot");
+  assert(dispatch.payload !== outboxRow.payload &&
+    dispatchNested !== outboxRow.payload.nested &&
+    dispatchItems !== outboxRow.payload.items &&
+    dispatchItems[0] !== outboxRow.payload.items[0] &&
+    !Object.isFrozen(outboxRow.payload.nested),
+    "database JSON must be defensively copied without freezing or sharing driver-owned objects");
 
   const nextDispatch = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(nextDispatch !== null && nextDispatch.outboxId === "outbox-1",
