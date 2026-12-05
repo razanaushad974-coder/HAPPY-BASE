@@ -133,6 +133,41 @@ async function main(): Promise<void> {
     throw new Error("A connection switched into another role must be denied.");
   }
 
+  const callbackFailurePool = new FakeWorkerPool();
+  const callbackFailureSessions = new PostgresWorkerDatabaseSessionProvider(callbackFailurePool, {
+    expectedLoginRole: "happy_worker_dispatch",
+  });
+  let callbackFailureDenied = false;
+  try {
+    await callbackFailureSessions.withTransaction(async () => {
+      throw new Error("simulated broker operation failure");
+    });
+  } catch (error) {
+    callbackFailureDenied = error instanceof WorkerDatabaseSessionError &&
+      error.code === "WORKER_DATABASE_SESSION_FAILED";
+  }
+  const callbackFailureClient = callbackFailurePool.clients[0];
+  const callbackFailureSql = callbackFailureClient.statements.map((entry) => entry.sql);
+  if (!callbackFailureDenied ||
+      !callbackFailureSql.includes("ROLLBACK") ||
+      callbackFailureSql.includes("COMMIT") ||
+      !callbackFailureClient.released) {
+    throw new Error("Failed worker operation must roll back and release its pooled connection.");
+  }
+
+  let invalidTimeoutDenied = false;
+  try {
+    new PostgresWorkerDatabaseSessionProvider(new FakeWorkerPool(), {
+      expectedLoginRole: "happy_worker_dispatch",
+      statementTimeoutMs: 0,
+    });
+  } catch (error) {
+    invalidTimeoutDenied = error instanceof RangeError;
+  }
+  if (!invalidTimeoutDenied) {
+    throw new Error("A non-positive worker statement timeout must be rejected.");
+  }
+
   console.log("PostgreSQL worker database session contract: PASS (fake pool; no live PostgreSQL)");
   console.log({
     dedicatedLoginRoleRequired: true,
