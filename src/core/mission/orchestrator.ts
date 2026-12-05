@@ -59,6 +59,7 @@ export function assertSchedulerTenantSnapshotIntegrity(
       record.organizationId !== scope.organizationId ||
       record.workspaceId !== scope.workspaceId ||
       record.userId !== scope.userId ||
+      record.entityType !== "MISSION" ||
       !Number.isSafeInteger(record.version) || record.version < 1 ||
       !mission || typeof mission !== "object" ||
       record.id !== mission.id || typeof mission.id !== "string" || !mission.id.trim() ||
@@ -82,6 +83,7 @@ export function assertSchedulerTenantSnapshotIntegrity(
       record.organizationId !== scope.organizationId ||
       record.workspaceId !== scope.workspaceId ||
       record.userId !== scope.userId ||
+      record.entityType !== "TASK" ||
       !Number.isSafeInteger(record.version) || record.version < 1 ||
       !task || typeof task !== "object" ||
       record.id !== task.id || typeof task.id !== "string" || !task.id.trim() ||
