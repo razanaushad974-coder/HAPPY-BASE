@@ -1,10 +1,12 @@
-import type { DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
 import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 
 export type DurableWorkerIteration =
   | DurableDispatchPollResult
   | WorkerRuntimeComposition
-  | { readonly status: "NO_READY_TASK" };
+  | ApprovedTaskEnqueueResult
+  | { readonly status: "NO_READY_TASK" }
+  | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" };
 
 export interface DurableWorkerLoopOptions {
   /** One bounded worker iteration. It must use the dedicated worker runtime. */
