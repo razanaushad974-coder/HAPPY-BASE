@@ -193,7 +193,7 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
     capability: row.capability as ExecutionRequest["capability"],
     action: row.action,
     input: immutableJsonRecord(row.input),
-    ...(row.targetReference ? { targetReference: immutableJsonRecord(row.targetReference) as ExecutionRequest["targetReference"] } : {}),
+    ...(row.targetReference ? { targetReference: immutableJsonRecord(row.targetReference) as unknown as ExecutionRequest["targetReference"] } : {}),
     requiresApproval: true,
     approved: true,
     risk: "HIGH",
