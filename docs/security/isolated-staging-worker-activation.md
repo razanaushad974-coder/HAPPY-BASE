@@ -62,12 +62,13 @@ Disable the worker principal and tenant grants first, stop the worker service, t
 
 ## Current verified boundary
 
-Latest source commit verified: `0d92bd748acbfee696d309d3253464458acda138` on `agent/happy-completion-hardening-20261204`.
+Latest source commit verified: `000aac4d34b9ebba48501f53c3516cea40dcba3d` on `agent/happy-completion-hardening-20261204`.
 
-- Security validation workflow: **completed successfully** on commit `0d92bd7`.
-- PostgreSQL security integration workflow: **completed successfully** on commit `0d92bd7`.
-- Hosted staging Supabase project check: **0 migrations**, **0 tables** across the checked `public` and `private` schemas. Security, performance, and health checks completed with no reported findings at the time of inspection.
-- Vercel Preview lookup for commit `0d92bd7`: **no matching deployment found**. The project's latest READY deployment is an older build and must not be treated as this commit's deployment.
+- HAPPY security validation workflow #2213: **SUCCESS** on commit `000aac4`.
+- HAPPY PostgreSQL security integration workflow #967: **SUCCESS** on commit `000aac4`.
+- `happy-base` Vercel Preview deployment: **READY**, deployment `dpl_Bbcwotg9maUfrPwvsCd1X5HtpiFy`, immutable URL: https://happy-base-1vh20rlxs-razanaushad974-3236s-projects.vercel.app
+- Preview smoke checks: `/`, `/login`, `/workspace`, and `/founder` returned HTTP 200; protected workspace/founder pages resolved to `/login` without a session. `/api/founder/tenants` returned HTTP 401 `UNAUTHENTICATED` without a session. `/api/founder/dashboard` returned HTTP 405 for GET, as expected for its POST-only contract. No authenticated dashboard or tenant-discovery flow was exercised.
+- Hosted staging Supabase project: **ACTIVE_HEALTHY**, PostgreSQL 17.12; **0 application migrations**, **0 tables** across the checked `public` and `private` schemas, and **0 `happy_%` roles** at the time of inspection. Security, performance, and health checks completed with no reported findings at that time.
 - AWS/ECS: no AWS infrastructure-management access is connected to this execution environment; no AWS resources or ECS worker were provisioned.
 
-These checks prove the source commit's GitHub Actions results and the stated point-in-time hosted project/deployment observations only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, Vercel OIDC configuration, provider idempotency, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
+These checks prove the source commit's GitHub Actions results, unauthenticated preview smoke checks, and the stated point-in-time hosted project observations only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, authenticated Founder Dashboard behavior, Vercel OIDC configuration, provider idempotency, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
