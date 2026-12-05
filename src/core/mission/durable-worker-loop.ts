@@ -25,6 +25,14 @@ export type DurableWorkerLoopResult =
   | {
       readonly status: "STOPPED";
       readonly reason: "ABORTED" | "IDENTITY_OR_DATABASE_NOT_CONNECTED" | "WORKER_IDENTITY_DENIED";
+    }
+  | {
+      readonly status: "STOPPED";
+      readonly reason: "SCHEDULER_SCAN_LIMIT_REACHED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
+      readonly missionsScanned: number;
+      readonly tasksScanned: number;
       readonly iterations: number;
       readonly consecutiveFailures: number;
     }
@@ -105,6 +113,16 @@ export async function runDurableWorkerLoop(
 
     if (result.status === "NOT_CONNECTED") {
       return { status: "STOPPED", reason: "IDENTITY_OR_DATABASE_NOT_CONNECTED", iterations, consecutiveFailures };
+    }
+    if (result.status === "SCHEDULER_SCAN_LIMIT_REACHED") {
+      return {
+        status: "STOPPED",
+        reason: "SCHEDULER_SCAN_LIMIT_REACHED",
+        iterations,
+        consecutiveFailures,
+        missionsScanned: result.missionsScanned,
+        tasksScanned: result.tasksScanned,
+      };
     }
     if (result.status === "DENIED") {
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
