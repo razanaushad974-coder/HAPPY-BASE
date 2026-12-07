@@ -61,28 +61,30 @@ export function createVercelPostgresHappyWorker(input: {
         workspaceId: workerScope.workspaceId,
         userId: workerScope.userId,
       };
+      const dispatch = resolveProvider(workerScope);
       return orchestrator.runNextReadyMissionTaskDispatch({
         persistence: input.tenantPersistence,
         scope,
         tenantScope: workerScope,
         ownerId: randomUUID(),
         leaseMilliseconds,
-        provider: input.provider,
-        ...(input.reconciliationProvider
-          ? { reconciliationProvider: input.reconciliationProvider }
+        provider: dispatch.provider,
+        ...(dispatch.reconciliationProvider
+          ? { reconciliationProvider: dispatch.reconciliationProvider }
           : {}),
       });
     },
 
     /** Claims at most one already-enqueued outbox item for this tenant. */
     runOnePendingDispatch(workerScope: WorkerTenantScope) {
+      const dispatch = resolveProvider(workerScope);
       return orchestrator.runNextWorkerDispatch({
         tenantScope: workerScope,
         ownerId: randomUUID(),
         leaseMilliseconds,
-        provider: input.provider,
-        ...(input.reconciliationProvider
-          ? { reconciliationProvider: input.reconciliationProvider }
+        provider: dispatch.provider,
+        ...(dispatch.reconciliationProvider
+          ? { reconciliationProvider: dispatch.reconciliationProvider }
           : {}),
       });
     },
