@@ -12,7 +12,7 @@ Status: design decision / implementation gate. This document does not authorize 
 
 ## AWS workload identity decision
 
-ECS task metadata and environment variables are not sufficient identity evidence. The AWS runtime must obtain credentials from the AWS SDK default credential provider chain in the ECS task environment and make an AWS SigV4-authenticated STS GetCallerIdentity request.
+ECS task metadata and environment variables are not sufficient identity evidence. The AWS runtime reads only the ECS agent's `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` endpoint at `169.254.170.2`, obtains short-lived task-role credentials, and signs an STS GetCallerIdentity request with SigV4 using Node's built-in crypto. It rejects static AWS key variables, web-identity/profile sources, and caller-controlled full credential URIs. This intentionally avoids adding an AWS SDK credential-provider chain whose fallback order could silently select a different principal.
 
 The verifier must fail closed unless all of the following are true:
 
@@ -28,24 +28,24 @@ The stable worker principal should be derived from the exact approved IAM role i
 
 ### Identity-contract integration requirement
 
-The current TrustedWorkerIdentityProvider consumes JWT/OIDC claims and applies a private runtime attestation. AWS STS is not a JWT issuer. Do not fabricate JWT claims or pass unsigned STS-shaped JSON through JwksOidcWorkerCredentialVerifier.
+The current TrustedWorkerIdentityProvider consumes verified claims and applies a private runtime attestation. AWS STS is not a JWT issuer. Do not fabricate JWTs or pass unsigned STS-shaped JSON through JwksOidcWorkerCredentialVerifier. The AWS-only source/verifier is private to its factory and receives the STS result only from the SigV4 client.
 
 Implement a separate AWS identity provider behind the existing TrustedWorkerIdentityResolver contract. Its construction path must produce the same non-forgeable verified-identity attestation only after successful STS verification. Keep the attestation issuer internal to trusted identity implementation code; do not expose a general public helper that lets arbitrary callers mint verified identities. Add tests proving unverified objects and failed STS calls cannot compose a worker runtime.
 
 ## PostgreSQL pool requirements
 
-- Add node-postgres `pg` as an explicit runtime dependency and lockfile entry only with a tested implementation.
+- Use the pinned `postgres` (postgres.js) runtime dependency and lockfile entry through the narrow `PgPoolLike` adapter; do not expose its general SQL API to worker code.
 - Construct the pool from server-only secret configuration; never put credentials in source, logs, task definitions, or public environment variables.
 - Require TLS certificate verification; do not use `rejectUnauthorized: false`.
 - Use the dedicated `happy_worker_*` LOGIN role and a narrowly scoped database endpoint.
-- Set bounded connection, idle, statement, and idle-transaction timeouts; cap pool size and configure bounded connection lifetime.
+- Set bounded connection and idle timeouts and cap pool size; the worker session provider applies bounded statement and idle-transaction timeouts. Connection lifetime policy remains a deployment review item.
 - On every broker transaction, retain the existing check that PostgreSQL reports both `session_user` and `current_user` equal to the configured dedicated LOGIN.
 - On startup, perform a read-only principal probe. A mismatch must stop the process before tenant discovery or task execution.
 - Handle pool errors, connection release, and graceful pool shutdown. Never retry an ambiguous external side effect from the pool layer.
 
 ## Worker process and ECS packaging
 
-- Build a server-only Node entrypoint that composes the AWS identity provider, PostgreSQL pool, existing worker runtime, and `runDurableWorkerLoop`.
+- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, and AWS ECS/PostgreSQL runtime composition now exist on the isolated PR branch. A server-only Node process entrypoint, graceful shutdown integration, Docker image, and ECS task definition remain unimplemented.
 - Use AbortSignal for SIGTERM/SIGINT; stop polling, allow bounded in-flight work to settle, then close the pool.
 - Preserve the existing bounded polling, failure backoff, tenant-scope rotation, outbox-first recovery, lease fencing, invocation ledger, and reconciliation behavior.
 - Add a multi-stage non-root Docker image, pinned runtime/base image, health/startup checks, and a minimal ECS task definition.
@@ -55,14 +55,14 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 ## Required automated tests
 
-1. STS valid exact role/account -> verified identity.
+1. STS valid exact role/account -> verified identity; SigV4 signature headers and ECS credential endpoint are asserted.
 2. Wrong account, wrong role, IAM user, wrong partition/region, malformed response -> denied.
-3. STS timeout, credential-provider failure, throttling, and network failure -> denied; no fallback identity.
+3. STS timeout, credential endpoint failure, throttling, and network failure -> denied; no fallback identity.
 4. Caller-controlled environment/metadata values cannot alter role, account, environment, or capabilities.
 5. A plain object cannot pass the verified-identity attestation check.
 6. Revoked registry principal or downgraded capability is denied on the next broker call.
 7. Pool startup fails closed for wrong `session_user` or `current_user`.
-8. TLS verification is mandatory; pool errors and release paths are covered.
+8. TLS verification is mandatory; pool errors and release paths are covered; postgres.js adapter is typechecked.
 9. SIGTERM stops new polls, bounds shutdown, and closes the pool.
 10. End-to-end disposable PostgreSQL tests cover tenant isolation, CONTROL/VERIFY separation, invocation idempotency, fencing, crash recovery, and reconciliation.
 
@@ -70,7 +70,7 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not provision AWS policies, task definitions, services, secrets, or network resources; and do not deploy or merge until:
 
-- implementation and lockfile changes are reviewed;
+- implementation and lockfile changes are reviewed; the SigV4 STS and postgres.js adapters have disposable tests; the process entrypoint and Docker/ECS packaging remain open;
 - all unit, integration, typecheck, lint, build, and security tests pass;
 - the exact hosted schema and role/grant model have been read-only audited;
 - a dedicated LOGIN is provisioned through an explicitly approved change;
