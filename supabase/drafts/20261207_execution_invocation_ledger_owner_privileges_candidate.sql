@@ -12,6 +12,8 @@ begin;
 -- call the DB-derived worker-scope policy, and lock/update the already
 -- DISPATCHED outbox row through the scheduler's existing CONTROL policy.
 grant usage on schema private, public to happy_worker_scheduler_rpc_owner;
+-- Temporary CREATE is needed for ALTER TABLE/ALTER FUNCTION OWNER below.
+grant create on schema private to happy_worker_scheduler_rpc_owner;
 grant execute on function private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   to happy_worker_scheduler_rpc_owner;
 
@@ -78,6 +80,21 @@ create policy happy_execution_invocation_owner_control_update
     and completed_at is not null
   );
 
+-- VERIFY-only lookups use FOR SHARE. This lock-only UPDATE policy permits the
+-- row lock but its false WITH CHECK prevents any actual row mutation.
+drop policy if exists happy_execution_invocation_owner_verify_lock
+  on private.happy_execution_invocations;
+create policy happy_execution_invocation_owner_verify_lock
+  on private.happy_execution_invocations
+  for update to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'VERIFY'
+    )
+    and status in ('IN_PROGRESS','COMPLETED')
+  )
+  with check (false);
+
 -- No DELETE policy exists. The append-only trigger remains an independent
 -- guard. No worker LOGIN receives direct relation privileges.
 grant select on private.happy_execution_invocations
@@ -133,8 +150,6 @@ $assert$;
 
 -- Transfer the SECURITY DEFINER entrypoints to the NOLOGIN owner. PostgreSQL
 -- requires temporary CREATE on the containing schema for ALTER OWNER.
-grant create on schema private to happy_worker_scheduler_rpc_owner;
-
 alter function private.happy_worker_claim_execution_invocation(
   uuid,uuid,uuid,uuid,uuid,text,text,text,text
 ) owner to happy_worker_scheduler_rpc_owner;
