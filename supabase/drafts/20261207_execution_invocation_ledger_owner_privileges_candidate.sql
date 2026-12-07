@@ -2,8 +2,9 @@
 -- Apply only after the worker registry + scheduler owner candidates have been
 -- independently reviewed and replayed in disposable PostgreSQL.
 -- Reuses happy_worker_scheduler_rpc_owner: an existing NOLOGIN,
--- NOINHERIT, NOSUPERUSER, NOBYPASSRLS function owner. No worker LOGIN owns
--- this table or any SECURITY DEFINER function.
+-- NOINHERIT, NOSUPERUSER, NOBYPASSRLS function owner. The table remains owned
+-- by the migration/table owner; the function owner receives column-scoped
+-- DML grants and is constrained by FORCE RLS. No worker LOGIN owns either.
 -- DO NOT APPLY to hosted/shared/production Supabase.
 
 begin;
@@ -17,10 +18,8 @@ grant create on schema private to happy_worker_scheduler_rpc_owner;
 grant execute on function private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   to happy_worker_scheduler_rpc_owner;
 
--- The same NOLOGIN role owns the ledger relation. FORCE RLS ensures even the
--- relation owner is constrained by the explicit policies below.
-alter table private.happy_execution_invocations
-  owner to happy_worker_scheduler_rpc_owner;
+-- Keep the table under its migration/table owner. The SECURITY DEFINER role
+-- is not the relation owner and therefore cannot bypass RLS through ownership.
 alter table private.happy_execution_invocations
   force row level security;
 
@@ -108,9 +107,8 @@ grant update (status, observation, completed_at, updated_at)
   on private.happy_execution_invocations
   to happy_worker_scheduler_rpc_owner;
 
--- The table owner already owns the relation; this assertion rejects accidental
--- API/worker grants and verifies the SECURITY DEFINER owner is not a login or
--- an RLS bypass principal.
+-- Verify that the SECURITY DEFINER owner is not a login or RLS bypass role,
+-- and that API/worker LOGINs have no direct table grants.
 do $assert$
 declare
   v_owner record;
@@ -159,9 +157,6 @@ alter function private.happy_worker_complete_execution_invocation(
 alter function private.happy_worker_lookup_execution_invocation(
   uuid,uuid,uuid,uuid,text,text
 ) owner to happy_worker_scheduler_rpc_owner;
-alter function private.happy_guard_execution_invocation()
-  owner to happy_worker_scheduler_rpc_owner;
-
 revoke create on schema private from happy_worker_scheduler_rpc_owner;
 
 -- Keep public/API roles and service_role without EXECUTE. The separate
