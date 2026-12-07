@@ -1,64 +1,34 @@
--- HAPPY restricted SECURITY DEFINER owner-role bootstrap (DESIGN DRAFT ONLY).
--- Apply before the worker principal registry candidate so its RLS policies
--- can target happy_worker_registry_owner. This creates NOLOGIN roles only;
--- it creates no LOGINs, passwords, memberships, tenant grants, or API access.
-
-begin;
-
-do $roles$
-begin
-  if not exists (select 1 from pg_catalog.pg_roles where rolname = 'happy_worker_registry_owner') then
-    create role happy_worker_registry_owner
-      nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
-  end if;
-
-  if not exists (select 1 from pg_catalog.pg_roles where rolname = 'happy_worker_scheduler_rpc_owner') then
-    create role happy_worker_scheduler_rpc_owner
-      nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
-  end if;
-end
-$roles$;
-
-do $assert_roles$
-declare
-  v_role record;
-begin
-  for v_role in
-    select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb,
-           rolcreaterole, rolreplication, rolbypassrls
-      from pg_catalog.pg_roles
-     where rolname in (
-       'happy_worker_registry_owner',
-       'happy_worker_scheduler_rpc_owner'
-     )
-  loop
-    if v_role.rolcanlogin
-       or v_role.rolinherit
-       or v_role.rolsuper
-       or v_role.rolcreatedb
-       or v_role.rolcreaterole
-       or v_role.rolreplication
-       or v_role.rolbypassrls then
-      raise exception 'HAPPY_WORKER_FUNCTION_OWNER_ROLE_NOT_RESTRICTED: %', v_role.rolname;
-    end if;
-
-    if exists (
-      select 1
-        from pg_catalog.pg_auth_members m
-        join pg_catalog.pg_roles granted_role on granted_role.oid = m.roleid
-        join pg_catalog.pg_roles member_role on member_role.oid = m.member
-       where granted_role.rolname = v_role.rolname
-          or member_role.rolname = v_role.rolname
-    ) then
-      raise exception 'HAPPY_WORKER_FUNCTION_OWNER_ROLE_HAS_MEMBERSHIP: %', v_role.rolname;
-    end if;
-  end loop;
-
-  if (select count(*) from pg_catalog.pg_roles
-       where rolname in ('happy_worker_registry_owner','happy_worker_scheduler_rpc_owner')) <> 2 then
-    raise exception 'HAPPY_WORKER_FUNCTION_OWNER_ROLE_MISSING';
-  end if;
-end
-$assert_roles$;
-
-commit;
+-- SUPERSEDED ASSERTION ONLY.
+-- Canonical NOLOGIN owner roles are provisioned by migrations:
+--   20261124122934_0003_worker_registry_owner_role.sql
+--   20261124122940_0006_worker_scheduler_owner_role.sql
+-- Do not create or re-own these roles in a second candidate.
+BEGIN;
+DO $assert$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT rolname,rolcanlogin,rolinherit,rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls
+    FROM pg_catalog.pg_roles
+    WHERE rolname IN ('happy_worker_registry_owner','happy_worker_scheduler_rpc_owner')
+  LOOP
+    IF r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolcreatedb
+       OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls THEN
+      RAISE EXCEPTION 'HAPPY_CANONICAL_WORKER_OWNER_ROLE_UNSAFE: %',r.rolname;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles granted_role ON granted_role.oid=m.roleid
+      JOIN pg_catalog.pg_roles member_role ON member_role.oid=m.member
+      WHERE granted_role.rolname=r.rolname AND member_role.rolname='postgres'
+    ) THEN
+      RAISE EXCEPTION 'HAPPY_CANONICAL_OWNER_ROLE_NOT_GRANTED_TO_MIGRATION_EXECUTOR: %',r.rolname;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_catalog.pg_roles
+      WHERE rolname IN ('happy_worker_registry_owner','happy_worker_scheduler_rpc_owner')) <> 2 THEN
+    RAISE EXCEPTION 'HAPPY_CANONICAL_WORKER_OWNER_ROLE_MISSING';
+  END IF;
+END
+$assert$;
+COMMIT;
