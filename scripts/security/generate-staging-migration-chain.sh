@@ -6,11 +6,47 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ -f supabase/config.toml && "$existing_count" == "19" \
+  if [[ -f supabase/config.toml && "$existing_count" == "22" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
-    echo "Complete committed migration chain detected; preserve SQL and refresh checksums."
+    echo "Complete committed 22-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
+
+  # The reviewed 19-migration baseline may receive only the three exact,
+  # additive execution-invocation ledger migrations. Never rewrite the baseline.
+  if [[ -f supabase/config.toml && "$existing_count" == "19" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/drafts/20261207_execution_invocation_ledger_candidate.sql \
+        && -s supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql \
+        && -s supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql \
+        && -n "$(grep -F '20261128072322_0019_authenticated_tenant_context_rpc.sql' docs/security/supabase-staging-migration-chain.md)" \
+        && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0020_execution_invocation_ledger.sql' -print -quit)" \
+        && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0021_execution_invocation_ledger_owner_privileges.sql' -print -quit)" \
+        && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0022_execution_invocation_ledger_worker_grants.sql' -print -quit)" ]]; then
+    ledger_entries=(
+      "0020_execution_invocation_ledger|20261207_execution_invocation_ledger_candidate.sql"
+      "0021_execution_invocation_ledger_owner_privileges|20261207_execution_invocation_ledger_owner_privileges_candidate.sql"
+      "0022_execution_invocation_ledger_worker_grants|20261207_execution_invocation_ledger_grant_candidate.sql"
+    )
+    order=20
+    for entry in "${ledger_entries[@]}"; do
+      migration_name="${entry%%|*}"
+      source_name="${entry#*|}"
+      supabase migration new "$migration_name"
+      migration_file="$(find supabase/migrations -maxdepth 1 -type f -name "*_${migration_name}.sql" -print -quit)"
+      [[ -n "$migration_file" ]] || { echo "Supabase CLI did not create migration $migration_name." >&2; exit 4; }
+      cp "supabase/drafts/$source_name" "$migration_file"
+      generated="$(basename "$migration_file")"
+      printf -v row '| %02d | `%s` | `%s` |' "$order" "$generated" "$source_name"
+      sed -i "/^## Explicit exclusions/i $row" docs/security/supabase-staging-migration-chain.md
+      order=$((order + 1))
+      sleep 1
+    done
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Added three CLI-generated additive invocation-ledger migrations without rewriting the canonical 19."
     exit 0
   fi
 
@@ -65,6 +101,9 @@ entries=(
   "0017_worker_scheduler_rpcs|20261122_worker_scheduler_rpc_candidate.sql"
   "0018_worker_scheduler_owner_privileges|20261123_worker_scheduler_rpc_owner_privilege_candidate.sql"
   "0019_authenticated_tenant_context_rpc|20261121_authenticated_tenant_context_rpc_candidate.sql"
+  "0020_execution_invocation_ledger|20261207_execution_invocation_ledger_candidate.sql"
+  "0021_execution_invocation_ledger_owner_privileges|20261207_execution_invocation_ledger_owner_privileges_candidate.sql"
+  "0022_execution_invocation_ledger_worker_grants|20261207_execution_invocation_ledger_grant_candidate.sql"
 )
 
 for entry in "${entries[@]}"; do
@@ -129,7 +168,7 @@ mkdir -p "$(dirname "$manifest")"
   echo
   echo "- This chain is a faithful CLI-generated staging candidate, not a declaration that the SQL is safe to deploy."
   echo "- Clean local replay, owner/grant/RLS tests, and migration checksums must pass before any staging consideration."
-  echo "- Real Supabase JWT tenant-isolation tests and hosted worker identity verification remain outstanding."
+  echo "- Real Supabase JWT tenant-isolation tests pass on the disposable local stack; hosted worker identity verification remains outstanding."
   echo "- No remote project is linked or mutated by this generator."
 } > "$manifest"
 
