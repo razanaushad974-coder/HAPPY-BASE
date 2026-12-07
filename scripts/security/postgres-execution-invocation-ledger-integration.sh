@@ -12,11 +12,15 @@ done
 
 psql=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1)
 
-ROLE_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_roles_candidate.sql"
-REGISTRY_SQL="$ROOT_DIR/supabase/drafts/20261122_worker_principal_registry_candidate.sql"
-REGISTRY_OWNER_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_privileges_candidate.sql"
-for sql_file in "$ROLE_SQL" "$REGISTRY_SQL" "$REGISTRY_OWNER_SQL" "$LEDGER_SQL" "$OWNER_SQL" "$GRANTS_SQL"; do
-  [[ -f "$sql_file" ]] || { echo "Missing worker/ledger SQL draft: $sql_file" >&2; exit 1; }
+MIGRATIONS="$ROOT_DIR/supabase/migrations"
+ROLE_ASSERT_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_roles_candidate.sql"
+REGISTRY_OWNER_ASSERT_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_privileges_candidate.sql"
+MIGRATION_0003="$MIGRATIONS/20261124122934_0003_worker_registry_owner_role.sql"
+MIGRATION_0006="$MIGRATIONS/20261124122940_0006_worker_scheduler_owner_role.sql"
+MIGRATION_0015="$MIGRATIONS/20261124122957_0015_worker_principal_registry.sql"
+MIGRATION_0016="$MIGRATIONS/20261124122959_0016_worker_registry_owner_privileges.sql"
+for sql_file in "$MIGRATION_0003" "$MIGRATION_0006" "$MIGRATION_0015" "$MIGRATION_0016" "$ROLE_ASSERT_SQL" "$REGISTRY_OWNER_ASSERT_SQL" "$LEDGER_SQL" "$OWNER_SQL" "$GRANTS_SQL"; do
+  [[ -f "$sql_file" ]] || { echo "Missing canonical migration/ledger SQL: $sql_file" >&2; exit 1; }
 done
 
 # This step runs after other PostgreSQL harnesses in the same disposable CI
@@ -102,10 +106,15 @@ end
 $roles$;
 SQL
 
-# The real role-bootstrap and registry candidates are now applied; the CI
-# harness no longer supplies a substitute tenant-scope policy function.
-"${psql[@]}" -f "$ROLE_SQL"
-"${psql[@]}" -f "$REGISTRY_SQL"
+# Apply the canonical role and worker-registry migrations from the
+# 19-migration staging chain. The following two draft files are assertions
+# only; they must not create roles or redefine/transfer the tenant helper.
+"${psql[@]}" -f "$MIGRATION_0003"
+"${psql[@]}" -f "$MIGRATION_0006"
+"${psql[@]}" -f "$MIGRATION_0015"
+"${psql[@]}" -f "$MIGRATION_0016"
+"${psql[@]}" -f "$ROLE_ASSERT_SQL"
+"${psql[@]}" -f "$REGISTRY_OWNER_ASSERT_SQL"
 
 "${psql[@]}" <<'SQL'
 insert into private.happy_worker_principal_registry (
@@ -152,6 +161,26 @@ create table public.happy_execution_dispatch_outbox (
 alter table public.happy_execution_dispatch_outbox enable row level security;
 alter table public.happy_execution_dispatch_outbox force row level security;
 
+-- Fixture-equivalent of the canonical migration 0018 CONTROL outbox policy.
+-- The production candidate reuses migration 0018 instead of adding a duplicate.
+create policy happy_worker_scheduler_outbox_control_select
+  on public.happy_execution_dispatch_outbox
+  for select to happy_worker_scheduler_rpc_owner
+  using (private.happy_worker_tenant_scope_policy(
+    organization_id,workspace_id,user_id,'CONTROL'
+  ));
+create policy happy_worker_scheduler_outbox_control_update
+  on public.happy_execution_dispatch_outbox
+  for update to happy_worker_scheduler_rpc_owner
+  using (private.happy_worker_tenant_scope_policy(
+    organization_id,workspace_id,user_id,'CONTROL'
+  ) and status in ('PENDING','DISPATCHED'))
+  with check (private.happy_worker_tenant_scope_policy(
+    organization_id,workspace_id,user_id,'CONTROL'
+  ) and status in ('DISPATCHED','ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED'));
+grant select on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
+grant update (status) on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
+
 insert into public.happy_execution_dispatch_outbox (
  outbox_id,organization_id,workspace_id,user_id,mission_id,task_id,
  execution_request_id,idempotency_key,payload_digest,payload,status
@@ -162,9 +191,8 @@ insert into public.happy_execution_dispatch_outbox (
  ('80000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003','mission-4','task-4','request-4','key-4','sha256:'||repeat('d',64),'{"id":"request-4","missionId":"mission-4","taskId":"task-4"}','DISPATCHED');
 SQL
 
-# Apply the actual least-privilege function-owner setup and DB-derived policy
-# before exercising the ledger's RLS policies and SECURITY DEFINER RPCs.
-"${psql[@]}" -f "$REGISTRY_OWNER_SQL"
+# Apply the invocation-ledger delta using the tenant helper and owner roles
+# already established by canonical migrations 0015/0016.
 "${psql[@]}" -f "$LEDGER_SQL"
 "${psql[@]}" -f "$OWNER_SQL"
 "${psql[@]}" -f "$GRANTS_SQL"
