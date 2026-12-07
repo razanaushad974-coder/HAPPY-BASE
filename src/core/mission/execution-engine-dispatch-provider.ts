@@ -30,6 +30,7 @@ export type ExecutionLedgerClaim =
  */
 export interface ExecutionInvocationLedger {
   claim(input: {
+    outboxId: string;
     idempotencyKey: string;
     payloadDigest: string;
     requestId: string;
@@ -67,12 +68,13 @@ export class ExecutionEngineDispatchProvider
 
   async dispatch(
     request: ExecutionRequest,
-    options: { idempotencyKey: string },
+    options: { idempotencyKey: string; outboxId: string },
   ): Promise<ProviderDispatchObservation> {
     if (
       !request || typeof request !== "object" ||
       typeof options?.idempotencyKey !== "string" ||
       !options.idempotencyKey.trim() ||
+      typeof options?.outboxId !== "string" || !options.outboxId.trim() ||
       request.requiresApproval !== true ||
       request.approved !== true ||
       request.risk !== "HIGH"
@@ -83,6 +85,7 @@ export class ExecutionEngineDispatchProvider
     const payloadDigest = createExecutionPayloadDigest(request);
     const providerRequestId = this.providerRequestId(options.idempotencyKey);
     const claim = await this.ledger.claim({
+      outboxId: options.outboxId,
       idempotencyKey: options.idempotencyKey,
       payloadDigest,
       requestId: request.id,
