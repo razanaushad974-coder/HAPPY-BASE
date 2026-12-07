@@ -62,6 +62,7 @@ class TestLedger implements ExecutionInvocationLedger {
   }
 
   async complete(input: {
+    outboxId: string;
     idempotencyKey: string;
     payloadDigest: string;
     claimToken: string;
