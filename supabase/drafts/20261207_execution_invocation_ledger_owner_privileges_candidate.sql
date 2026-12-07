@@ -191,7 +191,6 @@ begin
     RAISE EXCEPTION 'EXECUTION_INVOCATION_DIRECT_TABLE_GRANT_DETECTED';
   END IF;
 
-  end if;
 end
 $assert$;
 
