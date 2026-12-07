@@ -368,7 +368,7 @@ export async function runNextDurableDispatch(input: {
           );
         });
         const observation = await Promise.race([
-          input.provider.dispatch(providerRequest, options),
+          input.provider.dispatch(providerRequest, { ...options, outboxId: outbox.outboxId }),
           timeout,
         ]);
         if (heartbeatInFlight) await heartbeatInFlight;
