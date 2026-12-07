@@ -12,13 +12,61 @@ done
 
 psql=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1)
 
+ROLE_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_roles_candidate.sql"
+REGISTRY_SQL="$ROOT_DIR/supabase/drafts/20261122_worker_principal_registry_candidate.sql"
+REGISTRY_OWNER_SQL="$ROOT_DIR/supabase/drafts/20261207_worker_function_owner_privileges_candidate.sql"
+for sql_file in "$ROLE_SQL" "$REGISTRY_SQL" "$REGISTRY_OWNER_SQL" "$LEDGER_SQL" "$OWNER_SQL" "$GRANTS_SQL"; do
+  [[ -f "$sql_file" ]] || { echo "Missing worker/ledger SQL draft: $sql_file" >&2; exit 1; }
+done
+
 # This step runs after other PostgreSQL harnesses in the same disposable CI
-# database. Reset only the private schema and this test's outbox fixture so
-# role/registry state from earlier harnesses cannot leak into these assertions.
+# database. Reset only private worker state and this test's outbox fixture.
 "${psql[@]}" <<'SQL'
 drop schema if exists private cascade;
 create schema private;
 drop table if exists public.happy_execution_dispatch_outbox cascade;
+create schema if not exists auth;
+create table if not exists auth.users (id uuid primary key);
+
+create table private.organizations (
+  organization_id uuid primary key,
+  status text not null
+);
+create table private.workspaces (
+  organization_id uuid not null,
+  workspace_id uuid not null,
+  status text not null,
+  primary key (organization_id, workspace_id)
+);
+create table private.organization_memberships (
+  organization_id uuid not null,
+  user_id uuid not null references auth.users(id),
+  status text not null,
+  role text not null,
+  primary key (organization_id, user_id)
+);
+create table private.workspace_memberships (
+  organization_id uuid not null,
+  workspace_id uuid not null,
+  user_id uuid not null references auth.users(id),
+  status text not null,
+  role text not null,
+  primary key (organization_id, workspace_id, user_id),
+  foreign key (organization_id, workspace_id)
+    references private.workspaces(organization_id, workspace_id)
+);
+
+insert into auth.users(id)
+values ('30000000-0000-4000-8000-000000000003')
+on conflict do nothing;
+insert into private.organizations values
+ ('10000000-0000-4000-8000-000000000001','ACTIVE');
+insert into private.workspaces values
+ ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','ACTIVE');
+insert into private.organization_memberships values
+ ('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000003','ACTIVE','MEMBER');
+insert into private.workspace_memberships values
+ ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003','ACTIVE','MEMBER');
 SQL
 
 "${psql[@]}" <<'SQL'
@@ -52,90 +100,37 @@ begin
 exception when duplicate_object then null;
 end
 $roles$;
-do $roles$
-begin
-  create role happy_worker_scheduler_rpc_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
-exception when duplicate_object then null;
-end
-$roles$;
+SQL
 
-create schema if not exists private;
-revoke usage on schema private from happy_worker_dispatch, happy_worker_verify;
+# The real role-bootstrap and registry candidates are now applied; the CI
+# harness no longer supplies a substitute tenant-scope policy function.
+"${psql[@]}" -f "$ROLE_SQL"
+"${psql[@]}" -f "$REGISTRY_SQL"
 
-create table private.happy_worker_principal_registry (
-  worker_principal_id uuid primary key,
-  db_login_role text not null unique,
-  capabilities text[] not null,
-  enabled boolean not null,
-  activated_at timestamptz,
-  revoked_at timestamptz
-);
-create table private.happy_worker_tenant_grants (
-  worker_principal_id uuid not null,
-  organization_id uuid not null,
-  workspace_id uuid not null,
-  user_id uuid not null,
-  capabilities text[] not null,
-  enabled boolean not null,
-  primary key (worker_principal_id, organization_id, workspace_id, user_id)
-);
-insert into private.happy_worker_principal_registry values
- ('60000000-0000-4000-8000-000000000006','happy_worker_dispatch',array['CONTROL'],true,clock_timestamp(),null),
- ('70000000-0000-4000-8000-000000000007','happy_worker_verify',array['VERIFY'],true,clock_timestamp(),null);
-insert into private.happy_worker_tenant_grants values
- ('60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',array['CONTROL'],true),
- ('70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',array['VERIFY'],true);
+"${psql[@]}" <<'SQL'
+insert into private.happy_worker_principal_registry (
+  worker_principal_id, db_login_role, issuer, subject, audience, environment,
+  capabilities, enabled, activated_at
+) values
+ ('60000000-0000-4000-8000-000000000006','happy_worker_dispatch',
+  'https://issuer.example.test','worker/dispatch','happy-worker','test',
+  array['CONTROL'],true,clock_timestamp()),
+ ('70000000-0000-4000-8000-000000000007','happy_worker_verify',
+  'https://issuer.example.test','worker/verify','happy-worker','test',
+  array['VERIFY'],true,clock_timestamp());
 
-create or replace function private.happy_require_worker_tenant_scope(
-  p_worker_principal_id uuid,p_organization_id uuid,p_workspace_id uuid,
-  p_user_id uuid,p_required_capability text
-) returns uuid
-language plpgsql security definer set search_path=pg_catalog
-as $scope$
-declare v_ok boolean;
-begin
-  select exists (
-    select 1
-      from private.happy_worker_principal_registry p
-      join private.happy_worker_tenant_grants g
-        on g.worker_principal_id=p.worker_principal_id
-     where p.worker_principal_id=p_worker_principal_id
-       and p.db_login_role=session_user::text
-       and p.enabled and p.activated_at is not null and p.revoked_at is null
-       and p.capabilities @> array[p_required_capability]::text[]
-       and g.organization_id=p_organization_id
-       and g.workspace_id=p_workspace_id
-       and g.user_id=p_user_id
-       and g.enabled
-       and g.capabilities @> array[p_required_capability]::text[]
-  ) into v_ok;
-  if not v_ok then
-    raise exception 'WORKER_TENANT_SCOPE_DENIED' using errcode='42501';
-  end if;
-  return p_user_id;
-end;
-$scope$;
-
-create or replace function private.happy_worker_tenant_scope_policy(
-  p_organization_id uuid,p_workspace_id uuid,p_user_id uuid,p_required_capability text
-) returns boolean
-language plpgsql security definer set search_path=pg_catalog
-as $policy$
-declare v_principal uuid;
-begin
-  select worker_principal_id into v_principal
-    from private.happy_worker_principal_registry
-   where db_login_role=session_user::text and enabled
-     and capabilities @> array[p_required_capability]::text[];
-  if not found then return false; end if;
-  perform private.happy_require_worker_tenant_scope(
-    v_principal,p_organization_id,p_workspace_id,p_user_id,p_required_capability
-  );
-  return true;
-exception when others then
-  return false;
-end;
-$policy$;
+insert into private.happy_worker_tenant_grants (
+  worker_principal_id, organization_id, workspace_id, user_id,
+  capabilities, enabled
+) values
+ ('60000000-0000-4000-8000-000000000006',
+  '10000000-0000-4000-8000-000000000001',
+  '20000000-0000-4000-8000-000000000002',
+  '30000000-0000-4000-8000-000000000003',array['CONTROL'],true),
+ ('70000000-0000-4000-8000-000000000007',
+  '10000000-0000-4000-8000-000000000001',
+  '20000000-0000-4000-8000-000000000002',
+  '30000000-0000-4000-8000-000000000003',array['VERIFY'],true);
 
 create table public.happy_execution_dispatch_outbox (
   outbox_id uuid not null,
@@ -156,19 +151,6 @@ create table public.happy_execution_dispatch_outbox (
 );
 alter table public.happy_execution_dispatch_outbox enable row level security;
 alter table public.happy_execution_dispatch_outbox force row level security;
-create policy happy_test_outbox_control_select on public.happy_execution_dispatch_outbox
-  for select to happy_worker_scheduler_rpc_owner
-  using (private.happy_worker_tenant_scope_policy(organization_id,workspace_id,user_id,'CONTROL'));
-create policy happy_test_outbox_control_lock on public.happy_execution_dispatch_outbox
-  for update to happy_worker_scheduler_rpc_owner
-  using (private.happy_worker_tenant_scope_policy(organization_id,workspace_id,user_id,'CONTROL') and status='DISPATCHED')
-  with check (false);
-grant select on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
-grant update (status) on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
-grant execute on function private.happy_require_worker_tenant_scope(uuid,uuid,uuid,uuid,text)
-  to happy_worker_scheduler_rpc_owner;
-grant execute on function private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
-  to happy_worker_scheduler_rpc_owner;
 
 insert into public.happy_execution_dispatch_outbox (
  outbox_id,organization_id,workspace_id,user_id,mission_id,task_id,
@@ -180,6 +162,9 @@ insert into public.happy_execution_dispatch_outbox (
  ('80000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003','mission-4','task-4','request-4','key-4','sha256:'||repeat('d',64),'{"id":"request-4","missionId":"mission-4","taskId":"task-4"}','DISPATCHED');
 SQL
 
+# Apply the actual least-privilege function-owner setup and DB-derived policy
+# before exercising the ledger's RLS policies and SECURITY DEFINER RPCs.
+"${psql[@]}" -f "$REGISTRY_OWNER_SQL"
 "${psql[@]}" -f "$LEDGER_SQL"
 "${psql[@]}" -f "$OWNER_SQL"
 "${psql[@]}" -f "$GRANTS_SQL"
