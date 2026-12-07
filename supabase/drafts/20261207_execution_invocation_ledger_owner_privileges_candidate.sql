@@ -151,29 +151,46 @@ begin
     raise exception 'EXECUTION_INVOCATION_OWNER_ROLE_NOT_LEAST_PRIVILEGE';
   end if;
 
-  if has_table_privilege('happy_worker_dispatch',
+  -- Worker LOGIN roles are provisioned out-of-band and are intentionally
+  -- absent from a clean migration replay. If present, they must have no direct
+  -- relation privileges; API roles must always remain denied.
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='happy_worker_dispatch') THEN
+    IF has_table_privilege('happy_worker_dispatch',
+         'public.happy_execution_dispatch_outbox','SELECT')
+       OR has_table_privilege('happy_worker_dispatch',
+         'public.happy_execution_dispatch_outbox','UPDATE')
+       OR has_table_privilege('happy_worker_dispatch',
+         'private.happy_execution_invocations','SELECT')
+       OR has_table_privilege('happy_worker_dispatch',
+         'private.happy_execution_invocations','INSERT')
+       OR has_table_privilege('happy_worker_dispatch',
+         'private.happy_execution_invocations','UPDATE')
+       OR has_table_privilege('happy_worker_dispatch',
+         'private.happy_execution_invocations','DELETE') THEN
+      RAISE EXCEPTION 'EXECUTION_INVOCATION_DIRECT_TABLE_GRANT_DETECTED';
+    END IF;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='happy_worker_verify') THEN
+    IF has_table_privilege('happy_worker_verify',
+         'public.happy_execution_dispatch_outbox','SELECT')
+       OR has_table_privilege('happy_worker_verify',
+         'private.happy_execution_invocations','SELECT') THEN
+      RAISE EXCEPTION 'EXECUTION_INVOCATION_DIRECT_TABLE_GRANT_DETECTED';
+    END IF;
+  END IF;
+
+  IF has_table_privilege('authenticated',
        'public.happy_execution_dispatch_outbox','SELECT')
-     or has_table_privilege('happy_worker_dispatch',
-       'public.happy_execution_dispatch_outbox','UPDATE')
-     or has_table_privilege('happy_worker_verify',
+     OR has_table_privilege('service_role',
        'public.happy_execution_dispatch_outbox','SELECT')
-     or has_table_privilege('authenticated',
-       'public.happy_execution_dispatch_outbox','SELECT')
-     or has_table_privilege('service_role',
-       'public.happy_execution_dispatch_outbox','SELECT')
-     or has_table_privilege('happy_worker_dispatch',
+     OR has_table_privilege('authenticated',
        'private.happy_execution_invocations','SELECT')
-     or has_table_privilege('happy_worker_dispatch',
-       'private.happy_execution_invocations','INSERT')
-     or has_table_privilege('happy_worker_dispatch',
-       'private.happy_execution_invocations','UPDATE')
-     or has_table_privilege('happy_worker_dispatch',
-       'private.happy_execution_invocations','DELETE')
-     or has_table_privilege('authenticated',
-       'private.happy_execution_invocations','SELECT')
-     or has_table_privilege('service_role',
-       'private.happy_execution_invocations','SELECT') then
-    raise exception 'EXECUTION_INVOCATION_DIRECT_TABLE_GRANT_DETECTED';
+     OR has_table_privilege('service_role',
+       'private.happy_execution_invocations','SELECT') THEN
+    RAISE EXCEPTION 'EXECUTION_INVOCATION_DIRECT_TABLE_GRANT_DETECTED';
+  END IF;
+
   end if;
 end
 $assert$;
