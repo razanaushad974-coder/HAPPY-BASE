@@ -9,6 +9,7 @@ import {
   type ClosablePgPool,
   type NodePostgresPoolConstructor,
 } from "./aws-worker-postgres-pool";
+import { PostgresJsWorkerPool } from "./postgres-js-worker-pool";
 import { PostgresWorkerDatabaseBroker } from "./postgres-worker-database-broker";
 import { PostgresWorkerDatabaseSessionProvider } from "./postgres-worker-database-session";
 import { PostgresExecutionInvocationLedger } from "./postgres-execution-invocation-ledger";
@@ -78,4 +79,12 @@ export async function createAwsEcsPostgresWorkerRuntime(
     try { await pool.end(); } catch { /* Preserve composition failure. */ }
     throw error;
   }
+}
+
+/** Production constructor: uses the pinned postgres.js dependency and ECS task-role SigV4 identity source. */
+export function createProductionAwsEcsPostgresWorkerRuntime(
+  config: AwsEcsPostgresWorkerRuntimeConfig,
+  stsTestSeam: Omit<EcsTaskRoleStsOptions, "region"> = {},
+): Promise<AwsEcsPostgresWorkerRuntime> {
+  return createAwsEcsPostgresWorkerRuntime(PostgresJsWorkerPool, config, stsTestSeam);
 }
