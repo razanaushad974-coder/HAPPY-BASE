@@ -81,22 +81,19 @@ Observed facts:
 
 Consequence: there is no deployed worker schema on this staging project against which to validate candidate table columns, FK/composite keys, helper signatures, SECURITY DEFINER owners, RLS policies, grants, or worker LOGIN identity. The current candidate SQL cannot safely be applied as an incremental patch to this empty project without first reviewing and approving the complete prerequisite migration chain. Do not create roles, tables, grants, secrets, or migrations in hosted staging as part of this audit. The next safe action is source-level reconciliation of the full migration chain and exact candidate dependencies, followed by a separately reviewed staging bootstrap plan. A real dedicated LOGIN test must use the intended connection mode and verify `session_user` and `current_user` from the worker's own database session; a dashboard/admin SQL result is insufficient.
 
-## Migration-chain reconciliation blocker (2026-12-07)
+## Canonical migration-chain reconciliation (2026-12-07)
 
-A source-level comparison against open PR #13 (`security/staging-migration-chain`, head `78822cbcf22fa87035311642b4ba1443c141fa06`) found that the 19-migration canonical staging chain already contains:
-- Migration 0003: provisions `happy_worker_registry_owner` and grants that owner role to `postgres`.
-- Migration 0006: provisions `happy_worker_scheduler_rpc_owner` and grants that owner role to `postgres`.
-- Migration 0015: creates the worker registry and canonical `happy_require_worker_tenant_scope(uuid,uuid,uuid,uuid,text)` helper.
-- Migration 0016: grants least-privilege registry-owner table/row-lock access, transfers registry helper ownership to `happy_worker_registry_owner`, defines `happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)` owned by the registry owner, and grants that helper to the scheduler owner.
-- Migration 0018: already defines CONTROL/VERIFY outbox RLS policies and grants for `happy_worker_scheduler_rpc_owner`.
+The canonical 19-migration chain from PR #13 has now been copied byte-for-byte into this PR #17 branch under `supabase/migrations/`, together with `supabase/config.toml`, the ordered migration manifest, and SHA-256 checksum manifest. This keeps the prerequisite chain visible and reviewable in the same proposed change set; it does not merge PR #13 or apply anything remotely.
 
-This creates a real dependency mismatch with the newer PR #17 draft-only prerequisite files:
-- The new role bootstrap candidate does not grant either owner role to `postgres`; it also rejects **all** role memberships. The canonical migrations intentionally grant these NOLOGIN roles to `postgres` so the hosted migration executor can transfer SECURITY DEFINER function ownership. Therefore the new bootstrap candidate is not yet hosted-Supabase-compatible.
-- The new owner-privilege candidate redefines `happy_worker_tenant_scope_policy` and transfers it to `happy_worker_scheduler_rpc_owner`, whereas canonical migration 0016 defines it once and keeps it owned by `happy_worker_registry_owner`. Applying both is a conflicting ownership model.
-- The new owner candidate adds an outbox CONTROL SELECT policy that overlaps migration 0018's existing policy. Its supplemental lock-only policy must be reconciled against migration 0018's existing CONTROL update and VERIFY lock policies and the ledger RPC's actual row-lock/status transitions.
-- PR #13 is open and unmerged, and its migration chain is not present in PR #17's branch tree. PR #17's CI fixture validates its draft candidates in isolation; it does not prove they compose with the 19-migration chain.
+The ownership conflict has been corrected in the ledger work:
+- Canonical migrations 0003 and 0006 remain the only role-provisioning path for `happy_worker_registry_owner` and `happy_worker_scheduler_rpc_owner`. They grant those NOLOGIN roles to the trusted `postgres` migration executor so SECURITY DEFINER ownership transfers work on hosted Supabase.
+- The former PR #17 owner-role candidate is now assertion-only: it verifies the canonical role attributes and the expected migration-executor membership. It no longer creates roles or rejects the intended `postgres` membership.
+- Canonical migration 0016 remains the sole definition and ownership authority for `happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)`. The former PR #17 registry-owner candidate is now assertion-only and verifies that the helper remains SECURITY DEFINER, uses `search_path=pg_catalog`, is owned by `happy_worker_registry_owner`, and is executable by the scheduler owner.
+- The ledger owner-privilege candidate no longer adds duplicate outbox SELECT/lock policies. It relies on canonical migration 0018's existing tenant-scoped CONTROL/VERIFY policies and outbox grants. The invocation-ledger table and its own RLS policies remain additive.
 
-**Required correction before hosted staging:** treat PR #13's migration chain as the canonical prerequisite (or explicitly bring its reviewed migrations into the same tested branch). Rework PR #17's ledger additions as a minimal additive migration/candidate on top of migrations 0015/0016/0018: reuse the existing owner roles and tenant-scope helper; do not recreate or transfer those objects to a different owner. Extend the PostgreSQL harness to replay the canonical 19-migration chain first, then apply and test the ledger delta. Until that combined replay passes and hosted schema checksums are compared, no PR #17 owner/ledger candidate is approved for hosted application.
+The PostgreSQL ledger harness now applies the actual canonical role migrations 0003/0006 and worker registry/owner migrations 0015/0016 before the ledger candidate. Its disposable outbox fixture reproduces the relevant CONTROL policy shape from migration 0018; it does not replace the canonical tenant-scope helper. This validates the exact worker identity and tenant-scope helper implementation used by the migration chain, plus the ledger delta, against disposable PostgreSQL.
+
+**Validation still required on this branch:** clean replay of all 19 migrations using Supabase CLI, the full ledger integration after the canonical migrations, and final security workflow success. The canonical 19 migration files were previously replayed successfully on PR #13's isolated branch, but that prior run is not a substitute for replaying this combined PR #17 head. Until the combined CI is green and hosted schema checksums/identity are independently verified, no hosted SQL application is approved.
 
 ## Current verified boundary
 
