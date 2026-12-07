@@ -60,6 +60,7 @@ end
 $roles$;
 
 create schema if not exists private;
+revoke usage on schema private from happy_worker_dispatch, happy_worker_verify;
 
 create table private.happy_worker_principal_registry (
   worker_principal_id uuid primary key,
