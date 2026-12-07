@@ -11,7 +11,7 @@ begin;
 
 -- The SECURITY DEFINER owner must be able to resolve the private schema,
 -- call the DB-derived worker-scope policy, and lock/update the already
--- DISPATCHED outbox row through the scheduler's existing CONTROL policy.
+-- DISPATCHED outbox row through a dedicated tenant-scoped CONTROL policy.
 grant usage on schema private, public to happy_worker_scheduler_rpc_owner;
 -- Temporary CREATE is needed for ALTER TABLE/ALTER FUNCTION OWNER below.
 grant create on schema private to happy_worker_scheduler_rpc_owner;
