@@ -93,7 +93,7 @@ class AwsStsWorkerCredentialVerifier implements WorkerCredentialVerifier {
       const now = Math.floor(nowMs / 1000);
       const lifetime = this.config.credentialLifetimeSeconds ?? 60;
       if (
-        !/^\\d{12}$/.test(this.config.expectedAccountId) ||
+        !/^\d{12}$/.test(this.config.expectedAccountId) ||
         !this.config.expectedAssumedRoleArnPrefix.startsWith(
           "arn:aws:sts::" + this.config.expectedAccountId + ":assumed-role/",
         ) ||
@@ -159,7 +159,7 @@ export function createAwsStsWorkerIdentityProvider(
   const audience = config.audience ?? "happy-worker";
   const lifetime = config.credentialLifetimeSeconds ?? 60;
   if (
-    !/^\\d{12}$/.test(config.expectedAccountId) ||
+    !/^\d{12}$/.test(config.expectedAccountId) ||
     !config.expectedAssumedRoleArnPrefix.startsWith("arn:aws:sts::") ||
     !config.expectedAssumedRoleArnPrefix.includes(`:${config.expectedAccountId}:assumed-role/`) ||
     !config.expectedAssumedRoleArnPrefix.endsWith("/") ||
