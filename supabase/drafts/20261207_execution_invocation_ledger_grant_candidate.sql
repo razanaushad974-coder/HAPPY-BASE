@@ -24,6 +24,12 @@ begin
        and p.activated_at is not null
        and p.revoked_at is null
   loop
+    if v_capabilities @> array['CONTROL']::text[]
+       or v_capabilities @> array['VERIFY']::text[] then
+      -- Schema USAGE is required to resolve the narrowly granted RPCs; it
+      -- conveys no direct table privileges.
+      execute format('grant usage on schema private to %I', v_login_role);
+    end if;
     if v_capabilities @> array['CONTROL']::text[] then
       execute format(
         'grant execute on function private.happy_worker_claim_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,text,text) to %I',
