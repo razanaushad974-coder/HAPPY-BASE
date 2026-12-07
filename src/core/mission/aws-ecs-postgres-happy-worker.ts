@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
 import type { ExecutionEngine } from "../execution/engine";
 import type { TenantScope } from "../state/types";
-import type { IdempotentDispatchProvider, ProviderStatusReader } from "./durable-dispatch-worker-contract";
+import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
+import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { WorkerTenantScope } from "./worker-database-broker";
 import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import { MissionOrchestrator } from "./orchestrator";
 import type { AwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
-import { runVercelHappyWorkerProcess } from "./vercel-happy-worker-process";
+import { runVercelHappyWorkerProcess, type OneDispatchWorker } from "./vercel-happy-worker-process";
 import type { DurableWorkerLoopResult } from "./durable-worker-loop";
 
 export interface AwsEcsPostgresHappyWorkerInput {
@@ -20,11 +21,7 @@ export interface AwsEcsPostgresHappyWorkerInput {
 }
 
 export interface AwsEcsPostgresHappyWorker {
-  readonly worker: {
-    listAuthorizedTenantScopes(): Promise<readonly WorkerTenantScope[] | { status: "NOT_CONNECTED" | "DENIED"; missing?: "IDENTITY_PROVIDER" | "PRINCIPAL_REGISTRY" | "DATABASE_BROKER"; reason?: "IDENTITY_UNAVAILABLE" | "IDENTITY_INVALID" | "PRINCIPAL_NOT_AUTHORIZED" }>;
-    runOnePendingDispatch(scope: WorkerTenantScope): ReturnType<MissionOrchestrator["runNextWorkerDispatch"]>;
-    runOneReadyTask(scope: WorkerTenantScope): ReturnType<MissionOrchestrator["runNextReadyMissionTaskDispatch"]>;
-  };
+  readonly worker: OneDispatchWorker;
   close(): Promise<void>;
 }
 
