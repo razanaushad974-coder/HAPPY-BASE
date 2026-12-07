@@ -1,8 +1,8 @@
 import {
-  createAwsStsWorkerIdentityProvider,
+  createEcsTaskRoleWorkerIdentityProvider,
   type AwsStsWorkerIdentityConfig,
 } from "./aws-sts-worker-identity";
-import { createEcsTaskRoleStsCallerIdentity, type EcsTaskRoleStsOptions } from "./aws-ecs-task-role-sts";
+import type { EcsTaskRoleStsOptions } from "./aws-ecs-task-role-sts";
 import {
   createVerifiedAwsWorkerPostgresPool,
   type AwsWorkerPostgresPoolConfig,
@@ -51,8 +51,7 @@ export async function createAwsEcsPostgresWorkerRuntime(
   if (!config || typeof config !== "object") {
     throw new TypeError("AWS_ECS_WORKER_RUNTIME_CONFIGURATION_INVALID");
   }
-  const getCallerIdentity = createEcsTaskRoleStsCallerIdentity({ ...stsTestSeam, region: config.region });
-  const identity = createAwsStsWorkerIdentityProvider(getCallerIdentity, config.identity);
+  const identity = createEcsTaskRoleWorkerIdentityProvider(config.region, config.identity, stsTestSeam);
   const pool = await createVerifiedAwsWorkerPostgresPool(Pool, config.database);
   try {
     const sessions = new PostgresWorkerDatabaseSessionProvider(pool, {
