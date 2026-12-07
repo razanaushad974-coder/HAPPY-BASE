@@ -103,7 +103,7 @@ These are disposable local/CI results only. They do not prove hosted Supabase LO
 
 ## Current verified boundary
 
-Current PR #17 head: `774c4766317896b8c1aa739240c1ac3fb0d5654c`. The latest source/test commit is `377bafacd1b892ccac13d547cac7eab48bdc0565`; subsequent commits generated/committed the three CLI migrations and updated documentation. PR #17 remains open, draft, and unmerged.
+The latest source/test commit is `377bafacd1b892ccac13d547cac7eab48bdc0565`; subsequent commits generated/committed the three CLI migrations and updated documentation. PR #17 remains open, draft, and unmerged.
 
 - HAPPY PostgreSQL security integration workflow #1059: **SUCCESS** on `377baf`. All steps passed, including the invocation-ledger integration against canonical migrations 0003/0006/0015/0016 and the migration-0018-equivalent outbox fixture.
 - Ledger integration covered outbox row scoping/locking, CONTROL/VERIFY separation, claim/duplicate behavior, claim-token fencing, completion/cache, changed-digest conflict, crash-recovery non-replay, cross-tenant denial, and concurrent claims.
