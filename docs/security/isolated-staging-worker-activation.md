@@ -67,6 +67,20 @@ The GitHub Security CI verifies local contract/integration harnesses. It does **
 
 Disable the worker principal and tenant grants first, stop the worker service, then revoke worker function grants. Preserve durable outbox, lease, and evidence rows for investigation. Do not delete evidence or roll back schema destructively while work may be in flight. Production remains untouched.
 
+## Hosted staging read-only audit (2026-12-07)
+
+Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`, Tokyo `ap-northeast-1`) was inspected using read-only Supabase project, schema, migration, catalog, and issue checks. Project status is `ACTIVE_HEALTHY`, PostgreSQL `17.12`.
+
+Observed facts:
+- No application tables exist in `public`; the `private` schema does not exist. The all-schema inventory contains only Supabase-managed schemas/tables.
+- Supabase application migration history is empty.
+- No `happy_%` PostgreSQL roles exist.
+- No `happy_%` functions exist in the database.
+- The catalog connection used by the Supabase management SQL tool reports `current_user = postgres` and `session_user = postgres`. This is a management/admin query context, **not** evidence of the dedicated worker LOGIN or its pooled connection identity.
+- Supabase project issue checks report no findings; security, performance, and health checks are complete.
+
+Consequence: there is no deployed worker schema on this staging project against which to validate candidate table columns, FK/composite keys, helper signatures, SECURITY DEFINER owners, RLS policies, grants, or worker LOGIN identity. The current candidate SQL cannot safely be applied as an incremental patch to this empty project without first reviewing and approving the complete prerequisite migration chain. Do not create roles, tables, grants, secrets, or migrations in hosted staging as part of this audit. The next safe action is source-level reconciliation of the full migration chain and exact candidate dependencies, followed by a separately reviewed staging bootstrap plan. A real dedicated LOGIN test must use the intended connection mode and verify `session_user` and `current_user` from the worker's own database session; a dashboard/admin SQL result is insufficient.
+
 ## Current verified boundary
 
 Latest implementation/test commit verified: `c631d72433bafcc0fdb32bb70cade54c36bd6c50` on `agent/happy-completion-hardening-20261204`. PR #17 remains open, draft, and unmerged.
