@@ -27,10 +27,11 @@
 | 17 | `20261124123001_0017_worker_scheduler_rpcs.sql` | `20261122_worker_scheduler_rpc_candidate.sql` |
 | 18 | `20261124123003_0018_worker_scheduler_owner_privileges.sql` | `20261123_worker_scheduler_rpc_owner_privilege_candidate.sql` |
 
-| 19 | 20261128072322_0019_authenticated_tenant_context_rpc.sql | 20261121_authenticated_tenant_context_rpc_candidate.sql |
+| 19 | `20261128072322_0019_authenticated_tenant_context_rpc.sql` | `20261121_authenticated_tenant_context_rpc_candidate.sql` |
 | 20 | `20261207153626_0020_execution_invocation_ledger.sql` | `20261207_execution_invocation_ledger_candidate.sql` |
 | 21 | `20261207153627_0021_execution_invocation_ledger_owner_privileges.sql` | `20261207_execution_invocation_ledger_owner_privileges_candidate.sql` |
 | 22 | `20261207153629_0022_execution_invocation_ledger_worker_grants.sql` | `20261207_execution_invocation_ledger_grant_candidate.sql` |
+
 ## Explicit exclusions
 
 - Superseded legacy tenant-context and execution-request RPC design notes; replacement read-only tenant-context RPC is included as migration 0019.
@@ -40,6 +41,6 @@
 ## Required gates
 
 - This chain is a faithful CLI-generated staging candidate, not a declaration that the SQL is safe to deploy.
-- Clean local replay, owner/grant/RLS tests, and migration checksums must pass before any staging consideration.
+- All 22 migrations passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
 - Real Supabase Auth JWT tenant-isolation tests now pass on the disposable local Supabase stack (migration replay run #15). Hosted Supabase JWT validation and hosted worker LOGIN/pooler `session_user` identity verification remain outstanding.
 - No remote project is linked or mutated by this generator.
