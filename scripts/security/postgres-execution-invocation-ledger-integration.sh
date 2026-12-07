@@ -12,6 +12,15 @@ done
 
 psql=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1)
 
+# This step runs after other PostgreSQL harnesses in the same disposable CI
+# database. Reset only the private schema and this test's outbox fixture so
+# role/registry state from earlier harnesses cannot leak into these assertions.
+"${psql[@]}" <<'SQL'
+drop schema if exists private cascade;
+create schema private;
+drop table if exists public.happy_execution_dispatch_outbox cascade;
+SQL
+
 "${psql[@]}" <<'SQL'
 do $roles$
 begin
