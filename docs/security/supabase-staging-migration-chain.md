@@ -28,11 +28,14 @@
 | 18 | `20261124123003_0018_worker_scheduler_owner_privileges.sql` | `20261123_worker_scheduler_rpc_owner_privilege_candidate.sql` |
 
 | 19 | 20261128072322_0019_authenticated_tenant_context_rpc.sql | 20261121_authenticated_tenant_context_rpc_candidate.sql |
+| 20 | `20261207153626_0020_execution_invocation_ledger.sql` | `20261207_execution_invocation_ledger_candidate.sql` |
+| 21 | `20261207153627_0021_execution_invocation_ledger_owner_privileges.sql` | `20261207_execution_invocation_ledger_owner_privileges_candidate.sql` |
+| 22 | `20261207153629_0022_execution_invocation_ledger_worker_grants.sql` | `20261207_execution_invocation_ledger_grant_candidate.sql` |
 ## Explicit exclusions
 
 - Superseded legacy tenant-context and execution-request RPC design notes; replacement read-only tenant-context RPC is included as migration 0019.
 - Legacy file-mutation atomic-consume candidate.
-- Worker registry and scheduler LOGIN grant candidates; worker EXECUTE grants remain withheld pending real dedicated-LOGIN and hosted-pooler `session_user` evidence.
+- Legacy worker registry and scheduler LOGIN grant candidates remain excluded. Ledger RPC grants are capability-scoped to already-registered worker LOGINs; hosted `session_user` proof is still required.
 
 ## Required gates
 
