@@ -210,14 +210,41 @@ select claim_token as invocation_claim_token
     '80000000-0000-4000-8000-000000000008',
     'key-1','sha256:'||repeat('a',64),'request-1','provider-1'
   ) \gset
-select claim_status from private.happy_worker_claim_execution_invocation(
-  '60000000-0000-4000-8000-000000000006',
-  '10000000-0000-4000-8000-000000000001',
-  '20000000-0000-4000-8000-000000000002',
-  '30000000-0000-4000-8000-000000000003',
-  '80000000-0000-4000-8000-000000000008',
-  'key-1','sha256:'||repeat('a',64),'request-1','provider-1'
-);
+do $in_progress$
+declare v_status text;
+begin
+  select claim_status into v_status
+    from private.happy_worker_claim_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64),'request-1','provider-1'
+    );
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'duplicate invocation was not fenced: %',v_status;
+  end if;
+end
+$in_progress$;
+do $fencing$
+begin
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64),
+      '99999999-0000-4000-8000-000000000099',
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED"}'::jsonb
+    );
+    raise exception 'stale claim token unexpectedly completed invocation';
+  exception when sqlstate '55000' then null;
+  end;
+end
+$fencing$;
 select private.happy_worker_complete_execution_invocation(
   '60000000-0000-4000-8000-000000000006',
   '10000000-0000-4000-8000-000000000001',
@@ -232,11 +259,18 @@ SQL
 # The completed result is cached. A changed digest cannot reuse the same key.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_dispatch;
-select claim_status from private.happy_worker_claim_execution_invocation(
- '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
- '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
- '80000000-0000-4000-8000-000000000008','key-1','sha256:'||repeat('a',64),'request-1','provider-1'
-);
+do $cached$
+declare v_status text;
+begin
+  select claim_status into v_status
+    from private.happy_worker_claim_execution_invocation(
+     '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
+     '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+     '80000000-0000-4000-8000-000000000008','key-1','sha256:'||repeat('a',64),'request-1','provider-1'
+    );
+  if v_status <> 'COMPLETED' then raise exception 'completed invocation was not cached: %',v_status; end if;
+end
+$cached$;
 do $conflict$
 begin
   begin
@@ -280,27 +314,54 @@ SQL
 # effect. It remains ambiguous and is not automatically reclaimed.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_dispatch;
-select claim_status from private.happy_worker_claim_execution_invocation(
- '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
- '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
- '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
-);
-select claim_status from private.happy_worker_claim_execution_invocation(
- '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
- '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
- '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
-);
+do $crash$
+declare v_status text;
+begin
+  perform * from private.happy_worker_claim_execution_invocation(
+   '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
+  );
+  select claim_status into v_status from private.happy_worker_claim_execution_invocation(
+   '60000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
+  );
+  if v_status <> 'IN_PROGRESS' then raise exception 'crashed invocation was reclaimed: %',v_status; end if;
+end
+$crash$;
 SQL
 
 # VERIFY-only role can read status but cannot claim or complete. CONTROL-only
 # role cannot use the lookup RPC. Both still lack direct table access.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_verify;
-select claim_status from private.happy_worker_lookup_execution_invocation(
- '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
- '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
- 'key-1','provider-1'
-);
+do $lookup$
+declare v_status text;
+begin
+  select claim_status into v_status from private.happy_worker_lookup_execution_invocation(
+   '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   'key-1','provider-1'
+  );
+  if v_status <> 'COMPLETED' then raise exception 'VERIFY lookup did not recover durable completion: %',v_status; end if;
+end
+$lookup$;
+do $cross_tenant$
+begin
+  begin
+    perform * from private.happy_worker_lookup_execution_invocation(
+      '70000000-0000-4000-8000-000000000007',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '40000000-0000-4000-8000-000000000004',
+      'key-1','provider-1'
+    );
+    raise exception 'cross-tenant lookup unexpectedly succeeded';
+  exception when insufficient_privilege then null;
+  end;
+end
+$cross_tenant$;
 SQL
 
 # Concurrent claims serialize on the outbox row: exactly one ACQUIRED and one
