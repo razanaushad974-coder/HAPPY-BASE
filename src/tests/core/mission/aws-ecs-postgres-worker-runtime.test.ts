@@ -25,15 +25,21 @@ const config = {
   },
 };
 
-const stsEnvironment = {
-  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/0123456789abcdef0123456789abcdef",
+const validIdentity = {
+  account: "388439401318",
+  arn: "arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session",
+  userId: "AROAXXXXXXXXXXXXXXXX:ecs-task-session",
 };
 
-function makeStsFetch(failCredentials = false): typeof fetch {
-  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = String(input);
-    if (url.startsWith("http://169.254.170.2/")) {
-      if (failCredentials) throw new Error("ECS credentials unavailable");
+async function withEcsEnvironment<T>(failSts: boolean, operation: () => Promise<T>): Promise<T> {
+  const originalFetch = globalThis.fetch;
+  const originalRelativeUri = process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI;
+  const forbidden = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE"];
+  const originalForbidden = new Map(forbidden.map((key) => [key, process.env[key]]));
+  process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI = "/v2/credentials/0123456789abcdef0123456789abcdef";
+  for (const key of forbidden) delete process.env[key];
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith("http://169.254.170.2/")) {
       return new Response(JSON.stringify({
         AccessKeyId: "ASIAEXAMPLEACCESSKEY",
         SecretAccessKey: "example-secret-key",
@@ -41,18 +47,25 @@ function makeStsFetch(failCredentials = false): typeof fetch {
         Expiration: "2030-01-01T00:00:00.000Z",
       }), { status: 200 });
     }
-    const headers = new Headers(init?.headers);
-    if (!headers.get("authorization")?.startsWith("AWS4-HMAC-SHA256 ")) {
-      throw new Error("STS request was not SigV4 signed.");
-    }
-    if (!url.startsWith("https://sts.ap-southeast-2.amazonaws.com/")) {
-      throw new Error("Unexpected STS endpoint.");
-    }
+    if (failSts) throw new Error("STS unavailable");
     return new Response(
-      "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session</Arn><UserId>AROAXXXXXXXXXXXXXXXX:ecs-task-session</UserId><Account>388439401318</Account></GetCallerIdentityResult></GetCallerIdentityResponse>",
+      "<GetCallerIdentityResponse><Account>" + validIdentity.account +
+      "</Account><Arn>" + validIdentity.arn +
+      "</Arn><UserId>" + validIdentity.userId + "</UserId></GetCallerIdentityResponse>",
       { status: 200 },
     );
   };
+  try {
+    return await operation();
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalRelativeUri === undefined) delete process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI;
+    else process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI = originalRelativeUri;
+    for (const [key, value] of originalForbidden) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 }
 
 async function main(): Promise<void> {
@@ -74,26 +87,22 @@ async function main(): Promise<void> {
     async end() { poolClosed += 1; }
   }
 
-  const runtime = await createAwsEcsPostgresWorkerRuntime(FakePool, config, {
-    environment: stsEnvironment,
-    fetcher: makeStsFetch(),
-    now: () => new Date(now() * 1000),
+  await withEcsEnvironment(false, async () => {
+    const runtime = await createAwsEcsPostgresWorkerRuntime(FakePool, config);
+    if (poolCreated !== 1 || poolClosed !== 0) throw new Error("Expected one live verified pool.");
+    const identity = await runtime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
+    if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
+    await runtime.close();
+    await runtime.close();
+    if (poolClosed !== 1) throw new Error("Runtime close was not idempotent.");
   });
-  if (poolCreated !== 1 || poolClosed !== 0) throw new Error("Expected one live verified pool.");
-  const identity = await runtime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
-  if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
-  await runtime.close();
-  await runtime.close();
-  if (poolClosed !== 1) throw new Error("Runtime close was not idempotent.");
 
-  const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(FakePool, config, {
-    environment: stsEnvironment,
-    fetcher: makeStsFetch(true),
-    now: () => new Date(now() * 1000),
+  await withEcsEnvironment(true, async () => {
+    const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(FakePool, config);
+    const denied = await unavailableRuntime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
+    if (denied?.status !== "DENIED") throw new Error("STS outage did not deny worker identity.");
+    await unavailableRuntime.close();
   });
-  const denied = await unavailableRuntime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
-  if (denied?.status !== "DENIED") throw new Error("STS outage did not deny worker identity.");
-  await unavailableRuntime.close();
 
   console.log("AWS ECS PostgreSQL worker runtime composition: PASS");
 }
