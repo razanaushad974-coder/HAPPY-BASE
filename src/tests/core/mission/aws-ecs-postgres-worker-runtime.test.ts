@@ -98,10 +98,15 @@ async function main(): Promise<void> {
   });
 
   await withEcsEnvironment(true, async () => {
-    const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(FakePool, config);
-    const denied = await unavailableRuntime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
-    if (denied?.status !== "DENIED") throw new Error("STS outage did not deny worker identity.");
-    await unavailableRuntime.close();
+    let startupDenied = false;
+    try {
+      await createAwsEcsPostgresWorkerRuntime(FakePool, config);
+    } catch (error) {
+      startupDenied = error instanceof Error && error.message === "AWS_ECS_WORKER_IDENTITY_NOT_VERIFIED";
+    }
+    if (!startupDenied || poolCreated !== 1 || poolClosed !== 1) {
+      throw new Error("STS outage did not stop startup before opening the database pool.");
+    }
   });
 
   console.log("AWS ECS PostgreSQL worker runtime composition: PASS");
