@@ -6,7 +6,7 @@ import type {
   WorkerCapability,
 } from "./trusted-worker-identity";
 import { TrustedWorkerIdentityProvider } from "./trusted-worker-identity";
-import { createEcsTaskRoleStsCallerIdentity, type EcsTaskRoleStsOptions } from "./aws-ecs-task-role-sts";
+import { createEcsTaskRoleStsCallerIdentity } from "./aws-ecs-task-role-sts";
 
 /**
  * Minimal trusted result from AWS STS GetCallerIdentity. Production wiring
@@ -195,8 +195,7 @@ function createAwsStsWorkerIdentityProvider(
 export function createEcsTaskRoleWorkerIdentityProvider(
   region: string,
   config: AwsStsWorkerIdentityConfig,
-  stsTestSeam: Omit<EcsTaskRoleStsOptions, "region"> = {},
 ): AwsStsWorkerIdentityRuntime {
-  const getCallerIdentity = createEcsTaskRoleStsCallerIdentity({ ...stsTestSeam, region });
+  const getCallerIdentity = createEcsTaskRoleStsCallerIdentity({ region });
   return createAwsStsWorkerIdentityProvider(getCallerIdentity, config);
 }
