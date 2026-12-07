@@ -1,4 +1,4 @@
-import { createAwsStsWorkerIdentityProvider } from "../../../core/mission/aws-sts-worker-identity";
+import { createEcsTaskRoleWorkerIdentityProvider } from "../../../core/mission/aws-sts-worker-identity";
 
 const now = () => 1_800_000_000;
 const config = {
@@ -10,18 +10,47 @@ const config = {
   capabilities: ["CONTROL", "VERIFY"] as const,
   now,
 };
-
-const valid = {
-  account: "388439401318",
-  arn: "arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session",
-  userId: "AROAXXXXXXXXXXXXXXXX:ecs-task-session",
+const environment = {
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/0123456789abcdef0123456789abcdef",
 };
 
+function fetcher(identity: { account: string; arn: string; userId: string } | null): typeof fetch {
+  return async (input) => {
+    if (String(input).startsWith("http://169.254.170.2/")) {
+      return new Response(JSON.stringify({
+        AccessKeyId: "ASIAEXAMPLEACCESSKEY",
+        SecretAccessKey: "example-secret-key",
+        Token: "example-session-token",
+        Expiration: "2030-01-01T00:00:00.000Z",
+      }), { status: 200 });
+    }
+    if (!identity) throw new Error("STS unavailable");
+    return new Response(
+      "<GetCallerIdentityResponse><Account>" + identity.account +
+      "</Account><Arn>" + identity.arn +
+      "</Arn><UserId>" + identity.userId + "</UserId></GetCallerIdentityResponse>",
+      { status: 200 },
+    );
+  };
+}
+
+function create(identity: { account: string; arn: string; userId: string } | null) {
+  return createEcsTaskRoleWorkerIdentityProvider("ap-southeast-2", config, {
+    environment,
+    fetcher: fetcher(identity),
+    now: () => new Date(now() * 1000),
+  }).identityProvider;
+}
+
 async function main(): Promise<void> {
-  const provider = createAwsStsWorkerIdentityProvider(async () => valid, config).identityProvider;
-  const accepted = await provider.getVerifiedWorkerIdentity();
+  const valid = {
+    account: "388439401318",
+    arn: "arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session",
+    userId: "AROAXXXXXXXXXXXXXXXX:ecs-task-session",
+  };
+  const accepted = await create(valid).getVerifiedWorkerIdentity();
   if (accepted.status !== "VERIFIED" || accepted.identity.principal !== config.principalSubject) {
-    throw new Error("Expected exact STS task role identity to be verified.");
+    throw new Error("Expected exact ECS task role identity to be verified.");
   }
 
   const cases = [
@@ -32,19 +61,23 @@ async function main(): Promise<void> {
     { ...valid, userId: "AROAXXXXXXXXXXXXXXXX:another-session" },
   ];
   for (const invalid of cases) {
-    const denied = await createAwsStsWorkerIdentityProvider(async () => invalid, config)
-      .identityProvider.getVerifiedWorkerIdentity();
+    const denied = await create(invalid).getVerifiedWorkerIdentity();
     if (denied.status !== "DENIED") throw new Error("Unexpected STS identity accepted.");
   }
 
-  let stsFailedClosed = false;
-  const failed = createAwsStsWorkerIdentityProvider(async () => { throw new Error("STS unavailable"); }, config);
-  stsFailedClosed = (await failed.identityProvider.getVerifiedWorkerIdentity()).status === "DENIED";
-  if (!stsFailedClosed) throw new Error("STS outage did not fail closed.");
+  const unavailable = await create(null).getVerifiedWorkerIdentity();
+  if (unavailable.status !== "DENIED") throw new Error("STS outage did not fail closed.");
 
   let missingVerifyRejected = false;
   try {
-    createAwsStsWorkerIdentityProvider(async () => valid, { ...config, capabilities: ["CONTROL"] });
+    createEcsTaskRoleWorkerIdentityProvider("ap-southeast-2", {
+      ...config,
+      capabilities: ["CONTROL"],
+    }, {
+      environment,
+      fetcher: fetcher(valid),
+      now: () => new Date(now() * 1000),
+    });
   } catch {
     missingVerifyRejected = true;
   }
