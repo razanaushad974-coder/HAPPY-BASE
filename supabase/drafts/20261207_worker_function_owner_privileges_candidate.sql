@@ -64,6 +64,7 @@ begin
   if p_organization_id is null
      or p_workspace_id is null
      or p_user_id is null
+     or p_required_capability is null
      or p_required_capability not in ('CONTROL','VERIFY') then
     return false;
   end if;
@@ -115,15 +116,20 @@ begin
     from pg_catalog.pg_roles
    where rolname = 'happy_worker_scheduler_rpc_owner';
 
-  if not found
-     or v_registry.rolcanlogin or v_registry.rolinherit
-     or v_registry.rolsuper or v_registry.rolcreaterole
-     or v_registry.rolcreatedb or v_registry.rolreplication
-     or v_registry.rolbypassrls
-     or v_scheduler.rolcanlogin or v_scheduler.rolinherit
-     or v_scheduler.rolsuper or v_scheduler.rolcreaterole
-     or v_scheduler.rolcreatedb or v_scheduler.rolreplication
-     or v_scheduler.rolbypassrls then
+  if v_registry.rolcanlogin is distinct from false
+     or v_registry.rolinherit is distinct from false
+     or v_registry.rolsuper is distinct from false
+     or v_registry.rolcreaterole is distinct from false
+     or v_registry.rolcreatedb is distinct from false
+     or v_registry.rolreplication is distinct from false
+     or v_registry.rolbypassrls is distinct from false
+     or v_scheduler.rolcanlogin is distinct from false
+     or v_scheduler.rolinherit is distinct from false
+     or v_scheduler.rolsuper is distinct from false
+     or v_scheduler.rolcreaterole is distinct from false
+     or v_scheduler.rolcreatedb is distinct from false
+     or v_scheduler.rolreplication is distinct from false
+     or v_scheduler.rolbypassrls is distinct from false then
     raise exception 'HAPPY_WORKER_FUNCTION_OWNER_ROLE_NOT_LEAST_PRIVILEGE';
   end if;
 
