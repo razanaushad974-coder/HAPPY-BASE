@@ -1,4 +1,4 @@
-name: HAPPY Supabase canonical migration replay
+name: HAPPY Supabase canonical migration and ledger replay
 
 on:
   pull_request:
@@ -21,7 +21,7 @@ on:
       - ".github/workflows/staging-migration-chain.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: happy-canonical-migration-replay-${{ github.ref }}
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   replay:
-    name: Replay all 19 canonical migrations on local Supabase PostgreSQL 17
+    name: Replay canonical migrations plus invocation ledger on local Supabase PostgreSQL 17
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -43,7 +43,13 @@ jobs:
         with:
           version: 3.2.0
 
-      - name: Verify committed migration checksums
+      - name: Verify existing canonical migration checksums before extension
+        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+
+      - name: Generate three additive ledger migrations through Supabase CLI
+        run: bash scripts/security/generate-staging-migration-chain.sh
+
+      - name: Verify complete migration-chain checksums
         run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
 
       - name: Validate Supabase configuration
@@ -75,3 +81,20 @@ jobs:
             docs/security/supabase-staging-migration-checksums.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Commit generated ledger migrations after clean replay
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations/*.sql docs/security/supabase-staging-migration-chain.md docs/security/supabase-staging-migration-checksums.sha256
+          if git diff --cached --quiet; then
+            echo "All CLI-generated migrations are already committed."
+            exit 0
+          fi
+          git commit -m "Add CLI-generated execution invocation ledger migrations"
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
