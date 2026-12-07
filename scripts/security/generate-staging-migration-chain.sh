@@ -32,6 +32,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
       "0022_execution_invocation_ledger_worker_grants|20261207_execution_invocation_ledger_grant_candidate.sql"
     )
     order=20
+    rows_file="$(mktemp)"
     for entry in "${ledger_entries[@]}"; do
       migration_name="${entry%%|*}"
       source_name="${entry#*|}"
@@ -40,11 +41,20 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
       [[ -n "$migration_file" ]] || { echo "Supabase CLI did not create migration $migration_name." >&2; exit 4; }
       cp "supabase/drafts/$source_name" "$migration_file"
       generated="$(basename "$migration_file")"
-      printf -v row '| %02d | `%s` | `%s` |' "$order" "$generated" "$source_name"
-      sed -i "/^## Explicit exclusions/i $row" docs/security/supabase-staging-migration-chain.md
+      printf '| %02d | `%s` | `%s` |\\n' "$order" "$generated" "$source_name" >> "$rows_file"
       order=$((order + 1))
       sleep 1
     done
+    manifest_tmp="$(mktemp)"
+    awk -v rows_file="$rows_file" '
+      /^## Explicit exclusions/ {
+        while ((getline row < rows_file) > 0) print row
+        close(rows_file)
+      }
+      { print }
+    ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
+    mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
+    rm -f "$rows_file"
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Added three CLI-generated additive invocation-ledger migrations without rewriting the canonical 19."
     exit 0
