@@ -2,7 +2,6 @@ import {
   createEcsTaskRoleWorkerIdentityProvider,
   type AwsStsWorkerIdentityConfig,
 } from "./aws-sts-worker-identity";
-import type { EcsTaskRoleStsOptions } from "./aws-ecs-task-role-sts";
 import {
   createVerifiedAwsWorkerPostgresPool,
   type AwsWorkerPostgresPoolConfig,
@@ -46,12 +45,11 @@ export interface AwsEcsPostgresWorkerRuntime {
 export async function createAwsEcsPostgresWorkerRuntime(
   Pool: NodePostgresPoolConstructor,
   config: AwsEcsPostgresWorkerRuntimeConfig,
-  stsTestSeam: Omit<EcsTaskRoleStsOptions, "region"> = {},
 ): Promise<AwsEcsPostgresWorkerRuntime> {
   if (!config || typeof config !== "object") {
     throw new TypeError("AWS_ECS_WORKER_RUNTIME_CONFIGURATION_INVALID");
   }
-  const identity = createEcsTaskRoleWorkerIdentityProvider(config.region, config.identity, stsTestSeam);
+  const identity = createEcsTaskRoleWorkerIdentityProvider(config.region, config.identity);
   const pool = await createVerifiedAwsWorkerPostgresPool(Pool, config.database);
   try {
     const sessions = new PostgresWorkerDatabaseSessionProvider(pool, {
@@ -83,7 +81,6 @@ export async function createAwsEcsPostgresWorkerRuntime(
 /** Production constructor: uses the pinned postgres.js dependency and ECS task-role SigV4 identity source. */
 export function createProductionAwsEcsPostgresWorkerRuntime(
   config: AwsEcsPostgresWorkerRuntimeConfig,
-  stsTestSeam: Omit<EcsTaskRoleStsOptions, "region"> = {},
 ): Promise<AwsEcsPostgresWorkerRuntime> {
-  return createAwsEcsPostgresWorkerRuntime(PostgresJsWorkerPool, config, stsTestSeam);
+  return createAwsEcsPostgresWorkerRuntime(PostgresJsWorkerPool, config);
 }
