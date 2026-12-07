@@ -1,0 +1,89 @@
+import {
+  createVerifiedAwsWorkerPostgresPool,
+  type ClosablePgPool,
+  type NodePostgresPoolOptions,
+} from "../../../core/mission/aws-worker-postgres-pool";
+
+const config = {
+  host: "db.example.invalid",
+  port: 5432,
+  database: "postgres",
+  user: "happy_worker_dispatch",
+  password: "runtime-secret",
+  tlsCaCertificate: "-----BEGIN CERTIFICATE-----\\nTEST-CA\\n-----END CERTIFICATE-----",
+  expectedLoginRole: "happy_worker_dispatch",
+};
+
+async function main(): Promise<void> {
+  let options: NodePostgresPoolOptions | null = null;
+  let releases = 0;
+  let ended = false;
+  class GoodPool implements ClosablePgPool {
+    constructor(value: NodePostgresPoolOptions) { options = value; }
+    async connect() {
+      return {
+        async query() {
+          return { rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }], rowCount: 1 };
+        },
+        release() { releases += 1; },
+      };
+    }
+    async end() { ended = true; }
+  }
+
+  const pool = await createVerifiedAwsWorkerPostgresPool(GoodPool, config);
+  if (!pool || !options) throw new Error("Expected verified PostgreSQL pool.");
+  if (options.ssl.rejectUnauthorized !== true || options.ssl.ca !== config.tlsCaCertificate) {
+    throw new Error("TLS certificate verification was not enforced.");
+  }
+  if (options.user !== config.expectedLoginRole || releases !== 1 || ended) {
+    throw new Error("Dedicated LOGIN probe did not complete correctly.");
+  }
+
+  let mismatchReleased = 0;
+  let mismatchEnded = false;
+  class WrongRolePool implements ClosablePgPool {
+    constructor(_value: NodePostgresPoolOptions) {}
+    async connect() {
+      return {
+        async query() {
+          return { rows: [{ session_user: "postgres", current_user: "postgres" }], rowCount: 1 };
+        },
+        release() { mismatchReleased += 1; },
+      };
+    }
+    async end() { mismatchEnded = true; }
+  }
+  let mismatchDenied = false;
+  try {
+    await createVerifiedAwsWorkerPostgresPool(WrongRolePool, config);
+  } catch (error) {
+    mismatchDenied = error instanceof Error && error.message === "WORKER_POOL_PRINCIPAL_MISMATCH";
+  }
+  if (!mismatchDenied || mismatchReleased !== 1 || !mismatchEnded) {
+    throw new Error("Wrong database principal was not safely rejected and closed.");
+  }
+
+  let tlsConfigRejected = false;
+  try {
+    await createVerifiedAwsWorkerPostgresPool(GoodPool, { ...config, tlsCaCertificate: "" });
+  } catch {
+    tlsConfigRejected = true;
+  }
+  if (!tlsConfigRejected) throw new Error("Pool accepted missing TLS CA certificate.");
+
+  let sharedRoleRejected = false;
+  try {
+    await createVerifiedAwsWorkerPostgresPool(GoodPool, { ...config, user: "service_role", expectedLoginRole: "service_role" });
+  } catch {
+    sharedRoleRejected = true;
+  }
+  if (!sharedRoleRejected) throw new Error("Pool accepted a shared service role.");
+
+  console.log("AWS worker PostgreSQL pool: PASS");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
