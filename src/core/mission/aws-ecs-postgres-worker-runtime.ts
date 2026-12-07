@@ -50,6 +50,8 @@ export async function createAwsEcsPostgresWorkerRuntime(
     throw new TypeError("AWS_ECS_WORKER_RUNTIME_CONFIGURATION_INVALID");
   }
   const identity = createEcsTaskRoleWorkerIdentityProvider(config.region, config.identity);
+  const startupIdentity = await identity.identityProvider.getVerifiedWorkerIdentity();
+  if (startupIdentity.status !== "VERIFIED") throw new Error("AWS_ECS_WORKER_IDENTITY_NOT_VERIFIED");
   const pool = await createVerifiedAwsWorkerPostgresPool(Pool, config.database);
   try {
     const sessions = new PostgresWorkerDatabaseSessionProvider(pool, {
