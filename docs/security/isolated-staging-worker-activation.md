@@ -81,6 +81,23 @@ Observed facts:
 
 Consequence: there is no deployed worker schema on this staging project against which to validate candidate table columns, FK/composite keys, helper signatures, SECURITY DEFINER owners, RLS policies, grants, or worker LOGIN identity. The current candidate SQL cannot safely be applied as an incremental patch to this empty project without first reviewing and approving the complete prerequisite migration chain. Do not create roles, tables, grants, secrets, or migrations in hosted staging as part of this audit. The next safe action is source-level reconciliation of the full migration chain and exact candidate dependencies, followed by a separately reviewed staging bootstrap plan. A real dedicated LOGIN test must use the intended connection mode and verify `session_user` and `current_user` from the worker's own database session; a dashboard/admin SQL result is insufficient.
 
+## Migration-chain reconciliation blocker (2026-12-07)
+
+A source-level comparison against open PR #13 (`security/staging-migration-chain`, head `78822cbcf22fa87035311642b4ba1443c141fa06`) found that the 19-migration canonical staging chain already contains:
+- Migration 0003: provisions `happy_worker_registry_owner` and grants that owner role to `postgres`.
+- Migration 0006: provisions `happy_worker_scheduler_rpc_owner` and grants that owner role to `postgres`.
+- Migration 0015: creates the worker registry and canonical `happy_require_worker_tenant_scope(uuid,uuid,uuid,uuid,text)` helper.
+- Migration 0016: grants least-privilege registry-owner table/row-lock access, transfers registry helper ownership to `happy_worker_registry_owner`, defines `happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)` owned by the registry owner, and grants that helper to the scheduler owner.
+- Migration 0018: already defines CONTROL/VERIFY outbox RLS policies and grants for `happy_worker_scheduler_rpc_owner`.
+
+This creates a real dependency mismatch with the newer PR #17 draft-only prerequisite files:
+- The new role bootstrap candidate does not grant either owner role to `postgres`; it also rejects **all** role memberships. The canonical migrations intentionally grant these NOLOGIN roles to `postgres` so the hosted migration executor can transfer SECURITY DEFINER function ownership. Therefore the new bootstrap candidate is not yet hosted-Supabase-compatible.
+- The new owner-privilege candidate redefines `happy_worker_tenant_scope_policy` and transfers it to `happy_worker_scheduler_rpc_owner`, whereas canonical migration 0016 defines it once and keeps it owned by `happy_worker_registry_owner`. Applying both is a conflicting ownership model.
+- The new owner candidate adds an outbox CONTROL SELECT policy that overlaps migration 0018's existing policy. Its supplemental lock-only policy must be reconciled against migration 0018's existing CONTROL update and VERIFY lock policies and the ledger RPC's actual row-lock/status transitions.
+- PR #13 is open and unmerged, and its migration chain is not present in PR #17's branch tree. PR #17's CI fixture validates its draft candidates in isolation; it does not prove they compose with the 19-migration chain.
+
+**Required correction before hosted staging:** treat PR #13's migration chain as the canonical prerequisite (or explicitly bring its reviewed migrations into the same tested branch). Rework PR #17's ledger additions as a minimal additive migration/candidate on top of migrations 0015/0016/0018: reuse the existing owner roles and tenant-scope helper; do not recreate or transfer those objects to a different owner. Extend the PostgreSQL harness to replay the canonical 19-migration chain first, then apply and test the ledger delta. Until that combined replay passes and hosted schema checksums are compared, no PR #17 owner/ledger candidate is approved for hosted application.
+
 ## Current verified boundary
 
 Latest implementation/test commit verified: `c631d72433bafcc0fdb32bb70cade54c36bd6c50` on `agent/happy-completion-hardening-20261204`. PR #17 remains open, draft, and unmerged.
