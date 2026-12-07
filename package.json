@@ -16,7 +16,8 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.119.0"
+    "@supabase/supabase-js": "2.119.0",
+    "postgres": "3.4.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
