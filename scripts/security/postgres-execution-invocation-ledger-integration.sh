@@ -180,6 +180,10 @@ create policy happy_worker_scheduler_outbox_control_update
   ) and status in ('DISPATCHED','ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED'));
 grant select on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
 grant update (status) on public.happy_execution_dispatch_outbox to happy_worker_scheduler_rpc_owner;
+-- Canonical migration 0018 also grants this helper to the scheduler SECURITY
+-- DEFINER owner; the ledger RPC bodies call it directly for tenant validation.
+grant execute on function private.happy_require_worker_tenant_scope(uuid,uuid,uuid,uuid,text)
+  to happy_worker_scheduler_rpc_owner;
 
 insert into public.happy_execution_dispatch_outbox (
  outbox_id,organization_id,workspace_id,user_id,mission_id,task_id,
