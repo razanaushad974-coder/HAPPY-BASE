@@ -115,6 +115,10 @@ export async function createVerifiedAwsWorkerPostgresPool(
     ) throw new WorkerPoolStartupError("WORKER_POOL_PRINCIPAL_MISMATCH");
     return pool;
   } catch (error) {
+    if (client) {
+      client.release();
+      client = null;
+    }
     try { await pool.end(); } catch { /* Preserve the startup failure. */ }
     if (error instanceof WorkerPoolStartupError) throw error;
     throw new WorkerPoolStartupError("WORKER_POOL_STARTUP_FAILED");
