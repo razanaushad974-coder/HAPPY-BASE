@@ -6,6 +6,7 @@ import type {
   WorkerCapability,
 } from "./trusted-worker-identity";
 import { TrustedWorkerIdentityProvider } from "./trusted-worker-identity";
+import { createEcsTaskRoleStsCallerIdentity, type EcsTaskRoleStsOptions } from "./aws-ecs-task-role-sts";
 
 /**
  * Minimal trusted result from AWS STS GetCallerIdentity. Production wiring
@@ -148,7 +149,7 @@ export interface AwsStsWorkerIdentityRuntime {
  * not create a PostgreSQL pool or start a worker process; those must be
  * composed separately after their own TLS and dedicated-LOGIN checks.
  */
-export function createAwsStsWorkerIdentityProvider(
+function createAwsStsWorkerIdentityProvider(
   getCallerIdentity: AwsStsGetCallerIdentity,
   config: AwsStsWorkerIdentityConfig,
 ): AwsStsWorkerIdentityRuntime {
@@ -188,4 +189,14 @@ export function createAwsStsWorkerIdentityProvider(
     identityProvider: new TrustedWorkerIdentityProvider(source, verifier, policy, now),
     policy,
   });
+}
+
+/** Production-facing factory: the only credential source is ECS task-role credentials plus a SigV4 STS call. */
+export function createEcsTaskRoleWorkerIdentityProvider(
+  region: string,
+  config: AwsStsWorkerIdentityConfig,
+  stsTestSeam: Omit<EcsTaskRoleStsOptions, "region"> = {},
+): AwsStsWorkerIdentityRuntime {
+  const getCallerIdentity = createEcsTaskRoleStsCallerIdentity({ ...stsTestSeam, region });
+  return createAwsStsWorkerIdentityProvider(getCallerIdentity, config);
 }
