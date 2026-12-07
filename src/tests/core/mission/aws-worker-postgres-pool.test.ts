@@ -1,3 +1,4 @@
+import type { PgClientLike } from "../../../core/persistence/adapters/postgres-tenant-adapter";
 import {
   createVerifiedAwsWorkerPostgresPool,
   type ClosablePgPool,
@@ -10,28 +11,29 @@ const config = {
   database: "postgres",
   user: "happy_worker_dispatch",
   password: "runtime-secret",
-  tlsCaCertificate: "-----BEGIN CERTIFICATE-----\\nTEST-CA\\n-----END CERTIFICATE-----",
+  tlsCaCertificate: "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----",
   expectedLoginRole: "happy_worker_dispatch",
 };
 
 async function main(): Promise<void> {
-  let options: NodePostgresPoolOptions | null = null;
+  const capturedOptions: NodePostgresPoolOptions[] = [];
   let releases = 0;
   let ended = false;
   class GoodPool implements ClosablePgPool {
-    constructor(value: NodePostgresPoolOptions) { options = value; }
+    constructor(value: NodePostgresPoolOptions) { capturedOptions.push(value); }
     async connect() {
       return {
         async query() {
           return { rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }], rowCount: 1 };
         },
         release() { releases += 1; },
-      };
+      } as unknown as PgClientLike;
     }
     async end() { ended = true; }
   }
 
   const pool = await createVerifiedAwsWorkerPostgresPool(GoodPool, config);
+  const options = capturedOptions[0];
   if (!pool || !options) throw new Error("Expected verified PostgreSQL pool.");
   if (options.ssl.rejectUnauthorized !== true || options.ssl.ca !== config.tlsCaCertificate) {
     throw new Error("TLS certificate verification was not enforced.");
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
           return { rows: [{ session_user: "postgres", current_user: "postgres" }], rowCount: 1 };
         },
         release() { mismatchReleased += 1; },
-      };
+      } as unknown as PgClientLike;
     }
     async end() { mismatchEnded = true; }
   }
