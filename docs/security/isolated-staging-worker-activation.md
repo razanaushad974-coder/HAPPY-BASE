@@ -15,7 +15,7 @@ This approval is limited to isolated staging. It is not permission to merge or d
 1. Identify a dedicated staging Supabase project and AWS account/region. Record project reference, account ID, region, and environment labels in the operator's private change record (never in Git).
 2. Verify the staging database's PostgreSQL version, role-creation policy, RLS behavior, and whether `session_user` remains the dedicated LOGIN role through the actual connection pool.
 3. Confirm the canonical tenant tables and membership RPC contract exist in staging. The worker registry/scheduler SQL depends on the private organization, workspace, membership, mission, task, approval, and outbox schemas.
-4. Confirm the database owner can create a restricted `happy_worker_registry_owner` NOLOGIN role. Review the required SELECT/row-lock privileges and RLS policies; do not substitute `service_role`, a superuser, or an RLS-bypass worker LOGIN.
+4. Confirm the database owner can create the restricted NOLOGIN function-owner roles required by each candidate. The registry and scheduler owner roles are distinct; verify their exact attributes, memberships, schema privileges, function ownership, and RLS policies. Do not substitute `service_role`, a superuser, or an RLS-bypass worker LOGIN.
 5. Keep OIDC issuer, subject, audience, environment, JWKS URL, PostgreSQL credentials, and provider credentials in the target secret manager only. Never commit them to this repository or expose them to browser bundles.
 
 ## Database activation order
@@ -29,6 +29,11 @@ Review each candidate SQL file against the actual staging schema before applying
 5. `supabase/drafts/20261123_worker_scheduler_rpc_grant_candidate.sql` — worker-only execution grants.
 6. `supabase/drafts/20261204_worker_tenant_scope_list_candidate.sql` — bounded active CONTROL tenant-scope discovery.
 7. `supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql` — discovery execution grant only to activated CONTROL worker logins.
+8. `supabase/drafts/20261207_execution_invocation_ledger_candidate.sql` — outbox-bound, append-only provider invocation ledger.
+9. `supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql` — FORCE-RLS policies and narrowly scoped NOLOGIN SECURITY DEFINER owner privileges.
+10. `supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql` — capability-scoped CONTROL/VERIFY RPC grants; no direct ledger-table access.
+
+**Current hard blocker before steps 9–10:** the owner candidate calls `private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)` and expects `happy_worker_scheduler_rpc_owner`, but neither the helper definition nor that owner-role provisioning appears in the repository's SQL drafts. The disposable CI harness creates a test-only helper and role itself, so its PASS does not validate these missing deployment dependencies. Do not apply the owner/grant candidates until a reviewed prerequisite candidate defines/provisions them and the integration harness applies that actual candidate rather than a fixture substitute.
 
 Apply in a transaction where supported, capture migration hashes and results, and stop on any schema mismatch. Do not run these drafts against production. Do not assume a successful SQL apply proves the LOGIN identity boundary works.
 
@@ -62,13 +67,15 @@ Disable the worker principal and tenant grants first, stop the worker service, t
 
 ## Current verified boundary
 
-Latest source commit verified: `000aac4d34b9ebba48501f53c3516cea40dcba3d` on `agent/happy-completion-hardening-20261204`.
+Latest PR #17 head verified: `952d94a9efcb58dfae23e54ac1c5bfeff1362e76` on `agent/happy-completion-hardening-20261204`. PR #17 remains open, draft, and unmerged.
 
-- HAPPY security validation workflow #2213: **SUCCESS** on commit `000aac4`.
-- HAPPY PostgreSQL security integration workflow #967: **SUCCESS** on commit `000aac4`.
-- `happy-base` Vercel Preview deployment: **READY**, deployment `dpl_Bbcwotg9maUfrPwvsCd1X5HtpiFy`, immutable URL: https://happy-base-1vh20rlxs-razanaushad974-3236s-projects.vercel.app
-- Preview smoke checks: `/`, `/login`, `/workspace`, and `/founder` returned HTTP 200; protected workspace/founder pages resolved to `/login` without a session. `/api/founder/tenants` returned HTTP 401 `UNAUTHENTICATED` without a session. `/api/founder/dashboard` returned HTTP 405 for GET, as expected for its POST-only contract. No authenticated dashboard or tenant-discovery flow was exercised.
-- Hosted staging Supabase project: **ACTIVE_HEALTHY**, PostgreSQL 17.12; **0 application migrations**, **0 tables** across the checked `public` and `private` schemas, and **0 `happy_%` roles** at the time of inspection. Security, performance, and health checks completed with no reported findings at that time.
-- AWS/ECS: no AWS infrastructure-management access is connected to this execution environment; no AWS resources or ECS worker were provisioned.
+- HAPPY PostgreSQL security integration workflow run #1004: **SUCCESS**. All nine steps passed, including the new execution invocation ledger PostgreSQL integration harness.
+- HAPPY security validation workflow run #2254: **SUCCESS**. TypeScript, security/contract harnesses, PostgreSQL checks, ESLint, dependency audit, and production build passed. ESLint reported 23 warnings and 0 errors; dependency audit reported 0 vulnerabilities.
+- The ledger harness reported: `PostgreSQL execution invocation ledger integration: PASS (isolated PostgreSQL only)`. It exercised claim/duplicate behavior, claim-token fencing, completion/cache, digest conflict, crash-recovery non-replay, capability boundaries, tenant isolation, and concurrent claims.
+- The integration harness uses a disposable PostgreSQL 17 database and test fixtures. It does not validate hosted Supabase schema, role provisioning, actual pool `session_user`, or live grants. In particular, the owner candidate's tenant-scope policy helper and scheduler owner role remain unresolved prerequisites, as recorded above.
+- Hosted staging Supabase project was last inspected Dec 6: **ACTIVE_HEALTHY**, PostgreSQL 17.12; 0 application migrations, 0 tables across checked `public` and `private` schemas, and 0 `happy_%` roles. No hosted SQL, roles, or grants have been applied.
+- AWS staging resources previously inspected remain isolated staging resources only. No ECS task definition/service or worker has been deployed; no ECR image has been pushed.
 
-These checks prove the source commit's GitHub Actions results, unauthenticated preview smoke checks, and the stated point-in-time hosted project observations only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, authenticated Founder Dashboard behavior, Vercel OIDC configuration, provider idempotency, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker as operational until the complete hosted staging acceptance evidence above is recorded.
+Earlier Vercel preview smoke checks and deployment references in prior revisions of this runbook are historical and are not evidence for the current PR head. Do not infer current preview readiness from them.
+
+These checks prove the current commit's GitHub Actions results and isolated PostgreSQL harnesses only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, authenticated Founder Dashboard behavior, Vercel OIDC configuration, provider idempotency against a real provider, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker operational until the complete hosted staging acceptance evidence above is recorded.
