@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     provider: "happy-execution-engine:v1",
     providerRequestId: "happy-execution:key-1",
     response: { evidenceIds: ["evidence-1"] },
-  };
+  } as const;
   const sessions = {
     async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
       const client = {
