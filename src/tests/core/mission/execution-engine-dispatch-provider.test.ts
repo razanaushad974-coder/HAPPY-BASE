@@ -35,6 +35,7 @@ class TestLedger implements ExecutionInvocationLedger {
   }>();
 
   async claim(input: {
+    outboxId: string;
     idempotencyKey: string;
     payloadDigest: string;
     requestId: string;
@@ -115,7 +116,7 @@ async function main(): Promise<void> {
   const ledger = new TestLedger();
   const provider = new ExecutionEngineDispatchProvider(engine, ledger);
 
-  const first = await provider.dispatch(request, { idempotencyKey: "tenant-key-1" });
+  const first = await provider.dispatch(request, { idempotencyKey: "tenant-key-1", outboxId: "outbox-1" });
   assert(first.kind === "ACKNOWLEDGED", "engine completion was not acknowledged");
   assert(executions === 1, "first dispatch did not execute exactly once");
 
@@ -136,7 +137,7 @@ async function main(): Promise<void> {
   } as unknown as ExecutionEngine, new TestLedger());
   let rejected = false;
   try {
-    await invalidProvider.dispatch({ ...request, approved: false }, { idempotencyKey: "invalid-key" });
+    await invalidProvider.dispatch({ ...request, approved: false }, { idempotencyKey: "invalid-key", outboxId: "outbox-invalid" });
   } catch {
     rejected = true;
   }
@@ -160,7 +161,7 @@ async function main(): Promise<void> {
   const crashProvider = new ExecutionEngineDispatchProvider(new ExecutionEngine(crashRegistry), crashLedger);
   let crashObserved = false;
   try {
-    await crashProvider.dispatch(request, { idempotencyKey: "crash-key" });
+    await crashProvider.dispatch(request, { idempotencyKey: "crash-key", outboxId: "outbox-crash" });
   } catch {
     crashObserved = true;
   }
@@ -204,7 +205,7 @@ async function main(): Promise<void> {
     },
   });
   const failedProvider = new ExecutionEngineDispatchProvider(new ExecutionEngine(failedRegistry), new TestLedger());
-  const failed = await failedProvider.dispatch(request, { idempotencyKey: "failed-key" });
+  const failed = await failedProvider.dispatch(request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" });
   assert(failed.kind === "DEFINITIVE_FAILURE" && failureExecutions === 1,
     "non-completed engine result was not persisted as a definitive failure");
 
