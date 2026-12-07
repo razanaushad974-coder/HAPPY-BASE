@@ -37,6 +37,7 @@ export interface ExecutionInvocationLedger {
     providerRequestId: string;
   }): Promise<ExecutionLedgerClaim>;
   complete(input: {
+    outboxId: string;
     idempotencyKey: string;
     payloadDigest: string;
     claimToken: string;
@@ -131,6 +132,7 @@ export class ExecutionEngineDispatchProvider
           };
 
     await this.ledger.complete({
+      outboxId: options.outboxId,
       idempotencyKey: options.idempotencyKey,
       payloadDigest,
       claimToken: claim.claimToken,
