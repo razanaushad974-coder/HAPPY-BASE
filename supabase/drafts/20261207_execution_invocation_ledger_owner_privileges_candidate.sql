@@ -18,37 +18,11 @@ grant create on schema private to happy_worker_scheduler_rpc_owner;
 grant execute on function private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   to happy_worker_scheduler_rpc_owner;
 
--- The ledger RPCs lock the immutable dispatch envelope while claiming or
--- completing an invocation. The scheduler owner is not the outbox table
--- owner, so give it a tenant-scoped read and lock-only UPDATE policy.
-drop policy if exists happy_execution_dispatch_outbox_scheduler_control_select
-  on public.happy_execution_dispatch_outbox;
-create policy happy_execution_dispatch_outbox_scheduler_control_select
-  on public.happy_execution_dispatch_outbox
-  for select to happy_worker_scheduler_rpc_owner
-  using (
-    private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'CONTROL'
-    )
-  );
-
-drop policy if exists happy_execution_dispatch_outbox_scheduler_control_lock
-  on public.happy_execution_dispatch_outbox;
-create policy happy_execution_dispatch_outbox_scheduler_control_lock
-  on public.happy_execution_dispatch_outbox
-  for update to happy_worker_scheduler_rpc_owner
-  using (
-    private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'CONTROL'
-    )
-    and status = 'DISPATCHED'
-  )
-  with check (false);
-
-grant select on public.happy_execution_dispatch_outbox
-  to happy_worker_scheduler_rpc_owner;
-grant update (status) on public.happy_execution_dispatch_outbox
-  to happy_worker_scheduler_rpc_owner;
+-- The canonical scheduler migration 0018 already owns the outbox CONTROL/VERIFY
+-- RLS policies and the required SELECT/column-scoped UPDATE privileges.
+-- Reuse those exact policies; do not add a second permissive policy or a
+-- second lock policy here. The existing CONTROL update policy admits the
+-- DISPATCHED row required by SELECT FOR UPDATE and constrains allowed states.
 
 -- Keep the table under its migration/table owner. The SECURITY DEFINER role
 -- is not the relation owner and therefore cannot bypass RLS through ownership.
