@@ -55,6 +55,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
     mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
     rm -f "$rows_file"
+    sed -i '/^- Worker registry and scheduler LOGIN grant candidates;/c\- Legacy worker registry and scheduler LOGIN grant candidates remain excluded. Ledger RPC grants are capability-scoped to already-registered worker LOGINs; hosted `session_user` proof is still required.' docs/security/supabase-staging-migration-chain.md
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Added three CLI-generated additive invocation-ledger migrations without rewriting the canonical 19."
     exit 0
