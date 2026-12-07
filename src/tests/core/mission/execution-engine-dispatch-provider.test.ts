@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   assert(first.kind === "ACKNOWLEDGED", "engine completion was not acknowledged");
   assert(executions === 1, "first dispatch did not execute exactly once");
 
-  const replay = await provider.dispatch(request, { idempotencyKey: "tenant-key-1" });
+  const replay = await provider.dispatch(request, { idempotencyKey: "tenant-key-1", outboxId: "outbox-1" });
   assert(replay.kind === "ACKNOWLEDGED" && executions === 1,
     "same idempotency key replayed the side effect instead of returning stored result");
 
@@ -169,7 +169,7 @@ async function main(): Promise<void> {
   assert(crashObserved && crashSideEffects === 1, "simulated ambiguous execution did not fail closed");
   let replayBlocked = false;
   try {
-    await crashProvider.dispatch(request, { idempotencyKey: "crash-key" });
+    await crashProvider.dispatch(request, { idempotencyKey: "crash-key", outboxId: "outbox-crash" });
   } catch {
     replayBlocked = true;
   }
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
 
   const mismatch = await provider.dispatch(
     { ...request, input: { different: true } },
-    { idempotencyKey: "tenant-key-1" },
+    { idempotencyKey: "tenant-key-1", outboxId: "outbox-1" },
   ).then(() => false, () => true);
   assert(mismatch, "same key with a different payload was not rejected");
 
