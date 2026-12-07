@@ -71,6 +71,8 @@ async function withEcsEnvironment<T>(failSts: boolean, operation: () => Promise<
 async function main(): Promise<void> {
   let poolClosed = 0;
   let poolCreated = 0;
+  const getPoolClosed = () => poolClosed;
+  const getPoolCreated = () => poolCreated;
   class FakePool implements ClosablePgPool {
     constructor(_options: NodePostgresPoolOptions) { poolCreated += 1; }
     async connect() {
@@ -94,7 +96,7 @@ async function main(): Promise<void> {
     if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
     await runtime.close();
     await runtime.close();
-    if (poolClosed !== 1) throw new Error("Runtime close was not idempotent.");
+    if (getPoolClosed() !== 1) throw new Error("Runtime close was not idempotent.");
   });
 
   await withEcsEnvironment(true, async () => {
@@ -104,7 +106,7 @@ async function main(): Promise<void> {
     } catch (error) {
       startupDenied = error instanceof Error && error.message === "AWS_ECS_WORKER_IDENTITY_NOT_VERIFIED";
     }
-    if (!startupDenied || poolCreated !== 1 || poolClosed !== 1) {
+    if (!startupDenied || getPoolCreated() !== 1 || getPoolClosed() !== 1) {
       throw new Error("STS outage did not stop startup before opening the database pool.");
     }
   });
