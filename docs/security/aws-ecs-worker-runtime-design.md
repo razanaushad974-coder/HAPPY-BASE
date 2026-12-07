@@ -16,10 +16,10 @@ ECS task metadata and environment variables are not sufficient identity evidence
 
 The verifier must fail closed unless all of the following are true:
 
-1. The STS response is obtained using the task's AWS credential chain over TLS; no caller-supplied ARN/account/region is accepted.
+1. Temporary credentials are retrieved only from the ECS agent's link-local credentials endpoint; the STS request itself uses HTTPS and SigV4. No caller-supplied ARN/account/region is accepted.
 2. The returned AWS account ID exactly matches a deployment-pinned account ID.
 3. The returned ARN matches one exact configured IAM role ARN (not a wildcard, account-wide principal, or user ARN).
-4. The partition and expected AWS region are validated against deployment configuration.
+4. The ARN partition is pinned to `aws`, and the STS endpoint/signature region is constructed only from the deployment-pinned AWS region.
 5. The worker environment and capability set are fixed server-side configuration, not claims supplied by task input.
 6. Credential retrieval, STS errors, malformed responses, unexpected role/session identity, or configuration mismatch deny the identity.
 7. The verifier does not log credentials, session tokens, signed request headers, or raw STS authorization material.
@@ -45,8 +45,8 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 ## Worker process and ECS packaging
 
-- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, and AWS ECS/PostgreSQL runtime composition now exist on the isolated PR branch. A server-only Node process entrypoint, graceful shutdown integration, Docker image, and ECS task definition remain unimplemented.
-- Use AbortSignal for SIGTERM/SIGINT; stop polling, allow bounded in-flight work to settle, then close the pool.
+- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, AWS ECS/PostgreSQL runtime composition, HAPPY MissionOrchestrator adapter, and SIGTERM/SIGINT process runner now exist on the isolated PR branch. A server-only executable entrypoint that supplies the real tenant-persistence and approved idempotent execution provider, Docker image, and ECS task definition remain unimplemented.
+- The process runner converts SIGTERM/SIGINT to AbortSignal, stops polling, lets the bounded current iteration settle, then closes the pool in `finally`.
 - Preserve the existing bounded polling, failure backoff, tenant-scope rotation, outbox-first recovery, lease fencing, invocation ledger, and reconciliation behavior.
 - Add a multi-stage non-root Docker image, pinned runtime/base image, health/startup checks, and a minimal ECS task definition.
 - Task execution role may pull the exact ECR image and write only the required log stream. Task role receives only the AWS identity permissions required by the chosen verifier; do not attach broad managed policies.
@@ -63,14 +63,14 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 6. Revoked registry principal or downgraded capability is denied on the next broker call.
 7. Pool startup fails closed for wrong `session_user` or `current_user`.
 8. TLS verification is mandatory; pool errors and release paths are covered; postgres.js adapter is typechecked.
-9. SIGTERM stops new polls, bounds shutdown, and closes the pool.
+9. SIGTERM/SIGINT stops new polls and closes the pool; bounded in-flight provider dispatch and lease expiry are preserved.
 10. End-to-end disposable PostgreSQL tests cover tenant isolation, CONTROL/VERIFY separation, invocation idempotency, fencing, crash recovery, and reconciliation.
 
 ## Activation gates
 
 Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not provision AWS policies, task definitions, services, secrets, or network resources; and do not deploy or merge until:
 
-- implementation and lockfile changes are reviewed; the SigV4 STS and postgres.js adapters have disposable tests; the process entrypoint and Docker/ECS packaging remain open;
+- implementation and lockfile changes are reviewed; the SigV4 STS and postgres.js adapters have disposable tests; the executable host entrypoint and Docker/ECS packaging remain open;
 - all unit, integration, typecheck, lint, build, and security tests pass;
 - the exact hosted schema and role/grant model have been read-only audited;
 - a dedicated LOGIN is provisioned through an explicitly approved change;
