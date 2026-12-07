@@ -101,6 +101,20 @@ The PostgreSQL ledger harness applies the actual canonical role migrations 0003/
 
 These are disposable local/CI results only. They do not prove hosted Supabase LOGIN/pooler `session_user` identity, hosted grants/owners/RLS, Vercel OIDC, real provider idempotency, or ECS runtime. No hosted SQL application is approved by these test results.
 
+## Canonical migration-chain integration and CI evidence (2026-12-07)
+
+The PR branch now carries the canonical 0019 migration chain and three CLI-generated additive ledger migrations:
+- `0020_execution_invocation_ledger.sql`: immutable outbox-bound invocation record, atomic claim, single terminal completion, and VERIFY lookup. An `IN_PROGRESS` record is not automatically reclaimed after a crash.
+- `0021_execution_invocation_ledger_owner_privileges.sql`: reuses the canonical `happy_worker_scheduler_rpc_owner` and `happy_worker_tenant_scope_policy`; it does not create a second owner or redefine/transfer the canonical helper.
+- `0022_execution_invocation_ledger_worker_grants.sql`: grants only the RPCs permitted by the enabled, non-revoked registry capability (CONTROL claim/complete; VERIFY lookup), with no direct worker table grants.
+
+Verified CI on branch head `b097e073a5307446a70fe62b82cf1769e4e37c45`:
+- Canonical migration + ledger replay workflow run `47856867395`: SUCCESS. Supabase CLI 3.2.0 generated/validated the additive migrations; clean local Supabase PostgreSQL 17 replay of all 22 migrations passed; real local Supabase Auth JWT tenant-isolation test passed; local migration history verification passed. [Run](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/47856867395)
+- PostgreSQL security integration workflow run `47856846778`: SUCCESS. The execution invocation ledger integration harness passed along with the preceding authorization, FILE grant, authenticated execution/approval, and worker principal registry checks. [Run](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/47856846778)
+- Security validation workflow run `47856846945`: SUCCESS. TypeScript, security harnesses, tenant/persistence contracts, PostgreSQL RLS/CAS and worker registry integration, orchestration/Workspace OS contracts, ESLint, dependency audit, and production build passed. ESLint reported 0 errors and 23 warnings. Dependency audit passed. [Run](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/47856846945)
+
+These results establish a clean **disposable local** 22-migration replay and CI integration evidence only. They do not establish hosted staging schema, hosted Supabase Auth behavior, dedicated worker LOGIN/pooler `session_user`, hosted role grants, or AWS worker connectivity. No hosted SQL was executed; no credentials/secrets, roles, grants, services, or images were provisioned remotely. PR remains draft and unmerged; production remains untouched.
+
 ## Current verified boundary
 
 The latest source/test commit is `377bafacd1b892ccac13d547cac7eab48bdc0565`; subsequent commits generated/committed the three CLI migrations and updated documentation. PR #17 remains open, draft, and unmerged.
