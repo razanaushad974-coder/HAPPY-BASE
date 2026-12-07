@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
+import type { ExecutionEngine } from "../execution/engine";
+import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import type { TenantScope } from "../state/types";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
@@ -27,18 +29,19 @@ import { MissionOrchestrator } from "./orchestrator";
 export function createVercelPostgresHappyWorker(input: {
   readonly runtime: VercelPostgresWorkerRuntimeConfig;
   readonly tenantPersistence: AsyncTenantPersistenceAdapter;
-  readonly provider: IdempotentDispatchProvider;
+  readonly executionEngine?: ExecutionEngine;
+  readonly provider?: IdempotentDispatchProvider;
   readonly reconciliationProvider?: ProviderStatusReader;
   readonly leaseMilliseconds?: number;
 }) {
-  const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
+  if (!!input.executionEngine === !!input.provider) {\n    throw new TypeError("Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider.");\n  }\n  const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
   if (!Number.isSafeInteger(leaseMilliseconds) ||
       leaseMilliseconds < 5_000 || leaseMilliseconds > 300_000) {
     throw new RangeError("Worker lease must be between 5,000 and 300,000 milliseconds.");
   }
 
   const dependencies = createVercelPostgresWorkerRuntimeDependencies(input.runtime);
-  const orchestrator = new MissionOrchestrator(dependencies);
+  const orchestrator = new MissionOrchestrator(dependencies);\n  const resolveProvider = (workerScope: WorkerTenantScope) => {\n    if (input.executionEngine) {\n      const provider = new ExecutionEngineDispatchProvider(\n        input.executionEngine,\n        dependencies.createExecutionInvocationLedger(workerScope),\n      );\n      return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };\n    }\n    return { provider: input.provider!, reconciliationProvider: input.reconciliationProvider };\n  };
 
   return Object.freeze({
     /** Reads the session_user-derived, active CONTROL tenant grants via the guarded broker. */
