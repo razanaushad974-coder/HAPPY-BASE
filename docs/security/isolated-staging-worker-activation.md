@@ -35,7 +35,7 @@ Review every candidate SQL file against the actual staging schema before applyin
 11. `supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql` — FORCE-RLS policies, tenant-scoped outbox lock policy, and restricted ledger SECURITY DEFINER ownership.
 12. `supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql` — capability-scoped CONTROL/VERIFY RPC grants; no direct ledger-table access.
 
-The new owner-role and owner-privilege candidates resolve the previously documented missing role/helper definitions at the source level. Their correctness is **not yet established**: the PostgreSQL CI harness is being changed to apply these actual candidates and use the actual registry tenant-scope helper instead of a test-only substitute. Do not apply the new owner/ledger candidates to hosted staging until that revised harness passes and the actual staging table/function contracts are independently checked.
+The new owner-role and owner-privilege candidates are now exercised by the disposable PostgreSQL CI harness itself: the harness applies the actual role-bootstrap candidate, actual worker registry candidate, and actual owner-privilege/policy-helper candidate. It no longer creates a test-only substitute for `happy_worker_tenant_scope_policy`. The revised harness passed on commit `c631d72433bafcc0fdb32bb70cade54c36bd6c50` (PostgreSQL workflow #1013). This validates the candidate chain against the harness's isolated fixture schema only; actual staging table/function contracts and hosted `session_user` behavior must still be independently reviewed before hosted activation.
 
 Apply in a transaction where supported, capture migration hashes and results, and stop on any schema mismatch. Do not run these drafts against production. Do not assume a successful SQL apply proves the LOGIN identity boundary works.
 
@@ -69,15 +69,16 @@ Disable the worker principal and tenant grants first, stop the worker service, t
 
 ## Current verified boundary
 
-Latest PR #17 head verified: `952d94a9efcb58dfae23e54ac1c5bfeff1362e76` on `agent/happy-completion-hardening-20261204`. PR #17 remains open, draft, and unmerged.
+Latest implementation/test commit verified: `c631d72433bafcc0fdb32bb70cade54c36bd6c50` on `agent/happy-completion-hardening-20261204`. PR #17 remains open, draft, and unmerged.
 
-- HAPPY PostgreSQL security integration workflow run #1004: **SUCCESS**. All nine steps passed, including the new execution invocation ledger PostgreSQL integration harness.
-- HAPPY security validation workflow run #2254: **SUCCESS**. TypeScript, security/contract harnesses, PostgreSQL checks, ESLint, dependency audit, and production build passed. ESLint reported 23 warnings and 0 errors; dependency audit reported 0 vulnerabilities.
-- The ledger harness reported: `PostgreSQL execution invocation ledger integration: PASS (isolated PostgreSQL only)`. It exercised claim/duplicate behavior, claim-token fencing, completion/cache, digest conflict, crash-recovery non-replay, capability boundaries, tenant isolation, and concurrent claims.
-- The integration harness uses a disposable PostgreSQL 17 database and test fixtures. It does not validate hosted Supabase schema, role provisioning, actual pool `session_user`, or live grants. In particular, the owner candidate's tenant-scope policy helper and scheduler owner role remain unresolved prerequisites, as recorded above.
+- HAPPY PostgreSQL security integration workflow #1013: **SUCCESS** on commit `c631d72`. All nine steps passed, including the updated execution invocation ledger integration harness.
+- The ledger harness applied the actual NOLOGIN owner-role bootstrap candidate, actual worker principal registry candidate, and actual owner-privilege/tenant-policy helper candidate. It did not define a test-only `happy_worker_tenant_scope_policy` substitute.
+- The ledger test reported: `PostgreSQL execution invocation ledger integration: PASS (isolated PostgreSQL only)`. It exercised outbox row scoping/locking, CONTROL and VERIFY separation, claim/duplicate behavior, claim-token fencing, completion/cache, digest conflict, crash-recovery non-replay, cross-tenant denial, and concurrent claims.
+- HAPPY security validation workflow #2263: **SUCCESS** on the same commit. TypeScript, security harnesses, tenant persistence contracts, worker scheduler draft contract, shell syntax, PostgreSQL RLS/CAS, worker registry integration, orchestration tests, ESLint, dependency audit, and production build passed.
+- ESLint: **0 errors, 23 warnings**. Dependency audit: **0 vulnerabilities**. Production build completed successfully.
+- The PostgreSQL workflow logs include expected negative-test errors (permission denials, invalid state transitions, tenant mismatch, and idempotency mismatch); the scripts asserted these fail-closed outcomes and completed successfully.
 - Hosted staging Supabase project was last inspected Dec 6: **ACTIVE_HEALTHY**, PostgreSQL 17.12; 0 application migrations, 0 tables across checked `public` and `private` schemas, and 0 `happy_%` roles. No hosted SQL, roles, or grants have been applied.
 - AWS staging resources previously inspected remain isolated staging resources only. No ECS task definition/service or worker has been deployed; no ECR image has been pushed.
+- Production remains untouched. PR #17 has not been merged.
 
-Earlier Vercel preview smoke checks and deployment references in prior revisions of this runbook are historical and are not evidence for the current PR head. Do not infer current preview readiness from them.
-
-These checks prove the current commit's GitHub Actions results and isolated PostgreSQL harnesses only. They do **not** prove hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, applied SQL/grants, authenticated Founder Dashboard behavior, Vercel OIDC configuration, provider idempotency against a real provider, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker operational until the complete hosted staging acceptance evidence above is recorded.
+These checks prove the current source commit's GitHub Actions results and the disposable PostgreSQL fixture integration. They do **not** prove the hosted staging schema, a live dedicated PostgreSQL LOGIN/pool, hosted grants and function ownership, authenticated Founder Dashboard behavior, Vercel OIDC configuration, real-provider idempotency, or an ECS worker deployment. All SQL candidates remain drafts; no staging database writes or production changes were made. Do not mark the worker operational until the complete hosted staging acceptance evidence above is recorded.
