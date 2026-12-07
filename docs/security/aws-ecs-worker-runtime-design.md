@@ -1,0 +1,80 @@
+# AWS ECS Worker Runtime — Security Design
+
+Status: design decision / implementation gate. This document does not authorize AWS or hosted Supabase changes.
+
+## Existing invariants to preserve
+
+- Keep the Vercel OIDC runtime and its credential verifier unchanged.
+- Reuse the fixed-operation PostgreSQL worker broker, live principal registry, transaction session guard, invocation ledger, and durable worker loop.
+- Never accept worker identity, tenant selectors, capabilities, role names, or database credentials from an HTTP request.
+- Never substitute a Supabase service-role client, a human-authenticated pool, or an in-memory scheduler.
+- A composed runtime is not proof of a live database connection or hosted authorization.
+
+## AWS workload identity decision
+
+ECS task metadata and environment variables are not sufficient identity evidence. The AWS runtime must obtain credentials from the AWS SDK default credential provider chain in the ECS task environment and make an AWS SigV4-authenticated STS GetCallerIdentity request.
+
+The verifier must fail closed unless all of the following are true:
+
+1. The STS response is obtained using the task's AWS credential chain over TLS; no caller-supplied ARN/account/region is accepted.
+2. The returned AWS account ID exactly matches a deployment-pinned account ID.
+3. The returned ARN matches one exact configured IAM role ARN (not a wildcard, account-wide principal, or user ARN).
+4. The partition and expected AWS region are validated against deployment configuration.
+5. The worker environment and capability set are fixed server-side configuration, not claims supplied by task input.
+6. Credential retrieval, STS errors, malformed responses, unexpected role/session identity, or configuration mismatch deny the identity.
+7. The verifier does not log credentials, session tokens, signed request headers, or raw STS authorization material.
+
+The stable worker principal should be derived from the exact approved IAM role identity. An ECS role session name may be recorded only as non-authoritative diagnostic metadata; it must not widen authorization. Registry revocation and capability downgrade continue to be checked before every broker operation.
+
+### Identity-contract integration requirement
+
+The current TrustedWorkerIdentityProvider consumes JWT/OIDC claims and applies a private runtime attestation. AWS STS is not a JWT issuer. Do not fabricate JWT claims or pass unsigned STS-shaped JSON through JwksOidcWorkerCredentialVerifier.
+
+Implement a separate AWS identity provider behind the existing TrustedWorkerIdentityResolver contract. Its construction path must produce the same non-forgeable verified-identity attestation only after successful STS verification. Keep the attestation issuer internal to trusted identity implementation code; do not expose a general public helper that lets arbitrary callers mint verified identities. Add tests proving unverified objects and failed STS calls cannot compose a worker runtime.
+
+## PostgreSQL pool requirements
+
+- Add node-postgres `pg` as an explicit runtime dependency and lockfile entry only with a tested implementation.
+- Construct the pool from server-only secret configuration; never put credentials in source, logs, task definitions, or public environment variables.
+- Require TLS certificate verification; do not use `rejectUnauthorized: false`.
+- Use the dedicated `happy_worker_*` LOGIN role and a narrowly scoped database endpoint.
+- Set bounded connection, idle, statement, and idle-transaction timeouts; cap pool size and configure bounded connection lifetime.
+- On every broker transaction, retain the existing check that PostgreSQL reports both `session_user` and `current_user` equal to the configured dedicated LOGIN.
+- On startup, perform a read-only principal probe. A mismatch must stop the process before tenant discovery or task execution.
+- Handle pool errors, connection release, and graceful pool shutdown. Never retry an ambiguous external side effect from the pool layer.
+
+## Worker process and ECS packaging
+
+- Build a server-only Node entrypoint that composes the AWS identity provider, PostgreSQL pool, existing worker runtime, and `runDurableWorkerLoop`.
+- Use AbortSignal for SIGTERM/SIGINT; stop polling, allow bounded in-flight work to settle, then close the pool.
+- Preserve the existing bounded polling, failure backoff, tenant-scope rotation, outbox-first recovery, lease fencing, invocation ledger, and reconciliation behavior.
+- Add a multi-stage non-root Docker image, pinned runtime/base image, health/startup checks, and a minimal ECS task definition.
+- Task execution role may pull the exact ECR image and write only the required log stream. Task role receives only the AWS identity permissions required by the chosen verifier; do not attach broad managed policies.
+- Inject database credentials from a dedicated secret reference. Do not store secret values in the task definition or repository.
+- Network design must explicitly account for ECS Sydney to Supabase Tokyo connectivity, TLS, egress restrictions, and data-transfer/latency cost. Do not assume VPC endpoints provide connectivity to a public Supabase endpoint.
+
+## Required automated tests
+
+1. STS valid exact role/account -> verified identity.
+2. Wrong account, wrong role, IAM user, wrong partition/region, malformed response -> denied.
+3. STS timeout, credential-provider failure, throttling, and network failure -> denied; no fallback identity.
+4. Caller-controlled environment/metadata values cannot alter role, account, environment, or capabilities.
+5. A plain object cannot pass the verified-identity attestation check.
+6. Revoked registry principal or downgraded capability is denied on the next broker call.
+7. Pool startup fails closed for wrong `session_user` or `current_user`.
+8. TLS verification is mandatory; pool errors and release paths are covered.
+9. SIGTERM stops new polls, bounds shutdown, and closes the pool.
+10. End-to-end disposable PostgreSQL tests cover tenant isolation, CONTROL/VERIFY separation, invocation idempotency, fencing, crash recovery, and reconciliation.
+
+## Activation gates
+
+Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not provision AWS policies, task definitions, services, secrets, or network resources; and do not deploy or merge until:
+
+- implementation and lockfile changes are reviewed;
+- all unit, integration, typecheck, lint, build, and security tests pass;
+- the exact hosted schema and role/grant model have been read-only audited;
+- a dedicated LOGIN is provisioned through an explicitly approved change;
+- a real connection proves the dedicated `session_user` and `current_user`;
+- the AWS task role and network plan are least-privilege reviewed.
+
+A local/fake-pool test is not hosted database proof. A successful image build is not deployment proof. A successful STS identity check is not tenant authorization proof.
