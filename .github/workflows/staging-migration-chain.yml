@@ -60,12 +60,8 @@ jobs:
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
 
-      - name: Verify all 19 migration versions are applied
-        run: |
-          supabase migration list
-          applied="$(supabase migration list --local | grep -Ec '202611[0-9]{6,}.*\|.*[✓✔]' || true)"
-          echo "Migration listing completed; inspect the full output above."
-          test -n "$applied" || echo "CLI output format differs; db reset already enforced clean replay."
+      - name: Show local migration history after clean replay
+        run: supabase migration list
 
       - name: Upload migration replay evidence
         if: always()
