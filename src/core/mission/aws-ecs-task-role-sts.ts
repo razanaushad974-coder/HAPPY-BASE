@@ -12,7 +12,7 @@ export interface EcsTaskRoleStsOptions {
   readonly region: string;
   /** Test seam only; production must use global fetch and process.env. */
   readonly fetcher?: typeof fetch;
-  readonly environment?: NodeJS.ProcessEnv;
+  readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly now?: () => Date;
   readonly timeoutMilliseconds?: number;
 }
@@ -36,7 +36,7 @@ function xmlValue(xml: string, tag: string): string | null {
     .replace(/&apos;/g, "'");
 }
 
-function assertEcsTaskRoleEnvironment(environment: NodeJS.ProcessEnv): string {
+function assertEcsTaskRoleEnvironment(environment: Readonly<Record<string, string | undefined>>): string {
   const forbidden = [
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
