@@ -115,6 +115,7 @@ declare
   v_actor uuid;
   v_outbox public.happy_execution_dispatch_outbox%rowtype;
   v_existing private.happy_execution_invocations%rowtype;
+  v_match_count integer;
   v_token uuid := gen_random_uuid();
 begin
   v_actor := private.happy_require_worker_tenant_scope(
@@ -156,6 +157,18 @@ begin
     p_provider_request_id, 'IN_PROGRESS', v_token
   )
   on conflict do nothing;
+
+  select count(*)::integer into v_match_count
+    from private.happy_execution_invocations i
+   where i.organization_id = p_organization_id
+     and i.workspace_id = p_workspace_id
+     and i.user_id = v_actor
+     and (i.idempotency_key = p_idempotency_key or i.outbox_id = p_outbox_id);
+
+  if v_match_count > 1 then
+    return query select 'CONFLICT'::text, null::uuid, p_provider_request_id, null::jsonb;
+    return;
+  end if;
 
   select * into v_existing
     from private.happy_execution_invocations i
