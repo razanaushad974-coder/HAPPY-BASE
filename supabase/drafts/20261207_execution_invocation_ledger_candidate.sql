@@ -225,8 +225,11 @@ begin
      or p_payload_digest is null or p_payload_digest !~ '^sha256:[a-f0-9]{64}$'
      or p_observation is null or jsonb_typeof(p_observation) is distinct from 'object'
      or coalesce(p_observation->>'provider','') = ''
-     or coalesce(p_observation->>'providerRequestId','') = ''
-     or coalesce(p_observation->>'kind','') not in ('ACKNOWLEDGED','DEFINITIVE_FAILURE') then
+     or coalesce(p_observation->>'kind','') not in ('ACKNOWLEDGED','DEFINITIVE_FAILURE')
+     or (p_observation->>'kind' = 'ACKNOWLEDGED'
+       and coalesce(p_observation->>'providerRequestId','') = '')
+     or (p_observation ? 'providerRequestId'
+       and coalesce(p_observation->>'providerRequestId','') = '') then
     raise exception 'INVALID_EXECUTION_INVOCATION_COMPLETION' using errcode = '22023';
   end if;
 
@@ -242,7 +245,8 @@ begin
      and i.idempotency_key = p_idempotency_key
      and i.payload_digest = p_payload_digest
      and i.claim_token = p_claim_token
-     and i.provider_request_id = p_observation->>'providerRequestId'
+     and (p_observation->>'providerRequestId' is null
+       or i.provider_request_id = p_observation->>'providerRequestId')
      and i.status = 'IN_PROGRESS';
 
   if not found then
