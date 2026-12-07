@@ -64,20 +64,14 @@ async function main(): Promise<void> {
   await runtime.close();
   if (poolClosed !== 1) throw new Error("Runtime close was not idempotent.");
 
-  let stsFailureClosedPool = false;
-  try {
-    await createAwsEcsPostgresWorkerRuntime(
-      FakePool,
-      async () => { throw new Error("STS unavailable"); },
-      config,
-    );
-    stsFailureClosedPool = true;
-  } catch {
-    // STS is resolved per request; construction does not make an STS call.
-  }
-  if (!stsFailureClosedPool) {
-    // Runtime construction intentionally does not perform remote STS requests.
-  }
+  const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(
+    FakePool,
+    async () => { throw new Error("STS unavailable"); },
+    config,
+  );
+  const denied = await unavailableRuntime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
+  if (denied?.status !== "DENIED") throw new Error("STS outage did not deny worker identity.");
+  await unavailableRuntime.close();
 
   console.log("AWS ECS PostgreSQL worker runtime composition: PASS");
 }
