@@ -162,7 +162,7 @@ mkdir -p "$(dirname "$manifest")"
   echo
   echo "- Superseded legacy tenant-context and execution-request RPC design notes; the replacement read-only tenant-context RPC is included as migration 0019."
   echo "- Legacy file-mutation atomic-consume candidate."
-  echo '- Worker registry and scheduler LOGIN grant candidates; worker EXECUTE grants remain withheld pending real dedicated-LOGIN and hosted-pooler `session_user` evidence.'
+  echo '- Legacy worker registry and scheduler LOGIN grant candidates remain excluded. Ledger RPC grants are capability-scoped to already-registered worker LOGINs; hosted `session_user` proof is still required.'
   echo
   echo "## Required gates"
   echo
