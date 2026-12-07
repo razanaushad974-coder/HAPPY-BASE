@@ -17,6 +17,7 @@ on:
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
+      - "supabase/drafts/**"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - ".github/workflows/staging-migration-chain.yml"
