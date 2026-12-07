@@ -81,6 +81,22 @@ create policy happy_execution_invocation_owner_control_update
 
 -- VERIFY-only lookups use FOR SHARE. This lock-only UPDATE policy permits the
 -- row lock but its false WITH CHECK prevents any actual row mutation.
+-- CONTROL claims also lock a completed row to return its cached
+-- observation. This lock-only policy keeps COMPLETED visible to SELECT FOR
+-- UPDATE without widening the actual IN_PROGRESS -> COMPLETED transition.
+drop policy if exists happy_execution_invocation_owner_control_lock
+  on private.happy_execution_invocations;
+create policy happy_execution_invocation_owner_control_lock
+  on private.happy_execution_invocations
+  for update to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'CONTROL'
+    )
+    and status in ('IN_PROGRESS','COMPLETED')
+  )
+  with check (false);
+
 drop policy if exists happy_execution_invocation_owner_verify_lock
   on private.happy_execution_invocations;
 create policy happy_execution_invocation_owner_verify_lock
