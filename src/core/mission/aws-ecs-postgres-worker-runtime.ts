@@ -49,11 +49,6 @@ export async function createAwsEcsPostgresWorkerRuntime(
   if (!config || typeof config !== "object") {
     throw new TypeError("AWS_ECS_WORKER_RUNTIME_CONFIGURATION_INVALID");
   }
-  if (config.identity.environment !== config.database.expectedLoginRole.split("_").slice(2, 3).join("_") &&
-      !config.identity.environment.trim()) {
-    throw new TypeError("AWS_ECS_WORKER_RUNTIME_ENVIRONMENT_INVALID");
-  }
-
   const identity = createAwsStsWorkerIdentityProvider(getCallerIdentity, config.identity);
   const pool = await createVerifiedAwsWorkerPostgresPool(Pool, config.database);
   try {
