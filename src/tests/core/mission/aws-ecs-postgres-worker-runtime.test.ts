@@ -1,14 +1,10 @@
 import type { PgClientLike } from "../../../core/persistence/adapters/postgres-tenant-adapter";
-import {
-  createAwsEcsPostgresWorkerRuntime,
-} from "../../../core/mission/aws-ecs-postgres-worker-runtime";
-import type {
-  ClosablePgPool,
-  NodePostgresPoolOptions,
-} from "../../../core/mission/aws-worker-postgres-pool";
+import { createAwsEcsPostgresWorkerRuntime } from "../../../core/mission/aws-ecs-postgres-worker-runtime";
+import type { ClosablePgPool, NodePostgresPoolOptions } from "../../../core/mission/aws-worker-postgres-pool";
 
 const now = () => 1_800_000_000;
 const config = {
+  region: "ap-southeast-2",
   identity: {
     expectedAccountId: "388439401318",
     expectedAssumedRoleArnPrefix: "arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/",
@@ -29,6 +25,36 @@ const config = {
   },
 };
 
+const stsEnvironment = {
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/0123456789abcdef0123456789abcdef",
+};
+
+function makeStsFetch(failCredentials = false): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    if (url.startsWith("http://169.254.170.2/")) {
+      if (failCredentials) throw new Error("ECS credentials unavailable");
+      return new Response(JSON.stringify({
+        AccessKeyId: "ASIAEXAMPLEACCESSKEY",
+        SecretAccessKey: "example-secret-key",
+        Token: "example-session-token",
+        Expiration: "2030-01-01T00:00:00.000Z",
+      }), { status: 200 });
+    }
+    const headers = new Headers(init?.headers);
+    if (!headers.get("authorization")?.startsWith("AWS4-HMAC-SHA256 ")) {
+      throw new Error("STS request was not SigV4 signed.");
+    }
+    if (!url.startsWith("https://sts.ap-southeast-2.amazonaws.com/")) {
+      throw new Error("Unexpected STS endpoint.");
+    }
+    return new Response(
+      "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session</Arn><UserId>AROAXXXXXXXXXXXXXXXX:ecs-task-session</UserId><Account>388439401318</Account></GetCallerIdentityResult></GetCallerIdentityResponse>",
+      { status: 200 },
+    );
+  };
+}
+
 async function main(): Promise<void> {
   let poolClosed = 0;
   let poolCreated = 0;
@@ -48,15 +74,11 @@ async function main(): Promise<void> {
     async end() { poolClosed += 1; }
   }
 
-  const runtime = await createAwsEcsPostgresWorkerRuntime(
-    FakePool,
-    async () => ({
-      account: "388439401318",
-      arn: "arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/ecs-task-session",
-      userId: "AROAXXXXXXXXXXXXXXXX:ecs-task-session",
-    }),
-    config,
-  );
+  const runtime = await createAwsEcsPostgresWorkerRuntime(FakePool, config, {
+    environment: stsEnvironment,
+    fetcher: makeStsFetch(),
+    now: () => new Date(now() * 1000),
+  });
   if (poolCreated !== 1 || poolClosed !== 0) throw new Error("Expected one live verified pool.");
   const identity = await runtime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
   if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
@@ -64,11 +86,11 @@ async function main(): Promise<void> {
   await runtime.close();
   if (poolClosed !== 1) throw new Error("Runtime close was not idempotent.");
 
-  const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(
-    FakePool,
-    async () => { throw new Error("STS unavailable"); },
-    config,
-  );
+  const unavailableRuntime = await createAwsEcsPostgresWorkerRuntime(FakePool, config, {
+    environment: stsEnvironment,
+    fetcher: makeStsFetch(true),
+    now: () => new Date(now() * 1000),
+  });
   const denied = await unavailableRuntime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
   if (denied?.status !== "DENIED") throw new Error("STS outage did not deny worker identity.");
   await unavailableRuntime.close();
