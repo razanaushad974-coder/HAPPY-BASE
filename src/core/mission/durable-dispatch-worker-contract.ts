@@ -28,7 +28,7 @@ export interface IdempotentDispatchProvider {
   readonly supportsIdempotencyKeys: true;
   dispatch(
     request: ExecutionRequest,
-    options: { idempotencyKey: string },
+    options: { idempotencyKey: string; outboxId: string },
   ): Promise<ProviderDispatchObservation>;
 }
 
