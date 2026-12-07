@@ -20,20 +20,22 @@ This approval is limited to isolated staging. It is not permission to merge or d
 
 ## Database activation order
 
-Review each candidate SQL file against the actual staging schema before applying it. These files are drafts, not migrations:
+Review every candidate SQL file against the actual staging schema before applying it. These files are drafts, not migrations. The owner-role prerequisites are now represented explicitly:
 
 1. `supabase/drafts/20261121_authenticated_tenant_context_rpc_candidate.sql` — establish the authenticated tenant-context RPC only after its dedicated function-owner and privilege model has been reviewed.
-2. `supabase/drafts/20261122_worker_principal_registry_candidate.sql` — registry tables and worker identity/scope guards.
-3. `supabase/drafts/20261123_worker_registry_helper_grant_candidate.sql` — restricted helper grants.
-4. `supabase/drafts/20261122_worker_scheduler_rpc_candidate.sql` — transactional claim, heartbeat, outbox, outcome, and reconciliation operations.
-5. `supabase/drafts/20261123_worker_scheduler_rpc_grant_candidate.sql` — worker-only execution grants.
-6. `supabase/drafts/20261204_worker_tenant_scope_list_candidate.sql` — bounded active CONTROL tenant-scope discovery.
-7. `supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql` — discovery execution grant only to activated CONTROL worker logins.
-8. `supabase/drafts/20261207_execution_invocation_ledger_candidate.sql` — outbox-bound, append-only provider invocation ledger.
-9. `supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql` — FORCE-RLS policies and narrowly scoped NOLOGIN SECURITY DEFINER owner privileges.
-10. `supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql` — capability-scoped CONTROL/VERIFY RPC grants; no direct ledger-table access.
+2. `supabase/drafts/20261207_worker_function_owner_roles_candidate.sql` — create the two restricted NOLOGIN function-owner roles before any registry RLS policy references them.
+3. `supabase/drafts/20261122_worker_principal_registry_candidate.sql` — registry tables, RLS policies, and worker identity/scope guards.
+4. `supabase/drafts/20261207_worker_function_owner_privileges_candidate.sql` — narrowly grant canonical-table read/row-lock privileges, transfer registry helper ownership, and define the DB-derived tenant-scope policy helper.
+5. `supabase/drafts/20261123_worker_registry_helper_grant_candidate.sql` — restricted helper grants to registered worker LOGINs.
+6. `supabase/drafts/20261122_worker_scheduler_rpc_candidate.sql` — transactional claim, heartbeat, outbox, outcome, and reconciliation operations.
+7. `supabase/drafts/20261123_worker_scheduler_rpc_grant_candidate.sql` — worker-only execution grants.
+8. `supabase/drafts/20261204_worker_tenant_scope_list_candidate.sql` — bounded active CONTROL tenant-scope discovery.
+9. `supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql` — discovery execution grant only to activated CONTROL worker logins.
+10. `supabase/drafts/20261207_execution_invocation_ledger_candidate.sql` — outbox-bound, append-only provider invocation ledger.
+11. `supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql` — FORCE-RLS policies, tenant-scoped outbox lock policy, and restricted ledger SECURITY DEFINER ownership.
+12. `supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql` — capability-scoped CONTROL/VERIFY RPC grants; no direct ledger-table access.
 
-**Current hard blocker before hosted activation:** the SQL drafts reference `happy_worker_registry_owner` and `happy_worker_scheduler_rpc_owner`, but do not provide a complete, reviewed provisioning/grant path for both NOLOGIN roles. In particular, the registry candidate defines RLS policies for `happy_worker_registry_owner` but does not itself create the role or grant the required SELECT and column-scoped row-lock UPDATE privileges. The scope-list candidate transfers a SECURITY DEFINER function to that role, so this is a real prerequisite, not documentation-only. Separately, the ledger owner candidate calls `private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)`, whose definition is absent from all repository SQL drafts, and transfers ledger RPC ownership to `happy_worker_scheduler_rpc_owner`, whose provisioning is also absent. The disposable CI harness creates fixture roles and a test-only tenant-scope policy helper; its PASS therefore does not validate these hosted deployment dependencies. Do not apply the worker registry/scope-list or ledger owner/grant candidates until a reviewed prerequisite candidate provisions both restricted owner roles, their exact privileges, and the DB-derived tenant-scope policy helper, and the integration harness applies that actual candidate rather than a fixture substitute.
+The new owner-role and owner-privilege candidates resolve the previously documented missing role/helper definitions at the source level. Their correctness is **not yet established**: the PostgreSQL CI harness is being changed to apply these actual candidates and use the actual registry tenant-scope helper instead of a test-only substitute. Do not apply the new owner/ledger candidates to hosted staging until that revised harness passes and the actual staging table/function contracts are independently checked.
 
 Apply in a transaction where supported, capture migration hashes and results, and stop on any schema mismatch. Do not run these drafts against production. Do not assume a successful SQL apply proves the LOGIN identity boundary works.
 
