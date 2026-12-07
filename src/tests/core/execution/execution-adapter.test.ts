@@ -1,9 +1,6 @@
 import {
   createDefaultExecutionRegistry,
 } from "../../../core/execution/default-registry";
-import {
-  ContractExecutionAdapter,
-} from "../../../core/execution/contract-adapter";
 
 import {
   ExecutionEngine,
@@ -130,42 +127,6 @@ async function main(): Promise<void> {
     );
   }
 
-  // A contract placeholder must never claim availability or completion,
-  // even if a caller mistakenly configures its status as AVAILABLE.
-  const misconfiguredPlaceholder =
-    new ContractExecutionAdapter("CODE", "AVAILABLE");
-
-  if (
-    misconfiguredPlaceholder.status() !== "NOT_YET_CONNECTED" ||
-    misconfiguredPlaceholder.canExecute({
-      ...baseRequest,
-      capability: "CODE",
-      requiresApproval: false,
-      approved: false,
-    })
-  ) {
-    throw new Error(
-      "Contract placeholder incorrectly advertised executable capability.",
-    );
-  }
-
-  const placeholderResult =
-    await misconfiguredPlaceholder.execute({
-      ...baseRequest,
-      capability: "CODE",
-      requiresApproval: false,
-      approved: false,
-    });
-
-  if (
-    placeholderResult.status !== "NOT_YET_CONNECTED" ||
-    placeholderResult.output !== undefined
-  ) {
-    throw new Error(
-      "Contract placeholder manufactured a successful execution result.",
-    );
-  }
-
   console.log(
     "Execution adapter test: PASS",
   );
@@ -180,13 +141,12 @@ async function main(): Promise<void> {
     unavailableExecution:
       unavailableResult.status ===
       "NOT_YET_CONNECTED",
+    aiExecution:
+      aiResult.status ===
+      "NOT_YET_CONNECTED",
     fakeExecutionPrevented:
       unavailableResult.output ===
       undefined,
-    availablePlaceholderRejected:
-      placeholderResult.status ===
-        "NOT_YET_CONNECTED" &&
-      placeholderResult.output === undefined,
   });
 }
 

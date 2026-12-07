@@ -1,0 +1,184 @@
+import type { ExecutionEngine } from "../execution/engine";
+import type { ExecutionRequest } from "../execution/types";
+import type {
+  IdempotentDispatchProvider,
+  ProviderDispatchObservation,
+} from "./durable-dispatch-worker-contract";
+import {
+  createExecutionPayloadDigest,
+} from "./durable-scheduler-contract";
+import type {
+  ProviderReconciliationObservation,
+  ProviderStatusReader,
+} from "./provider-dispatch-reconciliation";
+
+export const HAPPY_EXECUTION_ENGINE_PROVIDER_ID =
+  "happy-execution-engine:v1" as const;
+
+export type ExecutionLedgerClaim =
+  | { readonly status: "ACQUIRED"; readonly claimToken: string }
+  | { readonly status: "COMPLETED"; readonly observation: ProviderDispatchObservation }
+  | { readonly status: "IN_PROGRESS"; readonly providerRequestId: string }
+  | { readonly status: "CONFLICT" };
+
+/**
+ * Implementations MUST be durable and atomic across all worker processes.
+ * claim() must enforce unique idempotencyKey + payloadDigest binding and
+ * return ACQUIRED to at most one caller. An IN_PROGRESS record is never
+ * automatically reclaimed: after a crash, reconciliation/manual review is
+ * required before any new side effect can be attempted.
+ */
+export interface ExecutionInvocationLedger {
+  claim(input: {
+    idempotencyKey: string;
+    payloadDigest: string;
+    requestId: string;
+    providerRequestId: string;
+  }): Promise<ExecutionLedgerClaim>;
+  complete(input: {
+    idempotencyKey: string;
+    payloadDigest: string;
+    claimToken: string;
+    observation: ProviderDispatchObservation;
+  }): Promise<void>;
+  lookup(input: {
+    idempotencyKey: string;
+    providerRequestId: string;
+  }): Promise<ExecutionLedgerClaim | { readonly status: "NOT_FOUND" }>;
+}
+
+/**
+ * Routes durable worker dispatch into HAPPY's own ExecutionEngine.
+ * This adapter does not provide storage: a production-grade, shared durable
+ * ExecutionInvocationLedger is mandatory. It intentionally leaves a claimed
+ * invocation IN_PROGRESS after an ambiguous crash/error rather than replaying
+ * a possibly completed side effect.
+ */
+export class ExecutionEngineDispatchProvider
+  implements IdempotentDispatchProvider, ProviderStatusReader
+{
+  readonly providerId = HAPPY_EXECUTION_ENGINE_PROVIDER_ID;
+  readonly supportsIdempotencyKeys = true as const;
+
+  constructor(
+    private readonly engine: ExecutionEngine,
+    private readonly ledger: ExecutionInvocationLedger,
+  ) {}
+
+  async dispatch(
+    request: ExecutionRequest,
+    options: { idempotencyKey: string },
+  ): Promise<ProviderDispatchObservation> {
+    if (
+      !request || typeof request !== "object" ||
+      typeof options?.idempotencyKey !== "string" ||
+      !options.idempotencyKey.trim() ||
+      request.requiresApproval !== true ||
+      request.approved !== true ||
+      request.risk !== "HIGH"
+    ) {
+      throw new Error("EXECUTION_DISPATCH_ENVELOPE_INVALID");
+    }
+
+    const payloadDigest = createExecutionPayloadDigest(request);
+    const providerRequestId = this.providerRequestId(options.idempotencyKey);
+    const claim = await this.ledger.claim({
+      idempotencyKey: options.idempotencyKey,
+      payloadDigest,
+      requestId: request.id,
+      providerRequestId,
+    });
+
+    if (claim.status === "COMPLETED") {
+      return claim.observation;
+    }
+    if (claim.status !== "ACQUIRED") {
+      throw new Error(
+        claim.status === "IN_PROGRESS"
+          ? "EXECUTION_INVOCATION_AMBIGUOUS"
+          : "EXECUTION_IDEMPOTENCY_CONFLICT",
+      );
+    }
+    if (typeof claim.claimToken !== "string" || !claim.claimToken.trim()) {
+      throw new Error("EXECUTION_LEDGER_CLAIM_INVALID");
+    }
+
+    // From this point a crash can leave a side effect partially or fully
+    // performed. The ledger must not let another worker execute this key.
+    const result = await this.engine.execute(request);
+    const observation: ProviderDispatchObservation =
+      result.status === "COMPLETED"
+        ? {
+            kind: "ACKNOWLEDGED",
+            provider: this.providerId,
+            providerRequestId,
+            response: {
+              executionResultId: result.id,
+              requestId: result.requestId,
+              output: result.output ?? null,
+              evidenceIds: [...result.evidenceIds],
+              completedAt: result.completedAt ?? null,
+            },
+          }
+        : {
+            kind: "DEFINITIVE_FAILURE",
+            provider: this.providerId,
+            code: result.status,
+            message: result.error ?? `Execution ended with status ${result.status}.`,
+          };
+
+    await this.ledger.complete({
+      idempotencyKey: options.idempotencyKey,
+      payloadDigest,
+      claimToken: claim.claimToken,
+      observation,
+    });
+    return observation;
+  }
+
+  async lookupByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<ProviderReconciliationObservation> {
+    if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) {
+      return { status: "UNKNOWN", reason: "INVALID_IDEMPOTENCY_KEY" };
+    }
+    const providerRequestId = this.providerRequestId(idempotencyKey);
+    const record = await this.ledger.lookup({
+      idempotencyKey,
+      providerRequestId,
+    });
+    if (record.status === "NOT_FOUND") return { status: "NOT_FOUND" };
+    if (record.status === "IN_PROGRESS") {
+      return {
+        status: "PROCESSING",
+        providerRequestId: record.providerRequestId,
+      };
+    }
+    if (record.status === "ACQUIRED") {
+      return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_ACQUIRED_WITHOUT_OUTCOME" };
+    }
+    if (record.status === "CONFLICT") {
+      return { status: "UNKNOWN", reason: "EXECUTION_IDEMPOTENCY_CONFLICT" };
+    }
+    if (record.status === "COMPLETED") {
+      if (record.observation.kind === "ACKNOWLEDGED") {
+        return {
+          status: "SUCCEEDED",
+          providerRequestId: record.observation.providerRequestId,
+          result: record.observation.response,
+        };
+      }
+      return {
+        status: "FAILED",
+        providerRequestId,
+        code: record.observation.code,
+        message: record.observation.message,
+      };
+    }
+    return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_STATE_INVALID" };
+  }
+
+  private providerRequestId(idempotencyKey: string): string {
+    return `happy-execution:${idempotencyKey}`;
+  }
+}
