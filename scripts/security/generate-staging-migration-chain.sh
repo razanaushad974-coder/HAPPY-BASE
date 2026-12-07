@@ -41,7 +41,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
       [[ -n "$migration_file" ]] || { echo "Supabase CLI did not create migration $migration_name." >&2; exit 4; }
       cp "supabase/drafts/$source_name" "$migration_file"
       generated="$(basename "$migration_file")"
-      printf '| %02d | `%s` | `%s` |\\n' "$order" "$generated" "$source_name" >> "$rows_file"
+      printf '| %02d | `%s` | `%s` |\n' "$order" "$generated" "$source_name" >> "$rows_file"
       order=$((order + 1))
       sleep 1
     done
