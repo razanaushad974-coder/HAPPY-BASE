@@ -26,6 +26,7 @@ export interface AwsStsWorkerIdentityConfig {
   readonly expectedAccountId: string;
   /** Exact assumed-role ARN prefix, ending in slash before the session name. */
   readonly expectedAssumedRoleArnPrefix: string;
+  readonly expectedRoleId: string;
   /** Stable, operator-registered principal subject; never taken from STS session name. */
   readonly principalSubject: string;
   readonly environment: string;
@@ -94,8 +95,9 @@ class AwsStsWorkerCredentialVerifier implements WorkerCredentialVerifier {
       if (
         !/^\\d{12}$/.test(this.config.expectedAccountId) ||
         !this.config.expectedAssumedRoleArnPrefix.startsWith(
-          `arn:${this.config.expectedAssumedRoleArnPrefix.split(":")[1]}:sts::${this.config.expectedAccountId}:assumed-role/`,
+          "arn:aws:sts::" + this.config.expectedAccountId + ":assumed-role/",
         ) ||
+        !/^[A-Z0-9]{8,32}$/.test(this.config.expectedRoleId) ||
         !this.config.expectedAssumedRoleArnPrefix.endsWith("/") ||
         typeof envelope.account !== "string" ||
         envelope.account !== this.config.expectedAccountId ||
@@ -116,7 +118,8 @@ class AwsStsWorkerCredentialVerifier implements WorkerCredentialVerifier {
       ) return null;
 
       const sessionName = envelope.arn.slice(this.config.expectedAssumedRoleArnPrefix.length);
-      if (!sessionName || !/^[A-Za-z0-9+=,.@_-]{2,64}$/.test(sessionName)) return null;
+      const userIdParts = envelope.userId.split(":");
+      if (!sessionName || !/^[A-Za-z0-9+=,.@_-]{2,64}$/.test(sessionName) || userIdParts.length !== 2 || userIdParts[0] !== this.config.expectedRoleId || userIdParts[1] !== sessionName) return null;
 
       return {
         issuer: "https://sts.amazonaws.com",
@@ -160,6 +163,7 @@ export function createAwsStsWorkerIdentityProvider(
     !config.expectedAssumedRoleArnPrefix.startsWith("arn:aws:sts::") ||
     !config.expectedAssumedRoleArnPrefix.includes(`:${config.expectedAccountId}:assumed-role/`) ||
     !config.expectedAssumedRoleArnPrefix.endsWith("/") ||
+    !/^[A-Z0-9]{8,32}$/.test(config.expectedRoleId) ||
     !config.principalSubject.trim() ||
     !config.environment.trim() ||
     !audience.trim() ||
