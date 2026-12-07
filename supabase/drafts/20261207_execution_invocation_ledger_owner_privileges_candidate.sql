@@ -18,6 +18,38 @@ grant create on schema private to happy_worker_scheduler_rpc_owner;
 grant execute on function private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)
   to happy_worker_scheduler_rpc_owner;
 
+-- The ledger RPCs lock the immutable dispatch envelope while claiming or
+-- completing an invocation. The scheduler owner is not the outbox table
+-- owner, so give it a tenant-scoped read and lock-only UPDATE policy.
+drop policy if exists happy_execution_dispatch_outbox_scheduler_control_select
+  on public.happy_execution_dispatch_outbox;
+create policy happy_execution_dispatch_outbox_scheduler_control_select
+  on public.happy_execution_dispatch_outbox
+  for select to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'CONTROL'
+    )
+  );
+
+drop policy if exists happy_execution_dispatch_outbox_scheduler_control_lock
+  on public.happy_execution_dispatch_outbox;
+create policy happy_execution_dispatch_outbox_scheduler_control_lock
+  on public.happy_execution_dispatch_outbox
+  for update to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'CONTROL'
+    )
+    and status = 'DISPATCHED'
+  )
+  with check (false);
+
+grant select on public.happy_execution_dispatch_outbox
+  to happy_worker_scheduler_rpc_owner;
+grant update (status) on public.happy_execution_dispatch_outbox
+  to happy_worker_scheduler_rpc_owner;
+
 -- Keep the table under its migration/table owner. The SECURITY DEFINER role
 -- is not the relation owner and therefore cannot bypass RLS through ownership.
 alter table private.happy_execution_invocations
@@ -146,6 +178,16 @@ begin
   end if;
 
   if has_table_privilege('happy_worker_dispatch',
+       'public.happy_execution_dispatch_outbox','SELECT')
+     or has_table_privilege('happy_worker_dispatch',
+       'public.happy_execution_dispatch_outbox','UPDATE')
+     or has_table_privilege('happy_worker_verify',
+       'public.happy_execution_dispatch_outbox','SELECT')
+     or has_table_privilege('authenticated',
+       'public.happy_execution_dispatch_outbox','SELECT')
+     or has_table_privilege('service_role',
+       'public.happy_execution_dispatch_outbox','SELECT')
+     or has_table_privilege('happy_worker_dispatch',
        'private.happy_execution_invocations','SELECT')
      or has_table_privilege('happy_worker_dispatch',
        'private.happy_execution_invocations','INSERT')
