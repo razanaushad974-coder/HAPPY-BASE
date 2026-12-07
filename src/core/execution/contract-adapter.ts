@@ -6,6 +6,13 @@ import type {
   ExecutionResult,
 } from "./types";
 
+/**
+ * A contract placeholder is never an executable adapter.
+ *
+ * "AVAILABLE" is intentionally downgraded: this class has no side-effect
+ * implementation and must not manufacture a COMPLETED result. Replace it
+ * with a concrete adapter before enabling a capability.
+ */
 export class ContractExecutionAdapter
   implements ExecutionAdapter
 {
@@ -16,13 +23,15 @@ export class ContractExecutionAdapter
   ) {}
 
   status(): AdapterStatus {
-    return this.adapterStatus;
+    return this.adapterStatus === "AVAILABLE"
+      ? "NOT_YET_CONNECTED"
+      : this.adapterStatus;
   }
 
   canExecute(
     _request: ExecutionRequest,
   ): boolean {
-    return this.adapterStatus === "AVAILABLE";
+    return false;
   }
 
   async execute(
@@ -43,30 +52,12 @@ export class ContractExecutionAdapter
       };
     }
 
-    if (this.adapterStatus !== "AVAILABLE") {
-      return {
-        id: crypto.randomUUID(),
-        requestId: request.id,
-        capability: request.capability,
-        status: "NOT_YET_CONNECTED",
-        error:
-          `${request.capability} execution adapter is not connected.`,
-        evidenceIds: [],
-        startedAt,
-        completedAt: new Date().toISOString(),
-      };
-    }
-
     return {
       id: crypto.randomUUID(),
       requestId: request.id,
       capability: request.capability,
-      status: "COMPLETED",
-      output: {
-        mode: "CONTRACT_EXECUTION",
-        action: request.action,
-        inputAccepted: true,
-      },
+      status: "NOT_YET_CONNECTED",
+      error: `${request.capability} has no concrete execution implementation.`,
       evidenceIds: [],
       startedAt,
       completedAt: new Date().toISOString(),
