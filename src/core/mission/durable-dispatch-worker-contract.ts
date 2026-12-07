@@ -549,6 +549,7 @@ export async function dispatchClaimedOutboxItem(
   try {
     const observation: unknown = await provider.dispatch(dispatch.request, {
       idempotencyKey: dispatch.idempotencyKey,
+      outboxId: dispatch.outboxId,
     });
     if (!observation || typeof observation !== "object" || Array.isArray(observation)) {
       outcome = {
