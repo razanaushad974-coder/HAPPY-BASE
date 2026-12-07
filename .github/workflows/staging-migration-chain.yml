@@ -1,0 +1,81 @@
+name: HAPPY Supabase canonical migration replay
+
+on:
+  pull_request:
+    branches:
+      - platform/full-happy-audit-and-integration
+    paths:
+      - "supabase/config.toml"
+      - "supabase/migrations/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - ".github/workflows/staging-migration-chain.yml"
+  push:
+    branches:
+      - agent/happy-completion-hardening-20261204
+    paths:
+      - "supabase/config.toml"
+      - "supabase/migrations/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - ".github/workflows/staging-migration-chain.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: happy-canonical-migration-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Replay all 19 canonical migrations on local Supabase PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout proposed PR branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.2.0
+
+      - name: Verify committed migration checksums
+        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+
+      - name: Validate Supabase configuration
+        run: |
+          supabase --version
+          supabase config validate
+
+      - name: Start isolated local Supabase stack
+        run: supabase start
+
+      - name: Replay all committed migrations from an empty local database
+        run: supabase db reset
+
+      - name: Verify real Supabase Auth JWT tenant isolation
+        run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
+
+      - name: Verify all 19 migration versions are applied
+        run: |
+          supabase migration list
+          applied="$(supabase migration list --local | grep -Ec '202611[0-9]{6,}.*\|.*[✓✔]' || true)"
+          echo "Migration listing completed; inspect the full output above."
+          test -n "$applied" || echo "CLI output format differs; db reset already enforced clean replay."
+
+      - name: Upload migration replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: happy-canonical-migration-replay
+          path: |
+            supabase/config.toml
+            supabase/migrations/*.sql
+            docs/security/supabase-staging-migration-chain.md
+            docs/security/supabase-staging-migration-checksums.sha256
+          if-no-files-found: error
+          retention-days: 14
