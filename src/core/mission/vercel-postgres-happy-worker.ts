@@ -34,14 +34,27 @@ export function createVercelPostgresHappyWorker(input: {
   readonly reconciliationProvider?: ProviderStatusReader;
   readonly leaseMilliseconds?: number;
 }) {
-  if (!!input.executionEngine === !!input.provider) {\n    throw new TypeError("Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider.");\n  }\n  const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
+  if (!!input.executionEngine === !!input.provider) {
+    throw new TypeError("Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider.");
+  }
+  const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
   if (!Number.isSafeInteger(leaseMilliseconds) ||
       leaseMilliseconds < 5_000 || leaseMilliseconds > 300_000) {
     throw new RangeError("Worker lease must be between 5,000 and 300,000 milliseconds.");
   }
 
   const dependencies = createVercelPostgresWorkerRuntimeDependencies(input.runtime);
-  const orchestrator = new MissionOrchestrator(dependencies);\n  const resolveProvider = (workerScope: WorkerTenantScope) => {\n    if (input.executionEngine) {\n      const provider = new ExecutionEngineDispatchProvider(\n        input.executionEngine,\n        dependencies.createExecutionInvocationLedger(workerScope),\n      );\n      return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };\n    }\n    return { provider: input.provider!, reconciliationProvider: input.reconciliationProvider };\n  };
+  const orchestrator = new MissionOrchestrator(dependencies);
+  const resolveProvider = (workerScope: WorkerTenantScope) => {
+    if (input.executionEngine) {
+      const provider = new ExecutionEngineDispatchProvider(
+        input.executionEngine,
+        dependencies.createExecutionInvocationLedger(workerScope),
+      );
+      return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };
+    }
+    return { provider: input.provider!, reconciliationProvider: input.reconciliationProvider };
+  };
 
   return Object.freeze({
     /** Reads the session_user-derived, active CONTROL tenant grants via the guarded broker. */
