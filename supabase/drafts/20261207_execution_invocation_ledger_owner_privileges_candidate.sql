@@ -1,6 +1,6 @@
 -- HAPPY execution invocation ledger owner/RLS privilege plan (DESIGN DRAFT ONLY).
--- Apply only after the worker registry + scheduler owner candidates have been
--- independently reviewed and replayed in disposable PostgreSQL.
+-- Apply only after canonical migrations 0003, 0006, 0015, 0016, and 0018
+-- have been independently reviewed and replayed in disposable PostgreSQL.
 -- Reuses happy_worker_scheduler_rpc_owner: an existing NOLOGIN,
 -- NOINHERIT, NOSUPERUSER, NOBYPASSRLS function owner. The table remains owned
 -- by the migration/table owner; the function owner receives column-scoped
@@ -10,8 +10,8 @@
 begin;
 
 -- The SECURITY DEFINER owner must be able to resolve the private schema,
--- call the DB-derived worker-scope policy, and lock/update the already
--- DISPATCHED outbox row through a dedicated tenant-scoped CONTROL policy.
+-- call the canonical DB-derived worker-scope policy, and lock the already
+-- DISPATCHED outbox row through migration 0018's tenant-scoped CONTROL policy.
 grant usage on schema private, public to happy_worker_scheduler_rpc_owner;
 -- Temporary CREATE is needed for ALTER TABLE/ALTER FUNCTION OWNER below.
 grant create on schema private to happy_worker_scheduler_rpc_owner;
