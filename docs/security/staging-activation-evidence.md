@@ -52,3 +52,18 @@ Migration `0008_async_tenant_persistence` contains historical design-only commen
 ## Change boundary
 
 This activation is limited to the named isolated staging Supabase project. No production project, production database, main branch, PR merge, or production deployment was changed.
+
+
+## Additional application/database integration gaps found during worker activation review
+
+A fresh source-to-hosted-catalog comparison found blockers that must be resolved before any LOGIN activation or ECS task start:
+
+1. The worker source calls `private.happy_worker_list_authorized_tenant_scopes()` from `PostgresWorkerDatabaseBroker.listAuthorizedTenantScopes()`, but this function is absent from the hosted `private` schema. Tenant-scope discovery therefore cannot work yet.
+2. `PostgresWorkerPrincipalRegistry` calls `private.happy_require_worker_principal(text)`, but the hosted function ACL currently grants EXECUTE only to `happy_worker_registry_owner`; no dedicated worker LOGIN exists and no EXECUTE grant to a worker LOGIN is present.
+3. The scheduler SECURITY DEFINER RPCs and the five tenant-persistence RPCs currently have EXECUTE ACLs only for their respective NOLOGIN function-owner roles. No dedicated worker LOGIN has been granted the exact callable RPC surface. The invocation-ledger grants migration dynamically grants to registered LOGINs, but no active LOGIN registry row exists yet.
+4. The tenant-persistence RPCs currently authorize with the `DATABASE` worker capability, while the AI-only profile documents only `CONTROL`, `VERIFY`, and `AI`. This is an unresolved capability-model mismatch: do not add DATABASE to an AI-only worker's execution allowlist as a shortcut. Introduce and test a separate infrastructure-persistence capability (or an equivalently narrow, explicit design) before provisioning the worker grant.
+5. The worker principal registry and tenant-grant rows are empty. No organization/workspace/user IDs or operator grants have been fabricated.
+
+These are implementation blockers, not merely missing cloud resources. The correct next sequence is: add and test the tenant-scope discovery RPC; define a separate narrow persistence capability; create an exact RPC-grant migration for the dedicated LOGIN; replay the updated full chain on disposable PostgreSQL 17; verify the local worker LOGIN integration; then apply additive changes to isolated hosted staging and verify exact function ACLs. Only after a real dedicated LOGIN connection proves `session_user` and `current_user`, and operator-controlled principal/tenant rows exist, may the worker be started.
+
+No dedicated LOGIN, principal row, tenant grant, ECS task, ECR image, or production resource has been provisioned as part of this review.
