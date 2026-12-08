@@ -3,6 +3,7 @@ import { createAwsEcsPostgresHappyWorker, runAwsEcsPostgresHappyWorkerProcess } 
 import { createProductionAwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
 import { loadAwsEcsWorkerEnvironment } from "./aws-ecs-worker-environment";
 
+/** Staging-only composition: capabilities, DB login, and environment are pinned by the trusted config loader. */
 async function main(): Promise<void> {
   const configuration = loadAwsEcsWorkerEnvironment();
   const runtime = await createProductionAwsEcsPostgresWorkerRuntime(configuration.runtime);
