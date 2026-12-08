@@ -109,3 +109,8 @@ Post-migration Supabase issue checks still report eight authenticated-callable u
 The PR branch now includes a staging-only environment parser and executable entrypoint (`src/core/mission/aws-ecs-worker-environment.ts`, `src/core/mission/aws-ecs-entrypoint.ts`), a non-root multi-stage `Dockerfile.worker`, and `Dockerfile.worker.dockerignore`. The entrypoint pins `CONTROL`, `VERIFY`, `AI`, and internal `PERSIST` capabilities in code, requires the dedicated `happy_worker_dispatch` database identity, enforces staging-only mode and PostgreSQL port 5432 (direct/session-mode route), and requires ECS task-role credentials, a TLS CA certificate, and the Gemini secret. Static AWS credentials and arbitrary capability overrides are rejected.
 
 Container validation workflow #48069656647 completed successfully: the image built without publishing, and the image inspection confirmed runtime user `node` and the expected TypeScript entrypoint. No ECR push, ECS task definition, ECS service, or worker task was created. The Node 22 base image digest still requires pinning before production use.
+
+
+## Canonical tenant bootstrap status — read-only check 2026-12-08
+
+The staging catalog check found **zero** rows in `private.organizations`, `private.workspaces`, `private.organization_memberships`, and `private.workspace_memberships`, in addition to zero worker principals and zero worker tenant grants. There is currently no canonical tenant/user scope to authorize. Do not fabricate UUIDs or seed a worker grant. The normal authenticated HAPPY onboarding/bootstrap flow must first create the canonical organization/workspace and memberships; only then can an operator approve a worker principal and narrowly scoped tenant grant.
