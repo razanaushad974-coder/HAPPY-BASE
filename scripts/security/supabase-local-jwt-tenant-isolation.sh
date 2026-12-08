@@ -404,11 +404,12 @@ if [[ ! "$revoked_create_status" =~ ^2 ]] || ! jq -e '.[0].status == "WAITING_AP
   exit 1
 fi
 revoked_request_id="$(jq -er '.[0].request_id' "$tmp_dir/founder-revoked-create.json")"
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_b="$user_b" -v org_a="$org_a" -v workspace_a="$workspace_a" <<'SQL'
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_b="$user_b" -v org_a="$org_a" -v workspace_a="$workspace_a" -v org_b="$org_b" -v workspace_b="$workspace_b" <<'SQL'
 UPDATE private.organization_memberships SET status='REVOKED'
- WHERE organization_id=:'org_a' AND user_id=:'user_b';
+ WHERE user_id=:'user_b' AND organization_id IN (:'org_a', :'org_b');
 UPDATE private.workspace_memberships SET status='REVOKED'
- WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a' AND user_id=:'user_b';
+ WHERE user_id=:'user_b'
+   AND (organization_id,workspace_id) IN ((:'org_a', :'workspace_a'), (:'org_b', :'workspace_b'));
 SQL
 revoked_decision_payload="$(jq -cn --arg req "$revoked_request_id" '{p_request_id:$req,p_decision:"APPROVED",p_reason:"This JWT must not survive membership revocation"}')"
 revoked_decision_status="$(curl -sS -o "$tmp_dir/founder-revoked-decision.json" -w '%{http_code}' \
@@ -429,6 +430,13 @@ DROP FUNCTION public.happy_local_jwt_subject_probe();
 SQL
 
 echo "PASS: real local Supabase Auth JWTs enforced subject, tenant, workspace, row-owner, and live-membership boundaries."
+# A user whose memberships were revoked cannot evade that decision by
+# creating a fresh organization through the first-tenant bootstrap RPC.
+revoked_bootstrap_payload="$(jq -cn --arg org "Attempted bypass organization" --arg ws "Attempted bypass workspace" \
+  '{p_organization_name:$org,p_workspace_name:$ws}')"
+rpc "bootstrap-b-revoked" "happy_bootstrap_first_tenant" "$token_b" "$revoked_bootstrap_payload" "TENANT_BOOTSTRAP_NOT_ALLOWED"
+echo "PASS: revoked memberships cannot be bypassed by creating a new tenant."
+
 
 # A brand-new authenticated user can create exactly one canonical first tenant.
 # The RPC derives auth.uid(); the client supplies names only, never user/tenant IDs.
