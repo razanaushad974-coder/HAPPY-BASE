@@ -1,0 +1,54 @@
+name: HAPPY AWS worker container validation
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile.worker"
+      - "Dockerfile.worker.dockerignore"
+      - "src/core/mission/aws-ecs-*"
+      - "src/core/mission/aws-worker-postgres-pool.ts"
+      - "src/core/mission/aws-sts-worker-identity.ts"
+      - "src/core/mission/aws-ecs-worker-environment.ts"
+      - "src/core/execution/ai-only-worker-engine.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/happy-worker-container-validation.yml"
+  push:
+    branches:
+      - main
+      - "agent/**"
+    paths:
+      - "Dockerfile.worker"
+      - "Dockerfile.worker.dockerignore"
+      - "src/core/mission/aws-ecs-*"
+      - "src/core/mission/aws-worker-postgres-pool.ts"
+      - "src/core/mission/aws-sts-worker-identity.ts"
+      - "src/core/mission/aws-ecs-worker-environment.ts"
+      - "src/core/execution/ai-only-worker-engine.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/happy-worker-container-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-worker-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build worker image without publishing
+        run: docker build --pull -f Dockerfile.worker -t happy-worker:ci .
+
+      - name: Verify non-root runtime and entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          user="$(docker inspect --format '{{.Config.User}}' happy-worker:ci)"
+          entrypoint="$(docker inspect --format '{{json .Config.Entrypoint}}' happy-worker:ci)"
+          [[ "$user" == "node" ]]
+          [[ "$entrypoint" == '["tsx","src/core/mission/aws-ecs-entrypoint.ts"]' ]]
