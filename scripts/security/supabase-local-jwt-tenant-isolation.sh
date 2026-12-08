@@ -68,9 +68,11 @@ rpc() {
 email_a="happy-jwt-a-${run_suffix}@example.test"
 email_b="happy-jwt-b-${run_suffix}@example.test"
 email_c="happy-jwt-c-${run_suffix}@example.test"
+email_d="happy-jwt-d-${run_suffix}@example.test"
 user_a="$(create_user a)"
 user_b="$(create_user b)"
 user_c="$(create_user c)"
+user_d="$(create_user d)"
 
 # Seed only canonical identities as the disposable local DB owner.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
@@ -93,6 +95,7 @@ SQL
 token_a="$(login_user a "$email_a")"
 token_b="$(login_user b "$email_b")"
 token_c="$(login_user c "$email_c")"
+token_d="$(login_user d "$email_d")"
 
 # Assert the password-grant tokens carry the exact Auth user subjects and role.
 assert_jwt_subject() {
@@ -116,6 +119,7 @@ assert_jwt_subject() {
 assert_jwt_subject a "$token_a" "$user_a"
 assert_jwt_subject b "$token_b" "$user_b"
 assert_jwt_subject c "$token_c" "$user_c"
+assert_jwt_subject d "$token_d" "$user_d"
 
 # Temporary local-only diagnostic RPC proves PostgREST exposes auth.uid() as
 # the JWT subject for each authenticated request. It is dropped at test end.
@@ -425,4 +429,63 @@ DROP FUNCTION public.happy_local_jwt_subject_probe();
 SQL
 
 echo "PASS: real local Supabase Auth JWTs enforced subject, tenant, workspace, row-owner, and live-membership boundaries."
+
+# A brand-new authenticated user can create exactly one canonical first tenant.
+# The RPC derives auth.uid(); the client supplies names only, never user/tenant IDs.
+bootstrap_payload="$(jq -cn --arg org "HAPPY JWT Bootstrap ${run_suffix}" --arg ws "Founder Workspace" \
+  '{p_organization_name:$org,p_workspace_name:$ws}')"
+rpc "bootstrap-d" "happy_bootstrap_first_tenant" "$token_d" "$bootstrap_payload" success
+jq -e '.[0].created == true and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+  "$tmp_dir/bootstrap-d-result.json" >/dev/null || {
+  echo "First-tenant bootstrap did not create a founder-owned workspace." >&2
+  cat "$tmp_dir/bootstrap-d-result.json" >&2
+  exit 1
+}
+bootstrap_org="$(jq -er '.[0].organization_id' "$tmp_dir/bootstrap-d-result.json")"
+bootstrap_workspace="$(jq -er '.[0].workspace_id' "$tmp_dir/bootstrap-d-result.json")"
+
+# Repeated invocation is idempotent: it returns the existing active scope and
+# cannot create another organization or replace the original display names.
+repeat_payload="$(jq -cn --arg org "Ignored replacement name" --arg ws "Ignored replacement workspace" \
+  '{p_organization_name:$org,p_workspace_name:$ws}')"
+rpc "bootstrap-d-repeat" "happy_bootstrap_first_tenant" "$token_d" "$repeat_payload" success
+jq -e --arg org "$bootstrap_org" --arg ws "$bootstrap_workspace" \
+  '.[0].created == false and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+  "$tmp_dir/bootstrap-d-repeat-result.json" >/dev/null || {
+  echo "First-tenant bootstrap was not idempotent." >&2
+  cat "$tmp_dir/bootstrap-d-repeat-result.json" >&2
+  exit 1
+}
+
+# Founder discovery is auth.uid-bound and returns display names only for the
+# caller's active FOUNDER memberships. Existing MEMBERs see an empty list.
+rpc "founder-list-d" "list_authenticated_founder_tenants" "$token_d" '{}' success
+jq -e --arg org "$bootstrap_org" --arg ws "$bootstrap_workspace" \
+  'length == 1 and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+  "$tmp_dir/founder-list-d-result.json" >/dev/null || {
+  echo "Founder scope discovery returned an invalid scope." >&2
+  cat "$tmp_dir/founder-list-d-result.json" >&2
+  exit 1
+}
+rpc "founder-list-a" "list_authenticated_founder_tenants" "$token_a" '{}' success
+jq -e 'length == 0' "$tmp_dir/founder-list-a-result.json" >/dev/null || {
+  echo "Non-founder MEMBER received founder scope discovery." >&2
+  cat "$tmp_dir/founder-list-a-result.json" >&2
+  exit 1
+}
+
+bootstrap_counts="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v user_d="$user_d" <<'SQL'
+SELECT
+  (SELECT count(*) FROM private.organization_memberships WHERE user_id=:'user_d')
+  || ':' ||
+  (SELECT count(*) FROM private.workspace_memberships WHERE user_id=:'user_d');
+SQL
+)"
+[[ "$bootstrap_counts" == "1:1" ]] || {
+  echo "Bootstrap created unexpected membership counts: $bootstrap_counts" >&2
+  exit 1
+}
+echo "PASS: auth.uid-bound first-tenant bootstrap is idempotent and creates only FOUNDER/OWNER memberships."
+echo "PASS: founder tenant discovery returns only active FOUNDER scopes for the current JWT."
+
 echo "PASS: cross-tenant create, cross-user read/update, revoked membership, direct INSERT, and anonymous read probes denied."
