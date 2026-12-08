@@ -435,7 +435,7 @@ echo "PASS: real local Supabase Auth JWTs enforced subject, tenant, workspace, r
 bootstrap_payload="$(jq -cn --arg org "HAPPY JWT Bootstrap ${run_suffix}" --arg ws "Founder Workspace" \
   '{p_organization_name:$org,p_workspace_name:$ws}')"
 rpc "bootstrap-d" "happy_bootstrap_first_tenant" "$token_d" "$bootstrap_payload" success
-jq -e '.[0].created == true and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+jq -e --arg expected_org "HAPPY JWT Bootstrap ${run_suffix}" '.[0].created == true and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == $expected_org and .[0].workspace_name == "Founder Workspace"' \
   "$tmp_dir/bootstrap-d-result.json" >/dev/null || {
   echo "First-tenant bootstrap did not create a founder-owned workspace." >&2
   cat "$tmp_dir/bootstrap-d-result.json" >&2
@@ -450,7 +450,7 @@ repeat_payload="$(jq -cn --arg org "Ignored replacement name" --arg ws "Ignored 
   '{p_organization_name:$org,p_workspace_name:$ws}')"
 rpc "bootstrap-d-repeat" "happy_bootstrap_first_tenant" "$token_d" "$repeat_payload" success
 jq -e --arg org "$bootstrap_org" --arg ws "$bootstrap_workspace" \
-  '.[0].created == false and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+  --arg expected_org "HAPPY JWT Bootstrap ${run_suffix}" '.[0].created == false and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_name == $expected_org and .[0].workspace_name == "Founder Workspace"' \
   "$tmp_dir/bootstrap-d-repeat-result.json" >/dev/null || {
   echo "First-tenant bootstrap was not idempotent." >&2
   cat "$tmp_dir/bootstrap-d-repeat-result.json" >&2
@@ -461,7 +461,7 @@ jq -e --arg org "$bootstrap_org" --arg ws "$bootstrap_workspace" \
 # caller's active FOUNDER memberships. Existing MEMBERs see an empty list.
 rpc "founder-list-d" "list_authenticated_founder_tenants" "$token_d" '{}' success
 jq -e --arg org "$bootstrap_org" --arg ws "$bootstrap_workspace" \
-  'length == 1 and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == "HAPPY JWT Bootstrap ${run_suffix}" and .[0].workspace_name == "Founder Workspace"' \
+  --arg expected_org "HAPPY JWT Bootstrap ${run_suffix}" 'length == 1 and .[0].organization_id == $org and .[0].workspace_id == $ws and .[0].organization_role == "FOUNDER" and .[0].workspace_role == "OWNER" and .[0].organization_name == $expected_org and .[0].workspace_name == "Founder Workspace"' \
   "$tmp_dir/founder-list-d-result.json" >/dev/null || {
   echo "Founder scope discovery returned an invalid scope." >&2
   cat "$tmp_dir/founder-list-d-result.json" >&2
