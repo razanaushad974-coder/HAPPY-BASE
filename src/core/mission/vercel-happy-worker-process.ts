@@ -20,7 +20,7 @@ export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
   runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }>;
 }
 
-export interface VercelHappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
+export interface HappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
   readonly worker: OneDispatchWorker;
   readonly tenantScopes?: WorkerTenantScopeSource;
   readonly maximumTenantScopesPerPoll?: number;
@@ -63,14 +63,19 @@ function validateTenantScopes(
 }
 
 /**
- * Runs the concrete one-shot Vercel/PostgreSQL worker as a long-lived,
+ * Backward-compatible option type for existing Vercel deployments.
+ */
+export type VercelHappyWorkerProcessOptions = HappyWorkerProcessOptions;
+
+/**
+ * Runs the concrete one-shot worker as a long-lived,
  * host-controlled process. Tenant discovery is deliberately injected from an
  * operator-owned grant index; every tenant operation still passes through
  * the dedicated worker LOGIN role, live identity registry and tenant-grant
  * RPCs. Scopes are processed serially and bounded per poll.
  */
-export function runVercelHappyWorkerProcess(
-  options: VercelHappyWorkerProcessOptions,
+export function runHappyWorkerProcess(
+  options: HappyWorkerProcessOptions,
 ): Promise<DurableWorkerLoopResult> {
   const tenantScopes = options.tenantScopes ?? options.worker;
   const listAuthorizedTenantScopes = tenantScopes.listAuthorizedTenantScopes;
@@ -124,3 +129,6 @@ export function runVercelHappyWorkerProcess(
     },
   });
 }
+
+/** Backward-compatible entry point for Vercel-hosted workers. */
+export const runVercelHappyWorkerProcess = runHappyWorkerProcess;
