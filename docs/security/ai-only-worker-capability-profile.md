@@ -14,7 +14,7 @@ For an AI-only worker instance, configure all three independent authority layers
 
 `PERSIST` is an infrastructure-only persistence authority, not an execution capability and is excluded from the database claim allowlist. The ordered candidate migration adds it to the worker registry's internal capability vocabulary and changes tenant-record CRUD authorization to PERSIST. No other execution capability (`CODE`, `FILE`, `API`, `BROWSER`, `SHELL`, `DATABASE`, `DEPLOYMENT`, `PUBLISH`, or `AUTOMATION`) may be present for this profile. `CONTROL` is required for bounded tenant discovery, task/outbox claims, and outcome recording. `VERIFY` is required only for reconciliation evidence operations. `AI` is the sole execution capability.
 
-The database registry and tenant-grant arrays are operator-managed authority. Do not assume that registering an AI-only adapter automatically narrows either database array.
+`PERSIST` authorizes only the five fixed tenant-record persistence RPCs. It is not an execution capability and must never be added to the database claim allowlist or task execution request capability enum. The database registry and tenant-grant arrays are operator-managed authority. Do not assume that registering an AI-only adapter automatically narrows either database array.
 
 ## Database enforcement
 
