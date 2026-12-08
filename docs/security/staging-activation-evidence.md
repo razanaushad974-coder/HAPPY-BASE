@@ -16,7 +16,7 @@
 - The execution-task allowlist contains the ten executable task capabilities and excludes `PERSIST`; the registry capability vocabulary accepts `PERSIST` only for infrastructure tenant-record CRUD.
 - Authenticated bootstrap and founder-discovery RPCs are present and limited to `authenticated`; no Auth user, organization, workspace, or membership rows exist yet. Worker principal and tenant-grant rows also remain empty.
 - CI: clean 26-migration PostgreSQL 17 replay + worker LOGIN/PERSIST + JWT isolation **PASS** (run #48078019754); security/typecheck/build suite **PASS** (run #48078002922); PostgreSQL authorization/approval/registry/ledger integration **PASS** (run #48078003002); non-root worker image build/inspection **PASS** (run #48078019761). The image was not published.
-- Latest advisors: 10 authenticated-callable user-facing SECURITY DEFINER warnings, 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. These remain documented; the project is not warning-free.
+- Latest advisors: 10 authenticated-callable user-facing SECURITY DEFINER warnings, 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. Health advisor returned zero findings. These remain documented; the project is not warning-free.
 - No dedicated worker LOGIN/password, principal row, tenant grant, ECR push, ECS task/service, or live AI provider call has been created. AWS account changes are not available through the tools in this session. Production remains untouched and PR #17 remains draft/open.
 
 
