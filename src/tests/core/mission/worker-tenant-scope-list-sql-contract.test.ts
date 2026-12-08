@@ -18,6 +18,8 @@ const grants = readFileSync(resolve(
   "supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql",
 ), "utf8");
 
+assert(/create or replace function private\\.happy_worker_list_authorized_tenant_scopes\\(\\)/i.test(activationMigration),
+  "Ordered activation migration must include tenant-scope discovery.");
 assert(/returns table\s*\([\s\S]*worker_principal_id uuid[\s\S]*organization_id uuid[\s\S]*workspace_id uuid[\s\S]*user_id uuid/i.test(sql),
   "Tenant scope discovery must return only the worker and tenant selectors.");
 assert(/private\.happy_require_worker_principal\('CONTROL'\)/i.test(sql),
