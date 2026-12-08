@@ -41,3 +41,9 @@ No charge-bearing AWS resources were created during this audit.
 ## Safety boundary
 
 No production resources, production database, production deployment, PR merge, or user/tenant records were changed. Existing staging Supabase migrations remain applied as documented in `staging-activation-evidence.md`.
+## Cost approval and egress decision
+
+- The staging owner approved a recurring AWS budget ceiling of INR 1,000/month for staging-only infrastructure.
+- A public NAT Gateway is outside that ceiling at the published baseline: USD 0.045/hour for the gateway plus USD 0.005/hour per public IPv4 address and data processing, before tax. At 730 hours, the gateway alone is approximately USD 32.85/month, so it is not approved for this budget.
+- A small EC2 proxy appears materially cheaper (the Sydney t4g.nano compute estimate is approximately USD 3.87/month, with public IPv4 and storage billed separately), but it is not yet approved as an architecture or deployed. It would require a reviewed domain-restricted CONNECT proxy, worker-side proxy integration for both HTTPS and PostgreSQL TCP, host hardening, monitoring, and an explicit spend guard. No proxy resources have been created.
+- Until an egress design that fits the ceiling is implemented and tested, the worker security group remains closed and ECS remains stopped. The INR 1,000/month ceiling is a hard cap, not permission to exceed it.
