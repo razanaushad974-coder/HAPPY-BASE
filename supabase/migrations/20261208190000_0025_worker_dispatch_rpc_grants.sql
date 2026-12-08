@@ -153,7 +153,7 @@ BEGIN
   IF v_execute_count <> cardinality(v_allowed)
      OR EXISTS (
        SELECT 1 FROM unnest(v_allowed) AS allowed(proc)
-        WHERE NOT has_function_privilege('happy_worker_dispatch',allowed.proc,'EXECUTE')
+        WHERE NOT has_function_privilege('happy_worker_dispatch',allowed.proc::oid,'EXECUTE')
      ) THEN
     RAISE EXCEPTION 'happy_worker_dispatch callable RPC surface is not the exact CONTROL/VERIFY/PERSIST allowlist';
   END IF;
