@@ -43,9 +43,21 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 - On startup, perform a read-only principal probe. A mismatch must stop the process before tenant discovery or task execution.
 - Handle pool errors, connection release, and graceful pool shutdown. Never retry an ambiguous external side effect from the pool layer.
 
+## Execution-provider readiness and capability isolation
+
+The durable dispatch wrapper and ledger are implemented, but they do not make every HAPPY execution capability production-ready:
+
+- `ExecutionEngineDispatchProvider` validates the persisted approved HIGH-risk envelope and atomically claims/completes the PostgreSQL invocation ledger. After an ambiguous crash it deliberately refuses replay. This is a durable single-attempt gate; it does not prove that an upstream provider itself honors idempotency keys.
+- `createDefaultExecutionRegistry()` currently registers all ten execution capabilities with `ContractExecutionAdapter(..., "NOT_YET_CONNECTED")`. It is intentionally not a production execution engine.
+- `AIExecutionAdapter` is a concrete Gemini-backed adapter, but it requires a server-injected `GEMINI_API_KEY`. Other concrete adapters have additional prerequisites: FILE needs an explicitly provisioned tenant workspace executor and independent read/mutation authorizers; API and BROWSER need trusted host allowlists plus network-level egress/DNS protections; DATABASE needs a real provider; CODE remains disconnected. No generic production adapter exists for every capability.
+- The worker database claim RPCs currently accept any of the ten execution capabilities. The worker loop first claims pending outbox work and then claims a ready mission task. Therefore, wiring an AI-only engine into the current loop could claim a non-AI task and record it as `NOT_YET_CONNECTED`/failed. An application-side check after claim is too late: the lease/outbox has already been consumed.
+- Before enabling any capability-limited executable worker, add a reviewed, additive SQL migration that enforces the deployment-pinned execution-capability allowlist atomically inside both the mission-task claim and pending-outbox claim RPCs. Pass the allowlist only from server-owned runtime configuration, validate it against the worker's configured adapters, and test that disallowed rows remain PENDING/unleased while allowed rows retain existing fencing and approval checks. Do not edit checksummed historical migrations.
+
+A first production entrypoint must only be enabled for the exact capabilities whose adapters, secrets, egress boundary, database RPC allowlist, and reconciliation semantics have all been verified. It must not silently fall back to the default contract registry or mark an unavailable adapter as successful.
+
 ## Worker process and ECS packaging
 
-- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, AWS ECS/PostgreSQL runtime composition, HAPPY MissionOrchestrator adapter, SIGTERM/SIGINT process runner, and `PostgresWorkerTenantPersistenceAdapter` are implemented. The runtime constructs tenant persistence from the same principal-verified session provider used by the broker and invocation ledger. The five SECURITY DEFINER RPCs remain a reviewed SQL candidate (not an ordered migration); a disposable local Supabase integration now provisions a test-only worker LOGIN and verifies real `session_user`, exact RPC grants, tenant isolation, CAS concurrency, revocation, and direct-table denial. A server-only executable entrypoint that supplies the real approved idempotent execution provider, Docker image, and ECS task definition remain unimplemented.
+- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, AWS ECS/PostgreSQL runtime composition, HAPPY MissionOrchestrator adapter, SIGTERM/SIGINT process runner, and `PostgresWorkerTenantPersistenceAdapter` are implemented. The runtime constructs tenant persistence from the same principal-verified session provider used by the broker and invocation ledger. The five SECURITY DEFINER RPCs remain a reviewed SQL candidate (not an ordered migration); a disposable local Supabase integration now provisions a test-only worker LOGIN and verifies real `session_user`, exact RPC grants, tenant isolation, CAS concurrency, revocation, and direct-table denial. A server-only executable entrypoint remains gated on a real capability-specific engine and database-side capability isolation; Docker image and ECS task definition remain unimplemented.
 - The process runner converts SIGTERM/SIGINT to AbortSignal, stops polling, lets the bounded current iteration settle, then closes the pool in `finally`.
 - Preserve the existing bounded polling, failure backoff, tenant-scope rotation, outbox-first recovery, lease fencing, invocation ledger, and reconciliation behavior.
 - Add a multi-stage non-root Docker image, pinned runtime/base image, health/startup checks, and a minimal ECS task definition.
@@ -70,7 +82,7 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not provision AWS policies, task definitions, services, secrets, or network resources; and do not deploy or merge until:
 
-- implementation and lockfile changes are reviewed; the SigV4 STS, postgres.js, and tenant-persistence adapters have disposable tests; the server-only executable host entrypoint and Docker/ECS packaging remain open;
+- implementation and lockfile changes are reviewed; the SigV4 STS, postgres.js, and tenant-persistence adapters have disposable tests; a capability-limited engine plus atomic DB-side task/outbox capability filtering must be implemented before the server-only executable host entrypoint and Docker/ECS packaging;
 - all unit, integration, typecheck, lint, build, and security tests pass;
 - the exact hosted schema and role/grant model have been read-only audited;
 - a dedicated LOGIN is provisioned through an explicitly approved change;
