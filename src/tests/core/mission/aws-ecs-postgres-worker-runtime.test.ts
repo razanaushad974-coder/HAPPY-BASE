@@ -11,7 +11,7 @@ const config = {
     expectedRoleId: "AROAXXXXXXXXXXXXXXXX",
     principalSubject: "aws:happy-staging-worker",
     environment: "staging",
-    capabilities: ["CONTROL", "VERIFY"] as const,
+    capabilities: ["CONTROL", "VERIFY", "PERSIST"] as const,
     now,
   },
   database: {
