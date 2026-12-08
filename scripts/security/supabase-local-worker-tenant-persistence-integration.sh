@@ -44,6 +44,10 @@ CREATE ROLE happy_worker_dispatch LOGIN PASSWORD :'worker_password'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 SQL
 
+# Apply migration 0023 before seeding the internal PERSIST capability.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -f supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql
+
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v user_id="$user_id" -v org_id="$org_id" -v workspace_id="$workspace_id" \
   -v principal_id="$principal_id" <<'SQL'
@@ -70,10 +74,6 @@ INSERT INTO private.happy_worker_tenant_grants(
   ARRAY['CONTROL','PERSIST']::text[],true
 );
 SQL
-
-# Candidate is applied only to the disposable local database created by CI.
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
-  -f supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql
 
 # Apply the execution capability candidate only to this disposable local DB.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
