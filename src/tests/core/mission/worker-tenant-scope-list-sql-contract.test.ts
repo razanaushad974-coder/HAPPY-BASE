@@ -19,7 +19,7 @@ const grants = readFileSync(resolve(
 ), "utf8");
 const dispatchRole = readFileSync(resolve(
   process.cwd(),
-  "supabase/migrations/20261208190000_0025_worker_dispatch_rpc_grants.sql",
+  "supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql",
 ), "utf8");
 
 assert(/create or replace function private\.happy_worker_list_authorized_tenant_scopes\(\)/i.test(activationMigration),
