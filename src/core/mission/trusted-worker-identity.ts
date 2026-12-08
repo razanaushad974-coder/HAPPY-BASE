@@ -7,7 +7,7 @@
  * source and a verifier that validates signature, JWKS/key rotation, issuer,
  * audience, expiry, not-before, and revocation before returning claims.
  */
-/** Exact execution capabilities plus the worker's control-plane permissions. */
+/** Execution and control-plane capabilities plus internal-only PERSIST authority. PERSIST is never an execution-task capability. */
 export type WorkerCapability =
   | "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI"
   | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION"
