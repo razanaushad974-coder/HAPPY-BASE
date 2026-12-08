@@ -3,6 +3,8 @@ export type FounderTenantOption = {
   workspaceId: string;
   organizationRole: "FOUNDER";
   workspaceRole: string;
+  organizationName?: string;
+  workspaceName?: string;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -31,6 +33,11 @@ export function parseFounderTenantOptions(value: unknown): FounderTenantOption[]
       !row.workspace_role.trim()
     ) return null;
 
+    const organizationName = typeof row.organization_name === "string" ? row.organization_name.trim() : undefined;
+    const workspaceName = typeof row.workspace_name === "string" ? row.workspace_name.trim() : undefined;
+    if ((row.organization_name !== undefined && (!organizationName || organizationName.length > 120)) ||
+        (row.workspace_name !== undefined && (!workspaceName || workspaceName.length > 120))) return null;
+
     const organizationId = row.organization_id.toLowerCase();
     const workspaceId = row.workspace_id.toLowerCase();
     const key = `${organizationId}:${workspaceId}`;
@@ -41,6 +48,8 @@ export function parseFounderTenantOptions(value: unknown): FounderTenantOption[]
       workspaceId,
       organizationRole: "FOUNDER",
       workspaceRole: row.workspace_role.trim(),
+      ...(organizationName ? { organizationName } : {}),
+      ...(workspaceName ? { workspaceName } : {}),
     });
   }
 
