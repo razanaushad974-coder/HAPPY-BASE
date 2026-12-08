@@ -1,3 +1,4 @@
+# AWS trust matches GitHub's immutable owner/repository ID subject claim.
 name: HAPPY staging worker image
 
 on:
