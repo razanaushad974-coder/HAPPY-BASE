@@ -17,6 +17,7 @@
 - Authenticated bootstrap and founder-discovery RPCs are present and limited to `authenticated`; no Auth user, organization, workspace, or membership rows exist yet. Worker principal and tenant-grant rows also remain empty.
 - CI: clean 26-migration PostgreSQL 17 replay + worker LOGIN/PERSIST + JWT isolation **PASS** (run #48078019754); security/typecheck/build suite **PASS** (run #48078002922); PostgreSQL authorization/approval/registry/ledger integration **PASS** (run #48078003002); non-root worker image build/inspection **PASS** (run #48078019761). The image was not published.
 - Latest advisors after migration 0027: 12 authenticated-callable SECURITY DEFINER warnings (including the two new tenant-read RPCs), 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. Health advisor returned zero findings. These remain documented; the project is not warning-free.
+- **Migration-ledger synchronization caveat:** hosted `apply_migration` entries use server-generated version timestamps and migration names that do not match the checked-in CLI file timestamps. The source chain clean-replays locally, but do not use `supabase db push` against hosted staging until the source-to-hosted history is reconciled with Supabase's supported migration repair workflow.
 - No dedicated worker LOGIN/password, principal row, tenant grant, ECR push, ECS task/service, or live AI provider call has been created. AWS account changes are not available through the tools in this session. Production remains untouched and PR #17 remains draft/open.
 
 
@@ -37,7 +38,7 @@ The hosted staging migration history was verified after application. All 22 orde
 2. `happy_worker_execution_capability_allowlist` — database-side capability enforcement in mission-task and outbox claim paths.
 3. `happy_tenant_records_rls_initplan` — RLS policy optimization using scalar subqueries for `auth.uid()`.
 
-Hosted migration history now contains 29 entries after migrations 0023–0026 were applied.
+Hosted migration history now contains 30 entries after migrations 0023–0027 were applied.
 
 ## Verified database controls
 
