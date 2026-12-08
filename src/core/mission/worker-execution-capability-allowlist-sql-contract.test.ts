@@ -5,7 +5,11 @@ const candidate = readFileSync(
   "supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql",
   "utf8",
 );
-const persistMigration = readFileSync(\n  "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql",\n  "utf8",\n);\nconst registry = readFileSync(
+const persistMigration = readFileSync(
+  "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql",
+  "utf8",
+);
+const registry = readFileSync(
   "supabase/migrations/20261124122957_0015_worker_principal_registry.sql",
   "utf8",
 );
