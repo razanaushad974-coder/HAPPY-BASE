@@ -6,6 +6,15 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -f supabase/config.toml && "$existing_count" == "24" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208180000_0024_authenticated_tenant_bootstrap.sql \
+        && -n "$(grep -F '20261208180000_0024_authenticated_tenant_bootstrap.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Complete committed 24-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
   if [[ -f supabase/config.toml && "$existing_count" == "23" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
