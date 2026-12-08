@@ -22,8 +22,9 @@ An authenticated AWS STS caller-identity request succeeded in `ap-southeast-2` u
 ## Changes made during this audit
 
 - Created dedicated security group `happy-staging-worker-egress` (`sg-020d8b5b34c74159c`) in the existing VPC. Verified it has no ingress rules and no egress rules (default allow-all egress was immediately revoked). It is a default-deny placeholder and is not attached to any resource.
-- Created the GitHub Actions OIDC provider and role `HAPPYStagingGitHubEcrPublisherRole`. Its trust is restricted to the exact repository and staging branch `agent/happy-multi-provider-ai-20261208`; its inline policy grants ECR authorization plus image push actions only on `happy-staging-worker`.
-- Added `.github/workflows/staging-worker-ecr.yml` on the staging branch. It builds `Dockerfile.worker` and publishes an immutable commit-SHA tag to the isolated staging ECR repository. The workflow is active, but no run has been triggered yet; no image has been published.
+- Created the GitHub Actions OIDC provider and role `HAPPYStagingGitHubEcrPublisherRole`. CloudTrail revealed GitHub's immutable subject format includes owner/repository numeric IDs; the role trust now matches the exact observed subject for this repository and staging branch `agent/happy-multi-provider-ai-20261208`.
+- The role's inline policy grants ECR authorization and repository-scoped push/manifest-verification actions only on `happy-staging-worker`.
+- Added `.github/workflows/staging-worker-ecr.yml` on the staging branch. It builds `Dockerfile.worker` and publishes an immutable commit-SHA tag to the isolated staging ECR repository. Initial run confirmed the worker image builds and isolated AWS OIDC authentication succeeds, but ECR manifest verification initially failed because `ecr:BatchGetImage` was missing. That repository-scoped permission has now been added; a fresh build/push run is pending verification.
 
 No charge-bearing AWS resources were created during this audit.
 
