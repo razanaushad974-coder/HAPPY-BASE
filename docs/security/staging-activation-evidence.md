@@ -77,6 +77,7 @@ The PR branch now contains an additive migration candidate, `0023_worker_persist
 - Moves all five worker tenant-record CRUD RPCs and their RLS policies from `DATABASE` to `PERSIST`.
 - Adds `private.happy_worker_list_authorized_tenant_scopes()`, deriving the principal from PostgreSQL `session_user`, listing only enabled CONTROL grants with active organization/workspace and membership rows, and retaining row locks.
 - Keeps `PERSIST` excluded from `happy_worker_execution_capability_allowed()`; the disposable integration harness now includes a PERSIST-only task-claim denial check and a real LOGIN scope-discovery check.
+- Adds `supabase/drafts/20261208_worker_persistence_rpc_grant_candidate.sql`, which grants only the five tenant CRUD RPCs to activated LOGINs with PERSIST; the integration harness applies the CONTROL/VERIFY/scope/PERSIST grant candidates instead of manually broadening the worker ACL.
 
 **Validation state:** source and test changes have been committed to the PR branch, but migration 0023 has not yet passed its new clean PostgreSQL 17 replay/integration workflow. It has not been applied to hosted staging. Do not treat these corrections as deployed or verified until CI completes successfully.
 
