@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** generated for isolated local replay; NOT approved for hosted apply.
+**Status:** 23-migration ordered source chain for isolated local replay. Migration 0023 has also been applied and verified on the explicitly authorized isolated staging project only; no production apply.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
@@ -43,6 +43,6 @@
 
 - This chain is a faithful CLI-generated staging candidate, not a declaration that the SQL is safe to deploy.
 - The original 22-migration chain passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
-- Migration 0023 is newly added and has NOT yet passed clean replay or its updated LOGIN integration harness. Treat it as a candidate until the new CI run succeeds; do not apply it to hosted staging before that gate.
+- Migration 0023 passed clean replay on local Supabase PostgreSQL 17, including disposable dedicated-LOGIN tenant persistence and tenant-scope discovery checks. It was then applied to the explicitly authorized isolated staging project and its function owners, ACLs, PERSIST policies, and capability separation were verified read-only. This does not prove a hosted dedicated LOGIN session or worker readiness.
 - Real Supabase Auth JWT tenant-isolation tests now pass on the disposable local Supabase stack (migration replay run #15). Hosted Supabase JWT validation and hosted worker LOGIN/pooler `session_user` identity verification remain outstanding.
-- No remote project is linked or mutated by this generator.
+- This generator itself does not link to or mutate a remote project. Hosted staging application is tracked separately in `docs/security/staging-activation-evidence.md`.
