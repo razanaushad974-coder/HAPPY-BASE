@@ -173,16 +173,16 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
               <p className="mt-4 break-all font-mono text-[10px] leading-5 text-slate-500">Organization: {snapshot.identity.organizationId}<br />Workspace: {snapshot.identity.workspaceId}</p>
             </article>
             <article className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5">
-              <p className="text-[10px] font-bold tracking-[0.18em] text-cyan-200">LIVE RUNTIME READINESS</p>
+              <p className="text-[10px] font-bold tracking-[0.18em] text-cyan-200">RUNTIME & PROVIDER CONFIGURATION</p>
               <div className="mt-4 space-y-3">
                 {Object.entries(snapshot.runtime).map(([name, value]) => (
                   <div key={name} className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
                     <span className="text-xs text-slate-300">{name.replace(/[A-Z]/g, (letter) => ` ${letter}`)}</span>
-                    <span className={`text-[10px] font-semibold tracking-wide ${value === "CONNECTED" || value === "TENANT_MEMBERSHIP_RPC_VERIFIED" ? "text-emerald-200" : "text-amber-200"}`}>{value.replaceAll("_", " ")}</span>
+                    <span className={`text-[10px] font-semibold tracking-wide ${value === "CONNECTED" || value === "TENANT_MEMBERSHIP_RPC_VERIFIED" || value === "CONFIGURED" ? "text-emerald-200" : "text-amber-200"}`}>{value.replaceAll("_", " ")}</span>
                   </div>
                 ))}
               </div>
-              <p className="mt-4 text-xs leading-5 text-slate-500">Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
+              <p className="mt-4 text-xs leading-5 text-slate-500">AI provider status reflects server-side credential configuration only, not a live API health check. Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
             </article>
           </section>
         ) : null}
