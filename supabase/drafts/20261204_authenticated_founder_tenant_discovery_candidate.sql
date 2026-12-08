@@ -1,3 +1,4 @@
+-- SUPERSEDED: use ordered migration 0024 and its matching candidate. Do not apply this historical founder-discovery draft separately.
 -- DESIGN-ONLY candidate. Do not apply to hosted Supabase without the
 -- isolated-staging authorization and a reviewed function-owner privilege model.
 --
