@@ -90,3 +90,20 @@ Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not pr
 - the AWS task role and network plan are least-privilege reviewed.
 
 A local/fake-pool test is not hosted database proof. A successful image build is not deployment proof. A successful STS identity check is not tenant authorization proof. The staging entrypoint must remain stopped until a real dedicated LOGIN, operator-approved principal/tenant grant, and real `session_user`/`current_user` verification exist.
+
+
+## Staging container environment contract
+
+The entrypoint rejects missing or unsafe configuration. Set these non-secret task environment values:
+
+- `AWS_REGION=ap-southeast-2` (ECS also supplies the task-role credentials URI).
+- `HAPPY_AWS_EXPECTED_ACCOUNT_ID=388439401318`.
+- `HAPPY_AWS_EXPECTED_ROLE_ARN_PREFIX=arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/`.
+- `HAPPY_AWS_EXPECTED_ROLE_ID` = the exact unique role ID shown for `HAPPYStagingWorkerTaskRole` in IAM.
+- `HAPPY_WORKER_PRINCIPAL_SUBJECT` = the exact subject provisioned in the worker principal registry.
+- `HAPPY_WORKER_ENVIRONMENT=staging`.
+- `HAPPY_DB_HOST` = the approved Supabase direct or session-mode host; `HAPPY_DB_PORT=5432`, `HAPPY_DB_NAME=postgres`, `HAPPY_DB_USER=happy_worker_dispatch`.
+- `HAPPY_DB_TLS_CA_CERTIFICATE` = the PEM CA certificate used for PostgreSQL TLS verification.
+- Optional bounded tuning: `HAPPY_WORKER_LEASE_MS` (default 60000), `HAPPY_WORKER_IDLE_DELAY_MS` (default 2000), `HAPPY_WORKER_MAX_TENANT_SCOPES` (default 200).
+
+Inject `HAPPY_DB_PASSWORD` and `GEMINI_API_KEY` through ECS Secrets Manager references, never as literal task-definition values. ECS supplies `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`; do not set it manually. Do not set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, or capability override variables. The image pins its capability profile in code to `CONTROL`, `VERIFY`, `AI`, and `PERSIST`.
