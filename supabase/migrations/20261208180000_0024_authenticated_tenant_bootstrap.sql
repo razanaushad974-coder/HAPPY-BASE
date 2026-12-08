@@ -348,6 +348,26 @@ BEGIN
     RAISE EXCEPTION 'Founder discovery owner role has unsafe attributes';
   END IF;
 
+  IF EXISTS (
+       SELECT 1 FROM pg_catalog.pg_auth_members
+        WHERE roleid='happy_tenant_bootstrap_owner'::regrole
+          AND member<>'postgres'::regrole
+     ) OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_auth_members
+        WHERE member='happy_tenant_bootstrap_owner'::regrole
+          AND roleid<>'postgres'::regrole
+     ) OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_auth_members
+        WHERE roleid='happy_founder_tenant_discovery_owner'::regrole
+          AND member<>'postgres'::regrole
+     ) OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_auth_members
+        WHERE member='happy_founder_tenant_discovery_owner'::regrole
+          AND roleid<>'postgres'::regrole
+     ) THEN
+    RAISE EXCEPTION 'Tenant bootstrap/discovery owner role membership is not isolated';
+  END IF;
+
   IF has_table_privilege('authenticated','private.organizations','SELECT')
      OR has_table_privilege('authenticated','private.organizations','INSERT')
      OR has_table_privilege('authenticated','private.workspaces','SELECT')
