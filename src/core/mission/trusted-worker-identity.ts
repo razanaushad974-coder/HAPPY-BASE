@@ -11,7 +11,7 @@
 export type WorkerCapability =
   | "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI"
   | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION"
-  | "DEPLOY" | "CONTROL" | "VERIFY";
+  | "DEPLOY" | "CONTROL" | "VERIFY" | "PERSIST";
 
 export interface VerifiedWorkerCredentialClaims {
   issuer: string;
@@ -81,7 +81,7 @@ export function isVerifiedWorkerIdentity(value: unknown): value is VerifiedWorke
 
 const CAPABILITIES = new Set<WorkerCapability>([
   "CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI",
-  "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "CONTROL", "VERIFY",
+  "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "CONTROL", "VERIFY", "PERSIST",
 ]);
 
 function isFiniteInteger(value: unknown): value is number {
