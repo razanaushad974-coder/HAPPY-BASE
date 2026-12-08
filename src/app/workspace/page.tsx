@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getVerifiedIdentity } from "@/lib/supabase/auth";
-import TenantContextSelector from "./tenant-context-selector";
+import WorkspaceRuntimeClient from "./workspace-runtime-client";
 
 export const dynamic = "force-dynamic";
 
 const areas = [
   { id: "missions", number: "01", title: "Missions & tasks", description: "Plan work, track task dependencies, and review execution outcomes.", state: "RUNTIME NOT CONNECTED" },
   { id: "projects", number: "02", title: "Projects & files", description: "Keep project context, files, and workspace activity in one place.", state: "TENANT STORAGE NOT CONNECTED" },
-  { id: "memory", number: "03", title: "Memory & context", description: "Build continuity across conversations, projects, and decisions.", state: "DURABLE MEMORY NOT CONNECTED" },
+  { id: "memory", number: "03", title: "Memory & context", description: "Explicitly save, search, and forget tenant-scoped memories through the authenticated persistence API.", state: "DATABASE RPC VERIFICATION REQUIRED" },
   { id: "automations", number: "04", title: "Automations & integrations", description: "Connect approved tools and run repeatable workflows.", state: "CONNECTORS NOT CONFIGURED" },
   { id: "evidence", number: "05", title: "Evidence & verification", description: "Inspect what ran, what changed, and how an outcome was verified.", state: "LIVE EVIDENCE STORE NOT CONNECTED" },
 ] as const;
@@ -62,7 +62,7 @@ export default async function WorkspacePage() {
               {areas.map((area) => <article id={area.id} key={area.id} className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 transition hover:border-white/[0.16]"><div className="flex items-start justify-between gap-3"><span className="text-xs font-semibold tracking-[0.18em] text-slate-500">{area.number}</span><StatusPill>{area.state}</StatusPill></div><h3 className="mt-5 text-base font-semibold">{area.title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-slate-400">{area.description}</p></article>)}
             </div>
           </section>
-          <TenantContextSelector />
+          <WorkspaceRuntimeClient />
           <section className="mt-8 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">COMMAND CENTER</p><h2 className="mt-2 text-lg font-semibold">Talk to HAPPY</h2></div><StatusPill>EXECUTION LOCKED</StatusPill></div>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">The command interface will activate after HAPPY can resolve your verified organization and workspace, persist the request, and enforce the approval and worker lifecycle end to end.</p>
