@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
-type FounderTenantOption = { organizationId: string; workspaceId: string; organizationRole: string; workspaceRole: string };
+type FounderTenantOption = { organizationId: string; workspaceId: string; organizationRole: string; workspaceRole: string; organizationName?: string; workspaceName?: string };
 
 type FounderSnapshot = {
   status?: string;
@@ -144,7 +144,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                 setWorkspaceId(option?.workspaceId ?? "");
                 setSnapshot(null);
               }} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50">
-                {tenantOptions.map((option, index) => <option key={`${option.organizationId}:${option.workspaceId}`} value={String(index)} className="bg-slate-900">{option.organizationId} / {option.workspaceId}</option>)}
+                {tenantOptions.map((option, index) => <option key={`${option.organizationId}:${option.workspaceId}`} value={String(index)} className="bg-slate-900">{option.organizationName ?? option.organizationId} / {option.workspaceName ?? option.workspaceId}</option>)}
               </select>
             </label>
           ) : null}
