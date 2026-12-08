@@ -11,6 +11,8 @@ import {
 import { PostgresJsWorkerPool } from "./postgres-js-worker-pool";
 import { PostgresWorkerDatabaseBroker } from "./postgres-worker-database-broker";
 import { PostgresWorkerDatabaseSessionProvider } from "./postgres-worker-database-session";
+import { PostgresWorkerTenantPersistenceAdapter } from "./postgres-worker-tenant-persistence-adapter";
+import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
 import { PostgresExecutionInvocationLedger } from "./postgres-execution-invocation-ledger";
 import type { WorkerTenantScope } from "./worker-database-broker";
 import type { ExecutionInvocationLedger } from "./execution-engine-dispatch-provider";
@@ -34,6 +36,8 @@ export interface AwsEcsPostgresWorkerRuntime {
     readonly createExecutionInvocationLedger: (scope: WorkerTenantScope) => ExecutionInvocationLedger;
   };
   readonly pool: ClosablePgPool;
+  /** Uses the same verified dedicated-LOGIN sessions as the broker and ledger. */
+  readonly tenantPersistence: AsyncTenantPersistenceAdapter;
   close(): Promise<void>;
 }
 
@@ -68,6 +72,7 @@ export async function createAwsEcsPostgresWorkerRuntime(
     return Object.freeze({
       dependencies,
       pool,
+      tenantPersistence: new PostgresWorkerTenantPersistenceAdapter(sessions),
       close: async () => {
         if (closed) return;
         closed = true;
