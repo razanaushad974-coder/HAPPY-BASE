@@ -21,6 +21,37 @@ assert.deepEqual(
   "normalizes UUIDs and accepts exact normalized FOUNDER role",
 );
 
+assert.deepEqual(
+  parseFounderTenantOptions([{
+    organization_id: organizationId,
+    workspace_id: workspaceId,
+    organization_role: "FOUNDER",
+    workspace_role: "OWNER",
+    organization_name: "HAPPY PERSON PRIVATE LIMITED",
+    workspace_name: "Founder Workspace",
+  }]),
+  [{
+    organizationId,
+    workspaceId,
+    organizationRole: "FOUNDER",
+    workspaceRole: "OWNER",
+    organizationName: "HAPPY PERSON PRIVATE LIMITED",
+    workspaceName: "Founder Workspace",
+  }],
+  "preserves validated tenant display names for the founder selector",
+);
+assert.equal(
+  parseFounderTenantOptions([{
+    organization_id: organizationId,
+    workspace_id: workspaceId,
+    organization_role: "FOUNDER",
+    workspace_role: "OWNER",
+    organization_name: "x".repeat(121),
+  }]),
+  null,
+  "rejects oversized display names",
+);
+
 assert.deepEqual(parseFounderTenantOptions([]), [], "accepts an empty founder scope list");
 assert.equal(
   parseFounderTenantOptions([{ organization_id: organizationId, workspace_id: workspaceId, organization_role: "ADMIN", workspace_role: "OWNER" }]),
