@@ -16,9 +16,9 @@ assert(/private\.happy_current_authenticated_user_id\(\)/i.test(sql),
   "The authenticated Supabase JWT must be the sole principal source through the canonical helper.");
 assert(/om\.role='FOUNDER'/i.test(sql),
   "Only the exact normalized FOUNDER organization role may be discovered.");
-assert(/om\.status = 'ACTIVE'/i.test(sql) && /wm\.status = 'ACTIVE'/i.test(sql),
+assert(/om\.status\s*=\s*'ACTIVE'/i.test(sql) && /wm\.status\s*=\s*'ACTIVE'/i.test(sql),
   "Both active organization and workspace memberships are required.");
-assert(/o\.status = 'ACTIVE'/i.test(sql) && /w\.status = 'ACTIVE'/i.test(sql),
+assert(/o\.status\s*=\s*'ACTIVE'/i.test(sql) && /w\.status\s*=\s*'ACTIVE'/i.test(sql),
   "Inactive organizations and workspaces must not be returned.");
 assert(/security definer[\s\S]*set search_path = pg_catalog/i.test(sql),
   "The function must use a fixed search_path.");
