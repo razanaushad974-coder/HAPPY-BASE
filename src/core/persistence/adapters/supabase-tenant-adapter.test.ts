@@ -33,6 +33,18 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
     },
     async rpc(name: string, args: Record<string, unknown>) {
       calls.push({ method: name, args: [args] });
+      if (name === "happy_get_tenant_record") {
+        const row = rows.find((item) => item.organization_id === args.p_organization_id &&
+          item.workspace_id === args.p_workspace_id && item.user_id === "user-1" &&
+          item.entity_type === args.p_entity_type && item.record_id === args.p_record_id) ?? null;
+        return { data: row, error: null };
+      }
+      if (name === "happy_list_tenant_records") {
+        const selected = rows.filter((item) => item.organization_id === args.p_organization_id &&
+          item.workspace_id === args.p_workspace_id && item.user_id === "user-1" &&
+          (args.p_entity_type === null || item.entity_type === args.p_entity_type));
+        return { data: selected.slice(0, Number(args.p_limit)), error: null };
+      }
       if (name === "happy_create_tenant_record") {
         const row: Row = {
           organization_id: String(args.p_organization_id), workspace_id: String(args.p_workspace_id),
@@ -71,11 +83,18 @@ async function main(): Promise<void> {
 
   const fetched = await adapter.get<typeof memory>(scope, "MEMORY", "mem-1");
   assert.deepEqual(fetched?.data, memory);
-  const filters = calls.filter((call) => call.method === "eq").map((call) => call.args);
-  assert.deepEqual(filters.slice(0, 5), [
-    ["organization_id", "org-1"], ["workspace_id", "workspace-1"],
-    ["user_id", "user-1"], ["entity_type", "MEMORY"], ["record_id", "mem-1"],
-  ]);
+  const getArgs = calls.find((call) => call.method === "happy_get_tenant_record")?.args[0] as Record<string, unknown>;
+  assert.deepEqual(getArgs, {
+    p_organization_id: "org-1", p_workspace_id: "workspace-1",
+    p_entity_type: "MEMORY", p_record_id: "mem-1",
+  });
+  const listed = await adapter.list(scope, { entityType: "MEMORY", limit: 20 });
+  assert.equal(listed.length, 1);
+  const listArgs = calls.find((call) => call.method === "happy_list_tenant_records")?.args[0] as Record<string, unknown>;
+  assert.deepEqual(listArgs, {
+    p_organization_id: "org-1", p_workspace_id: "workspace-1",
+    p_entity_type: "MEMORY", p_limit: 20,
+  });
 
   const updated = await adapter.update(scope, "MEMORY", "mem-1", 1, { ...memory, value: "Hindi + English" });
   assert.equal(updated.version, 2);
