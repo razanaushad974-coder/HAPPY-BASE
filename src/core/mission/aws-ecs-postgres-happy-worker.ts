@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
 import type { ExecutionEngine } from "../execution/engine";
 import type { TenantScope } from "../state/types";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
@@ -13,7 +12,6 @@ import type { DurableWorkerLoopResult } from "./durable-worker-loop";
 
 export interface AwsEcsPostgresHappyWorkerInput {
   readonly runtime: AwsEcsPostgresWorkerRuntime;
-  readonly tenantPersistence: AsyncTenantPersistenceAdapter;
   readonly executionEngine?: ExecutionEngine;
   readonly provider?: IdempotentDispatchProvider;
   readonly reconciliationProvider?: ProviderStatusReader;
@@ -33,7 +31,7 @@ export interface AwsEcsPostgresHappyWorker {
 export function createAwsEcsPostgresHappyWorker(
   input: AwsEcsPostgresHappyWorkerInput,
 ): AwsEcsPostgresHappyWorker {
-  if (!input?.runtime || !input.tenantPersistence || (!!input.executionEngine === !!input.provider)) {
+  if (!input?.runtime?.tenantPersistence || (!!input.executionEngine === !!input.provider)) {
     throw new TypeError("AWS_ECS_HAPPY_WORKER_DEPENDENCIES_INVALID");
   }
   const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
@@ -72,7 +70,7 @@ export function createAwsEcsPostgresHappyWorker(
       };
       const dispatch = resolveProvider(scope);
       return orchestrator.runNextReadyMissionTaskDispatch({
-        persistence: input.tenantPersistence,
+        persistence: input.runtime.tenantPersistence,
         scope: tenantScope,
         tenantScope: scope,
         ownerId: randomUUID(),
