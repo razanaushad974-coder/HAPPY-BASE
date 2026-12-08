@@ -29,7 +29,7 @@ export class AnthropicAdapter {
     const system = request.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
     const messages = request.messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content }));
     try {
-      const response = await (this.options.fetcher ?? fetch)(`${(this.options.baseUrl ?? "https://api.anthropic.com").replace(/\\/$/, "")}/v1/messages`, {
+      const response = await (this.options.fetcher ?? fetch)(`${(this.options.baseUrl ?? "https://api.anthropic.com").replace(/\/$/, "")}/v1/messages`, {
         method: "POST",
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({ model, max_tokens: request.maxTokens ?? 2000, temperature: request.temperature, system: system || undefined, messages }),
