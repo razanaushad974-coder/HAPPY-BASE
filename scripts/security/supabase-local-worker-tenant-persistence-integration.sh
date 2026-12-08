@@ -125,7 +125,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v mission_id="$mission_id" -v task_id="$task_id" \
   -v outbox_mission_id="$outbox_mission_id" -v outbox_task_id="$outbox_task_id" \
   -v mission_request_id="$mission_request_id" -v outbox_request_id="$outbox_request_id" \
-  -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" \
+  -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" -v suffix="$suffix" \
   -v outbox_id="$outbox_id" -v owner_id="$owner_id" <<'SQL'
 GRANT EXECUTE ON FUNCTION private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)
   TO happy_worker_dispatch;
