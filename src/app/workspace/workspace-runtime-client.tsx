@@ -51,6 +51,7 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
       status?: string;
       memories?: Memory[];
       memory?: Memory;
+      count?: number;
     };
     if (!response.ok) throw new Error(payload.status || "MEMORY_REQUEST_FAILED");
     return payload;
