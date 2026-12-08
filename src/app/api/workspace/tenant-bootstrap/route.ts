@@ -110,8 +110,8 @@ export async function POST(request: NextRequest) {
       rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { code?: string } | null }>;
     };
     const { data, error } = await bootstrapClient.rpc("happy_bootstrap_first_tenant", {
-      p_organization_name: organizationName,
-      p_workspace_name: workspaceName,
+      p_organization_name: openExisting ? null : organizationName,
+      p_workspace_name: openExisting ? null : workspaceName,
     });
     if (error) {
       if (error.code === "42501") {
