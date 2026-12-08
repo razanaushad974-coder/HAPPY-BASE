@@ -32,7 +32,7 @@ export class CompatibleChatAdapter {
 
     try {
       const response = await (this.options.fetcher ?? fetch)(
-        `${(this.options.baseUrl ?? (provider === "GROQ" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1")).replace(/\\/$/, "")}/chat/completions`,
+        `${(this.options.baseUrl ?? (provider === "GROQ" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1")).replace(/\/$/, "")}/chat/completions`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
