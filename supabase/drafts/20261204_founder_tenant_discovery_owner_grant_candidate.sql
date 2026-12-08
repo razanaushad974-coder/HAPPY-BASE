@@ -1,3 +1,5 @@
+-- SUPERSEDED: the ordered migration 0024 creates the dedicated read-only owner,
+-- exact RLS SELECT policies, and function ACLs. Do not apply this historical draft separately.
 -- DESIGN-ONLY privilege candidate. Do not apply without the isolated-staging
 -- authorization and a DBA review of the canonical membership tables and RLS.
 --
