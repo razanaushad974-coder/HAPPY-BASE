@@ -14,7 +14,7 @@ as $capability_check$
   select p_capabilities is not null
      and cardinality(p_capabilities) > 0
      and array_position(p_capabilities, null) is null
-     and p_capabilities <@ array['CODE','FILE','API','BROWSER','SHELL','DATABASE','AI','DEPLOYMENT','PUBLISH','AUTOMATION','DEPLOY','CONTROL','VERIFY']::text[]
+     and p_capabilities <@ array['CODE','FILE','API','BROWSER','SHELL','DATABASE','AI','DEPLOYMENT','PUBLISH','AUTOMATION','DEPLOY','CONTROL','VERIFY','PERSIST']::text[]
      and cardinality(p_capabilities) = (
        select count(distinct capability)::integer
          from unnest(p_capabilities) as capability
