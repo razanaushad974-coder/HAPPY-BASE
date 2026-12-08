@@ -15,6 +15,16 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     echo "Complete committed 25-migration chain detected; preserve SQL and refresh checksums."
     exit 0
   fi
+  if [[ -f supabase/config.toml && "$existing_count" == "25" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208190000_0025_worker_dispatch_rpc_grants.sql \
+        && -s supabase/drafts/20261208_worker_dispatch_rpc_grants_candidate.sql \
+        && -n "$(grep -F '20261208190000_0025_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Complete committed 25-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
   if [[ -f supabase/config.toml && "$existing_count" == "24" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
