@@ -31,6 +31,6 @@ assert.match(migration, /om\.status='ACTIVE'[\s\S]*?o\.status='ACTIVE'[\s\S]*?wm
 assert.match(migration, /REVOKE ALL ON FUNCTION public\.list_authenticated_founder_tenants\(\)\s+FROM PUBLIC, anon, service_role/i);
 assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.list_authenticated_founder_tenants\(\)\s+TO authenticated/i);
 assert.doesNotMatch(migration, /GRANT (?:UPDATE|DELETE) ON[\s\S]*?TO happy_tenant_bootstrap_owner/i);
-assert.match(migration, /happy_tenant_bootstrap_owner has mutation privileges beyond INSERT/i);
+assert.match(migration, /tenant bootstrap owner has mutation privileges beyond INSERT/i);
 
 console.log("Authenticated tenant bootstrap SQL contract: PASS");
