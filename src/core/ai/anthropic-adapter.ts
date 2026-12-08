@@ -40,7 +40,7 @@ export class AnthropicAdapter {
       return {
         success: true, provider, model, requestId, status: "COMPLETED",
         content: (payload.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join(""),
-        usage: { inputTokens: payload.usage?.input_tokens, outputTokens: payload.usage?.output_tokens, totalTokens: payload.usage ? payload.usage.input_tokens + payload.usage.output_tokens : undefined },
+        usage: { inputTokens: payload.usage?.input_tokens, outputTokens: payload.usage?.output_tokens, totalTokens: payload.usage ? (payload.usage.input_tokens ?? 0) + (payload.usage.output_tokens ?? 0) : undefined },
       };
     } catch (error) {
       return { success: false, provider, model, requestId, status: "FAILED", errorCode: "ANTHROPIC_REQUEST_FAILED", errorMessage: error instanceof Error ? error.message : String(error) };
