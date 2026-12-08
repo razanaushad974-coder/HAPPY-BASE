@@ -6,11 +6,20 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -f supabase/config.toml && "$existing_count" == "26" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql \
+        && -n "$(grep -F '20261208200000_0026_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Complete committed 26-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
   if [[ -f supabase/config.toml && "$existing_count" == "25" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
-        && -s supabase/migrations/20261208190000_0025_worker_dispatch_rpc_grants.sql \
-        && -n "$(grep -F '20261208190000_0025_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+        && -s supabase/migrations/20261208190000_0025_worker_execution_capability_allowlist.sql \
+        && -n "$(grep -F '20261208190000_0025_worker_execution_capability_allowlist.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Complete committed 25-migration chain detected; preserve SQL and refresh checksums."
     exit 0
@@ -18,9 +27,9 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   if [[ -f supabase/config.toml && "$existing_count" == "25" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
-        && -s supabase/migrations/20261208190000_0025_worker_dispatch_rpc_grants.sql \
+        && -s supabase/migrations/20261208190000_0025_worker_execution_capability_allowlist.sql \
         && -s supabase/drafts/20261208_worker_dispatch_rpc_grants_candidate.sql \
-        && -n "$(grep -F '20261208190000_0025_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+        && -n "$(grep -F '20261208190000_0025_worker_execution_capability_allowlist.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Complete committed 25-migration chain detected; preserve SQL and refresh checksums."
     exit 0
