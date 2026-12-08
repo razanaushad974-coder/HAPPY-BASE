@@ -34,6 +34,7 @@ Review every candidate SQL file against the actual staging schema before applyin
 10. `supabase/drafts/20261207_execution_invocation_ledger_candidate.sql` — outbox-bound, append-only provider invocation ledger.
 11. `supabase/drafts/20261207_execution_invocation_ledger_owner_privileges_candidate.sql` — FORCE-RLS policies, tenant-scoped outbox lock policy, and restricted ledger SECURITY DEFINER ownership.
 12. `supabase/drafts/20261207_execution_invocation_ledger_grant_candidate.sql` — capability-scoped CONTROL/VERIFY RPC grants; no direct ledger-table access.
+13. `supabase/drafts/20261208_worker_persist_and_tenant_scope_discovery_candidate.sql` / migration 0023 — adds the internal-only PERSIST capability, moves tenant-record CRUD off DATABASE, and installs session_user-derived CONTROL scope discovery. PERSIST must remain excluded from execution-task claim capabilities. Replay and integration tests must pass before hosted staging apply.
 
 The new owner-role and owner-privilege candidates are now exercised by the disposable PostgreSQL CI harness itself: the harness applies the actual role-bootstrap candidate, actual worker registry candidate, and actual owner-privilege/policy-helper candidate. It no longer creates a test-only substitute for `happy_worker_tenant_scope_policy`. The revised harness passed on commit `c631d72433bafcc0fdb32bb70cade54c36bd6c50` (PostgreSQL workflow #1013). This validates the candidate chain against the harness's isolated fixture schema only; actual staging table/function contracts and hosted `session_user` behavior must still be independently reviewed before hosted activation.
 
@@ -54,6 +55,7 @@ The staging operator must capture evidence for all of the following before enabl
 - `session_user` and `current_user` are observed and match the expected dedicated LOGIN / restricted function context.
 - Disabled, revoked, expired, wrong-audience, wrong-environment, and wrong-capability worker identities are denied.
 - CONTROL tenant discovery returns only active grants and active canonical memberships for that worker principal.
+- PERSIST-only identities cannot claim mission tasks or dispatch execution outbox rows; PERSIST is not an execution capability.
 - Every claim, heartbeat, enqueue, dispatch, outcome, and evidence RPC revalidates worker identity and tenant scope transactionally.
 - A stale lease cannot write after a newer fencing token is issued; late provider responses cannot overwrite newer task state.
 - Crash after claim, crash after provider acceptance, ambiguous provider response, duplicate delivery, and restart recovery are exercised.
