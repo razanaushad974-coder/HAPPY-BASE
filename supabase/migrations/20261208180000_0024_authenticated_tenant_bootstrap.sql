@@ -224,13 +224,13 @@ BEGIN
   v_organization_name := btrim(p_organization_name);
   v_workspace_name := btrim(p_workspace_name);
 
-  INSERT INTO private.organizations(display_name)
+  INSERT INTO private.organizations AS created_org(display_name)
   VALUES (v_organization_name)
-  RETURNING organization_id INTO v_organization_id;
+  RETURNING created_org.organization_id INTO v_organization_id;
 
-  INSERT INTO private.workspaces(organization_id, display_name)
+  INSERT INTO private.workspaces AS created_workspace(organization_id, display_name)
   VALUES (v_organization_id, v_workspace_name)
-  RETURNING workspace_id INTO v_workspace_id;
+  RETURNING created_workspace.workspace_id INTO v_workspace_id;
 
   INSERT INTO private.organization_memberships(
     organization_id, user_id, status, role
