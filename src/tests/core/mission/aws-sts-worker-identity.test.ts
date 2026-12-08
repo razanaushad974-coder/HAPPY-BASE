@@ -7,7 +7,7 @@ const config = {
   expectedRoleId: "AROAXXXXXXXXXXXXXXXX",
   principalSubject: "aws:happy-staging-worker",
   environment: "staging",
-  capabilities: ["CONTROL", "VERIFY"] as const,
+  capabilities: ["CONTROL", "VERIFY", "PERSIST"] as const,
   now,
 };
 
@@ -88,18 +88,18 @@ async function main(): Promise<void> {
   const unavailable = await resolve(null);
   if (unavailable.status !== "DENIED") throw new Error("STS outage did not fail closed.");
 
-  let missingVerifyRejected = false;
+  let missingPersistRejected = false;
   await withEcsEnvironment(valid, async () => {
     try {
       createEcsTaskRoleWorkerIdentityProvider("ap-southeast-2", {
         ...config,
-        capabilities: ["CONTROL"],
+        capabilities: ["CONTROL", "VERIFY"],
       });
     } catch {
-      missingVerifyRejected = true;
+      missingPersistRejected = true;
     }
   });
-  if (!missingVerifyRejected) throw new Error("AWS worker identity accepted missing VERIFY capability.");
+  if (!missingPersistRejected) throw new Error("AWS worker identity accepted missing PERSIST capability.");
 
   console.log("AWS STS worker identity: PASS");
 }
