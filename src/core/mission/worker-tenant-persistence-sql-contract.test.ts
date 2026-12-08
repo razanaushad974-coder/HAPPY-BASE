@@ -52,7 +52,7 @@ const rpcNames = [
 for (const name of rpcNames) {
   const fn = `happy_worker_${name}`;
   assert.match(candidate, new RegExp(`create or replace function private\\.${fn}`, "i"));
-  assert.match(candidate, new RegExp(`private\\.happy_worker_tenant_scope_policy\\([\\s\\S]*?'DATABASE'\\s*\\)\\s*then`, "i"));
+  assert.match(candidate, new RegExp(`private\\.happy_worker_tenant_scope_policy\\([\\s\\S]*?'PERSIST'\\s*\\)\\s*then`, "i"));
 }
 assert.match(candidate, /p_limit < 1 or p_limit > 500/i);
 assert.match(candidate, /version = 1/i);
