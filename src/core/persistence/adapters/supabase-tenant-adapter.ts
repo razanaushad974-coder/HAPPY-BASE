@@ -11,18 +11,9 @@ import type { TenantScope } from "../../state/types";
 type CompleteScope = TenantScope & { userId: string };
 type DbResult<T = unknown> = { data: T; error: { code?: string; message?: string } | null };
 
-interface SupabaseQuery extends PromiseLike<DbResult<unknown>> {
-  select(columns: string): SupabaseQuery;
-  eq(column: string, value: string | number): SupabaseQuery;
-  order(column: string, options?: { ascending?: boolean }): SupabaseQuery;
-  limit(count: number): SupabaseQuery;
-  maybeSingle(): PromiseLike<DbResult<unknown>>;
-}
-
 export interface SupabaseTenantPersistenceClient {
-  from(table: "happy_tenant_records"): SupabaseQuery;
   rpc(
-    name: "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record",
+    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record",
     args: Record<string, unknown>,
   ): PromiseLike<DbResult<unknown>>;
 }
@@ -115,14 +106,13 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
   async get<T>(scope: CompleteScope, entityType: EntityType, id: string): Promise<TenantPersistedRecord<T> | undefined> {
     completeScope(scope);
     validateEntity(entityType);
-    const { data, error } = await this.client.from("happy_tenant_records")
-      .select("organization_id,workspace_id,user_id,entity_type,record_id,version,data,created_at,updated_at")
-      .eq("organization_id", scope.organizationId)
-      .eq("workspace_id", scope.workspaceId)
-      .eq("user_id", scope.userId)
-      .eq("entity_type", entityType)
-      .eq("record_id", id)
-      .maybeSingle();
+    if (typeof id !== "string" || !id.trim()) throw new TenantPersistenceError("INVALID_RECORD_DATA");
+    const { data, error } = await this.client.rpc("happy_get_tenant_record", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_entity_type: entityType,
+      p_record_id: id,
+    });
     if (error) mapError(error);
     if (data === null || data === undefined) return undefined;
     return mapRow<T>(data, scope);
@@ -135,13 +125,12 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record list limit must be between 1 and 500.");
     }
     if (query.entityType) validateEntity(query.entityType);
-    let builder = this.client.from("happy_tenant_records")
-      .select("organization_id,workspace_id,user_id,entity_type,record_id,version,data,created_at,updated_at")
-      .eq("organization_id", scope.organizationId)
-      .eq("workspace_id", scope.workspaceId)
-      .eq("user_id", scope.userId);
-    if (query.entityType) builder = builder.eq("entity_type", query.entityType);
-    const { data, error } = await builder.order("updated_at", { ascending: false }).limit(limit);
+    const { data, error } = await this.client.rpc("happy_list_tenant_records", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_entity_type: query.entityType ?? null,
+      p_limit: limit,
+    });
     if (error) mapError(error);
     if (!Array.isArray(data)) throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_LIST");
     return data.map((row) => mapRow<T>(row, scope));
