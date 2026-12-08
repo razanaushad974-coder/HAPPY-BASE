@@ -75,6 +75,26 @@ SQL
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql
 
+# Apply the execution capability candidate only to this disposable local DB.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -f supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql
+
+# Confirm both claim paths enforce the database-side allowlist before dispatch.
+capability_contract="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 <<'SQL'
+SELECT
+  (pg_get_functiondef('private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)'::regprocedure)
+    LIKE '%happy_worker_execution_capability_allowed%')::text || '|' ||
+  (pg_get_functiondef('private.happy_worker_claim_next_dispatch_outbox(uuid,uuid,uuid,uuid,text)'::regprocedure)
+    LIKE '%happy_worker_execution_capability_allowed%')::text ||
+  '|' || has_function_privilege('happy_worker_dispatch',
+    'private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)','EXECUTE')::text;
+SQL
+)"
+if [[ "$capability_contract" != "true|true|false" ]]; then
+  echo "Worker execution capability SQL integration contract failed: $capability_contract" >&2
+  exit 1
+fi
+
 # Activate exactly five RPCs for this disposable LOGIN. No direct table grants.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
