@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { CompatibleChatAdapter } from "./compatible-chat-adapter";
+import { AnthropicAdapter } from "./anthropic-adapter";
+import { AIProviderRegistry } from "./provider-registry";
+
+async function run(): Promise<void> {
+  const groq = new CompatibleChatAdapter({
+    provider: "GROQ",
+    apiKey: "test-groq-key",
+    fetcher: async (input, init) => {
+      assert.equal(String(input), "https://api.groq.com/openai/v1/chat/completions");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-groq-key");
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+      assert.deepEqual(body.messages.map((message) => message.role), ["system", "user"]);
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: "Groq response" } }],
+        usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  const groqResult = await groq.complete({
+    provider: "GROQ",
+    mode: "UNDERSTAND",
+    messages: [{ role: "system", content: "System" }, { role: "user", content: "Hello" }],
+  }, "test-groq");
+  assert.equal(groqResult.success, true);
+  assert.equal(groqResult.content, "Groq response");
+  assert.equal(groqResult.usage?.totalTokens, 18);
+
+  const anthropic = new AnthropicAdapter({
+    apiKey: "test-anthropic-key",
+    fetcher: async (input, init) => {
+      assert.equal(String(input), "https://api.anthropic.com/v1/messages");
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("x-api-key"), "test-anthropic-key");
+      assert.equal(headers.get("anthropic-version"), "2023-06-01");
+      const body = JSON.parse(String(init?.body)) as { system: string; messages: Array<{ role: string }> };
+      assert.equal(body.system, "Be concise");
+      assert.deepEqual(body.messages.map((message) => message.role), ["user"]);
+      return new Response(JSON.stringify({
+        content: [{ type: "text", text: "Claude response" }],
+        usage: { input_tokens: 13, output_tokens: 5 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  const anthropicResult = await anthropic.complete({
+    provider: "ANTHROPIC",
+    mode: "REASON",
+    messages: [{ role: "system", content: "Be concise" }, { role: "user", content: "Hello" }],
+  }, "test-anthropic");
+  assert.equal(anthropicResult.success, true);
+  assert.equal(anthropicResult.content, "Claude response");
+  assert.equal(anthropicResult.usage?.totalTokens, 18);
+
+  const registry = new AIProviderRegistry({
+    groqApiKey: "groq",
+    openaiApiKey: "openai",
+    anthropicApiKey: "anthropic",
+  });
+  assert.equal(registry.get("GROQ").status, "CONNECTED");
+  assert.equal(registry.get("OPENAI").status, "CONNECTED");
+  assert.equal(registry.get("ANTHROPIC").status, "CONNECTED");
+  assert.equal(registry.get("LOCAL").status, "NOT_YET_CONNECTED");
+
+  const missing = new CompatibleChatAdapter({ provider: "OPENAI", apiKey: " " });
+  const missingResult = await missing.complete({ provider: "OPENAI", mode: "UNDERSTAND", messages: [{ role: "user", content: "Hello" }] }, "test-missing");
+  assert.equal(missingResult.status, "NOT_YET_CONNECTED");
+
+  console.log("Multi-provider AI adapter contracts: PASS");
+}
+
+void run();
