@@ -32,8 +32,10 @@ as $allowed$
 $allowed$;
 revoke all on function private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)
  from public,anon,authenticated,service_role;
+grant create on schema private to happy_worker_registry_owner;
 alter function private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)
  owner to happy_worker_registry_owner;
+revoke create on schema private from happy_worker_registry_owner;
 grant execute on function private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)
  to happy_worker_scheduler_rpc_owner;
 
