@@ -12,7 +12,7 @@ BEGIN
   IF NOT FOUND THEN
     CREATE ROLE happy_worker_dispatch
       NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
-      NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
+      NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 4;
   ELSIF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolcreaterole
      OR v_role.rolcreatedb OR v_role.rolreplication OR v_role.rolbypassrls
      OR v_role.rolinherit THEN
@@ -27,7 +27,7 @@ ALTER ROLE happy_worker_dispatch
   SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE happy_worker_dispatch
   SET lock_timeout = '5s';
-ALTER ROLE happy_worker_dispatch CONNECTION LIMIT 2;
+ALTER ROLE happy_worker_dispatch CONNECTION LIMIT 4;
 ALTER ROLE happy_worker_dispatch
   SET search_path = pg_catalog, private;
 
@@ -135,7 +135,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'happy_worker_dispatch must not inherit owner or other role memberships';
   END IF;
-  IF v_role.rolconnlimit <> 2
+  IF v_role.rolconnlimit <> 4
      OR NOT (coalesce(v_role.rolconfig, ARRAY[]::text[]) @> ARRAY[
        'statement_timeout=30s',
        'idle_in_transaction_session_timeout=30s',
