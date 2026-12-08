@@ -59,7 +59,7 @@ export class AIGateway {
   }
 
   async complete(request: AIRequest): Promise<AIResponse> {
-    const provider: AIProvider = request.provider ?? "GEMINI";
+    const provider: AIProvider = request.provider ?? this.defaultProvider() ?? "GEMINI";
     const requestId = createRequestId();
     const providerInfo = this.registry.get(provider);
 
