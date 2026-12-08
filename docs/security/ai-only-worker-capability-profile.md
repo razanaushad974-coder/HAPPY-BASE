@@ -12,13 +12,13 @@ For an AI-only worker instance, configure all three independent authority layers
 - Operator-managed `happy_worker_principal_registry.capabilities`: `CONTROL`, `VERIFY`, `AI`, `PERSIST`.
 - Each authorized `happy_worker_tenant_grants.capabilities`: `CONTROL`, `VERIFY`, `AI`, `PERSIST`.
 
-`PERSIST` is an infrastructure-only persistence authority, not an execution capability and is excluded from the database claim allowlist. No other execution capability (`CODE`, `FILE`, `API`, `BROWSER`, `SHELL`, `DATABASE`, `DEPLOYMENT`, `PUBLISH`, or `AUTOMATION`) may be present for this profile. `CONTROL` is required for bounded tenant discovery, task/outbox claims, and outcome recording. `VERIFY` is required only for reconciliation evidence operations. `AI` is the sole execution capability.
+`PERSIST` is an infrastructure-only persistence authority, not an execution capability and is excluded from the database claim allowlist. The ordered candidate migration adds it to the worker registry's internal capability vocabulary and changes tenant-record CRUD authorization to PERSIST. No other execution capability (`CODE`, `FILE`, `API`, `BROWSER`, `SHELL`, `DATABASE`, `DEPLOYMENT`, `PUBLISH`, or `AUTOMATION`) may be present for this profile. `CONTROL` is required for bounded tenant discovery, task/outbox claims, and outcome recording. `VERIFY` is required only for reconciliation evidence operations. `AI` is the sole execution capability.
 
 The database registry and tenant-grant arrays are operator-managed authority. Do not assume that registering an AI-only adapter automatically narrows either database array.
 
 ## Database enforcement
 
-The additive candidate `supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql` replaces both worker claim paths:
+The additive candidates `supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql` and `supabase/drafts/20261208_worker_persist_and_tenant_scope_discovery_candidate.sql` replaces both worker claim paths:
 
 1. `private.happy_worker_claim_mission_task` checks the persisted approved execution request's capability against the session_user-mapped principal and exact tenant grant before returning a lease. A denied capability raises `WORKER_EXECUTION_CAPABILITY_DENIED`; the enclosing statement transaction rolls back task/mission status and lease changes.
 2. `private.happy_worker_claim_next_dispatch_outbox` filters unsupported pending rows before selection and rechecks the exact outbox capability after locking the request, before changing status to `DISPATCHED`. Unsupported rows remain `PENDING`.
