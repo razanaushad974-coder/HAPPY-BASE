@@ -28,10 +28,8 @@ assert.match(tenantSchema, /create table public\.happy_tenant_records/i);
 assert.match(tenantSchema, /constraint happy_tenant_records_pk primary key/i);
 assert.match(tenantSchema, /jsonb_typeof\(data\) = 'object'/i);
 assert.match(workerRegistry, /session_user::text/i);
-assert.match(persistMigration, /p_capabilities <@ array\\[[^\\]]*\x27PERSIST\x27/i);
-assert.match(persistMigration, /p_required_capability not in \\([^)]*\x27PERSIST\x27/i);
-assert.match(persistMigration, /p_capabilities <@ array\\[[^\\]]*\\x27PERSIST\\x27/i);
-assert.match(persistMigration, /p_required_capability not in \\([^)]*\\x27PERSIST\\x27/i);
+assert.match(persistMigration, /p_capabilities <@ array\[[^\]]*'PERSIST'/i);
+assert.match(persistMigration, /p_required_capability not in \([^)]*'PERSIST'/i);
 assert.match(workerPrivileges, /create or replace function private\.happy_worker_tenant_scope_policy\([\s\S]*?p_required_capability text\s*\)/i);
 assert.match(
   workerPrivileges,
