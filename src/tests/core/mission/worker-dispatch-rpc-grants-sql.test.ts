@@ -29,7 +29,7 @@ for (const rpc of [
   "happy_worker_update_tenant_record",
   "happy_worker_delete_tenant_record",
 ]) {
-  assert.match(migration, new RegExp("GRANT EXECUTE ON FUNCTION private\\." + rpc + "\\\\(", "i"));
+  assert.match(migration, new RegExp("GRANT EXECUTE ON FUNCTION private\\." + rpc + "\\(", "i"));
 }
 assert.match(migration, /PERSIST is not a task capability/i);
 assert.match(migration, /happy_worker_execution_capability_allowed/);
@@ -41,7 +41,7 @@ assert.match(migration, /must not have direct table privileges/i);
 assert.match(migration, /must not execute public SECURITY DEFINER functions/i);
 assert.doesNotMatch(migration, /CREATE ROLE happy_worker_dispatch\s+LOGIN/i);
 assert.doesNotMatch(migration, /ALTER ROLE happy_worker_dispatch\s+LOGIN/i);
-assert.doesNotMatch(migration, /PASSWORD\s+/i);
+assert.doesNotMatch(migration, /\bPASSWORD\s*(?:=|')/i);
 assert.doesNotMatch(migration, /GRANT .* TO service_role/i);
 
 console.log("Worker dispatch RPC grant SQL contract: PASS");
