@@ -13,7 +13,7 @@ const workerRegistry = readFileSync(
   "supabase/migrations/20261124122957_0015_worker_principal_registry.sql",
   "utf8",
 );
-const workerPrivileges = readFileSync(
+const persistMigration = readFileSync(\n  "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql",\n  "utf8",\n);\nconst workerPrivileges = readFileSync(
   "supabase/migrations/20261124122959_0016_worker_registry_owner_privileges.sql",
   "utf8",
 );
@@ -23,7 +23,7 @@ const workerPrivileges = readFileSync(
 assert.match(tenantSchema, /create table public\.happy_tenant_records/i);
 assert.match(tenantSchema, /constraint happy_tenant_records_pk primary key/i);
 assert.match(tenantSchema, /jsonb_typeof\(data\) = 'object'/i);
-assert.match(workerRegistry, /session_user::text/i);
+assert.match(workerRegistry, /session_user::text/i);\nassert.match(persistMigration, /p_capabilities <@ array\\[[^\\]]*\\x27PERSIST\\x27/i);\nassert.match(persistMigration, /p_required_capability not in \\([^)]*\\x27PERSIST\\x27/i);
 assert.match(workerPrivileges, /create or replace function private\.happy_worker_tenant_scope_policy\([\s\S]*?p_required_capability text\s*\)/i);
 assert.match(
   workerPrivileges,
