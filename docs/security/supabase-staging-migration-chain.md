@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** 24-migration ordered source chain for isolated local replay. Migrations 0023 and 0024 have also been applied and verified on the explicitly authorized isolated staging project only; no production apply.
+**Status:** 24-migration ordered source chain for isolated local replay. Migration 0023 is applied and verified on the explicitly authorized isolated staging project. Migration 0024 is a local/JWT integration candidate and has NOT been applied to hosted staging; no production apply.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
