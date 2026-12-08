@@ -28,7 +28,7 @@ const outboxClaim = candidate.slice(
 assert.match(registry, /create table if not exists private\.happy_worker_principal_registry[\s\S]*?capabilities text\[\] not null/i);
 assert.match(registry, /create table if not exists private\.happy_worker_tenant_grants[\s\S]*?capabilities text\[\] not null/i);
 assert.match(ownerPrivileges, /happy_worker_scheduler_rpc_owner/);
-assert.match(persistMigration, /happy_worker_list_authorized_tenant_scopes\\(\\)/i);
+assert.match(persistMigration, /happy_worker_list_authorized_tenant_scopes\(\)/i);
 const capabilityHelper = candidate.slice(candidate.indexOf("create or replace function private.happy_worker_execution_capability_allowed"), candidate.indexOf("create or replace function private.happy_worker_claim_mission_task"));
 assert.doesNotMatch(capabilityHelper, /PERSIST/i, "PERSIST must not be an executable task capability");
 assert.match(candidate, /p\.db_login_role\s*=\s*session_user::text/i);
