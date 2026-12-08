@@ -39,7 +39,7 @@ assert.match(outboxClaim, /o\.status\s*=\s*'PENDING'[\s\S]*?happy_worker_executi
 
 // The worker can execute only the fixed SECURITY DEFINER scheduler RPCs.
 // The capability predicate is not executable by API roles or worker LOGINs.
-assert.match(candidate, /revoke all on function private\.happy_worker_execution_capability_allowed\(uuid,uuid,uuid,uuid,text\)[\s\S]*?from public, anon, authenticated, service_role/i);
+assert.match(candidate, /revoke all on function private\.happy_worker_execution_capability_allowed\(uuid,\s*uuid,\s*uuid,\s*uuid,\s*text\)[\s\S]*?from public,\s*anon,\s*authenticated,\s*service_role/i);
 assert.doesNotMatch(candidate, /grant execute on function private\.happy_worker_execution_capability_allowed[\s\S]*?to happy_worker_dispatch/i);
 
 console.log("Worker execution capability allowlist SQL contract: PASS");
