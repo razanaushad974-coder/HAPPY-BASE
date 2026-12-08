@@ -79,6 +79,15 @@ SQL
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql
 
+# Apply exact capability-scoped RPC grants only after the local principal row exists.
+for grant_candidate in \
+  supabase/drafts/20261123_worker_registry_helper_grant_candidate.sql \
+  supabase/drafts/20261123_worker_scheduler_rpc_grant_candidate.sql \
+  supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql \
+  supabase/drafts/20261208_worker_persistence_rpc_grant_candidate.sql; do
+  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$grant_candidate"
+done
+
 # Confirm both claim paths enforce the database-side allowlist before dispatch.
 capability_contract="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 <<'SQL'
 SELECT
@@ -127,12 +136,6 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v mission_request_id="$mission_request_id" -v outbox_request_id="$outbox_request_id" \
   -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" -v suffix="$suffix" \
   -v outbox_id="$outbox_id" -v owner_id="$owner_id" <<'SQL'
-GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_claim_next_dispatch_outbox(uuid,uuid,uuid,uuid,text)
-  TO happy_worker_dispatch;
-
 INSERT INTO public.happy_tenant_records(
   organization_id,workspace_id,user_id,entity_type,record_id,data
 ) VALUES
@@ -284,24 +287,7 @@ UPDATE private.happy_worker_tenant_grants
  WHERE worker_principal_id=:'principal_id';
 SQL
 
-# Activate exactly five RPCs for this disposable LOGIN. No direct table grants.
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
-GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_get_tenant_record(uuid,uuid,uuid,text,text)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_list_tenant_records(uuid,uuid,uuid,text,integer)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_create_tenant_record(uuid,uuid,uuid,text,text,jsonb)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_update_tenant_record(uuid,uuid,uuid,text,text,bigint,jsonb)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_delete_tenant_record(uuid,uuid,uuid,text,text,bigint)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_require_worker_principal(text)
-  TO happy_worker_dispatch;
-GRANT EXECUTE ON FUNCTION private.happy_worker_list_authorized_tenant_scopes()
-  TO happy_worker_dispatch;
-SQL
+# Capability-scoped grants above are now audited; no direct table privileges are granted.
 
 acl_audit="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 <<'SQL'
 SELECT
