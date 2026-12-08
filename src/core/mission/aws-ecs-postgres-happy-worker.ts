@@ -7,7 +7,7 @@ import type { WorkerTenantScope } from "./worker-database-broker";
 import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import { MissionOrchestrator } from "./orchestrator";
 import type { AwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
-import { runVercelHappyWorkerProcess, type OneDispatchWorker } from "./vercel-happy-worker-process";
+import { runHappyWorkerProcess, type OneDispatchWorker } from "./vercel-happy-worker-process";
 import type { DurableWorkerLoopResult } from "./durable-worker-loop";
 
 export interface AwsEcsPostgresHappyWorkerInput {
@@ -114,7 +114,7 @@ export async function runAwsEcsPostgresHappyWorkerProcess(input: {
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
   try {
-    return await runVercelHappyWorkerProcess({
+    return await runHappyWorkerProcess({
       worker: input.worker.worker,
       signal: controller.signal,
       ...(input.idleDelayMilliseconds !== undefined ? { idleDelayMilliseconds: input.idleDelayMilliseconds } : {}),
