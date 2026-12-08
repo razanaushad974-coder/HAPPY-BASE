@@ -31,6 +31,7 @@
 | 20 | `20261207153626_0020_execution_invocation_ledger.sql` | `20261207_execution_invocation_ledger_candidate.sql` |
 | 21 | `20261207153627_0021_execution_invocation_ledger_owner_privileges.sql` | `20261207_execution_invocation_ledger_owner_privileges_candidate.sql` |
 | 22 | `20261207153629_0022_execution_invocation_ledger_worker_grants.sql` | `20261207_execution_invocation_ledger_grant_candidate.sql` |
+| 23 | `20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql` | `20261208_worker_persist_and_tenant_scope_discovery_candidate.sql` |
 
 ## Explicit exclusions
 
@@ -41,6 +42,6 @@
 ## Required gates
 
 - This chain is a faithful CLI-generated staging candidate, not a declaration that the SQL is safe to deploy.
-- All 22 migrations passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
+- All 22 original migrations passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
 - Real Supabase Auth JWT tenant-isolation tests now pass on the disposable local Supabase stack (migration replay run #15). Hosted Supabase JWT validation and hosted worker LOGIN/pooler `session_user` identity verification remain outstanding.
 - No remote project is linked or mutated by this generator.
