@@ -95,11 +95,12 @@ export async function POST(request: NextRequest) {
     const body = parsed.value as Record<string, unknown>;
     const organizationName = typeof body.organizationName === "string" ? body.organizationName.trim() : "";
     const workspaceName = typeof body.workspaceName === "string" ? body.workspaceName.trim() : "";
+    const openExisting = organizationName.length === 0 && workspaceName.length === 0;
     const invalidName = (value: string) =>
       value.length < 2 || value.length > 120 || /[\u0000-\u001f\u007f]/.test(value);
     if (
       Object.keys(body).some((key) => !["organizationName", "workspaceName"].includes(key)) ||
-      invalidName(organizationName) || invalidName(workspaceName)
+      (!openExisting && (invalidName(organizationName) || invalidName(workspaceName)))
     ) return response(400, { status: "TENANT_BOOTSTRAP_NAME_INVALID" });
 
     const supabase = await createClient();
