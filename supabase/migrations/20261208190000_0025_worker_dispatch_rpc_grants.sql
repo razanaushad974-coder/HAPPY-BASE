@@ -5,7 +5,29 @@
 BEGIN;
 
 DO $role$
-DECLARE v_role pg_catalog.pg_roles%rowtype;
+DECLARE
+  v_role pg_catalog.pg_roles%rowtype;
+  v_execute_count integer;
+  v_allowed regprocedure[] := ARRAY[
+    'private.happy_require_worker_principal(text)'::regprocedure,
+    'private.happy_worker_list_authorized_tenant_scopes()'::regprocedure,
+    'private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)'::regprocedure,
+    'private.happy_worker_enqueue_mission_dispatch(uuid,uuid,uuid,uuid,text,text,uuid,text,bigint,text,text,text,text,text,jsonb)'::regprocedure,
+    'private.happy_worker_heartbeat_mission_task_lease(uuid,uuid,uuid,uuid,text,text,uuid,text,bigint,integer)'::regprocedure,
+    'private.happy_worker_claim_dispatch_outbox(uuid,uuid,uuid,uuid,uuid,uuid,text,bigint)'::regprocedure,
+    'private.happy_worker_claim_next_dispatch_outbox(uuid,uuid,uuid,uuid,text)'::regprocedure,
+    'private.happy_worker_record_dispatch_outcome(uuid,uuid,uuid,uuid,uuid,uuid,text,bigint,text,jsonb)'::regprocedure,
+    'private.happy_worker_claim_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,text,text)'::regprocedure,
+    'private.happy_worker_complete_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,uuid,jsonb)'::regprocedure,
+    'private.happy_worker_append_dispatch_reconciliation_evidence(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,timestamptz,jsonb)'::regprocedure,
+    'private.happy_worker_list_dispatch_reconciliation_evidence(uuid,uuid,uuid,uuid,uuid,text,text,text)'::regprocedure,
+    'private.happy_worker_lookup_execution_invocation(uuid,uuid,uuid,uuid,text,text)'::regprocedure,
+    'private.happy_worker_get_tenant_record(uuid,uuid,uuid,text,text)'::regprocedure,
+    'private.happy_worker_list_tenant_records(uuid,uuid,uuid,text,integer)'::regprocedure,
+    'private.happy_worker_create_tenant_record(uuid,uuid,uuid,text,text,jsonb)'::regprocedure,
+    'private.happy_worker_update_tenant_record(uuid,uuid,uuid,text,text,bigint,jsonb)'::regprocedure,
+    'private.happy_worker_delete_tenant_record(uuid,uuid,uuid,text,text,bigint)'::regprocedure
+  ];
 BEGIN
   SELECT * INTO v_role FROM pg_catalog.pg_roles
    WHERE rolname = 'happy_worker_dispatch';
@@ -27,8 +49,10 @@ ALTER ROLE happy_worker_dispatch
   SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE happy_worker_dispatch
   SET lock_timeout = '5s';
+ALTER ROLE happy_worker_dispatch
+  SET search_path = pg_catalog, private;
 
-GRANT USAGE ON SCHEMA private, public TO happy_worker_dispatch;
+GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
 
 -- Reset this role's explicit ACLs before assigning the fixed RPC surface.
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA private, public
@@ -37,6 +61,14 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA private, public
   FROM happy_worker_dispatch;
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA private
   FROM happy_worker_dispatch;
+
+-- These private trigger/validation helpers are not worker RPCs. Remove the
+-- default PUBLIC EXECUTE ACL so schema USAGE cannot expose them to the worker.
+REVOKE EXECUTE ON FUNCTION private.guard_execution_request_insert() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION private.guard_execution_request_update() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION private.happy_guard_execution_invocation() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION private.happy_worker_capabilities_valid(text[]) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION private.reject_execution_request_approval_event_mutation() FROM PUBLIC;
 
 -- Identity and read-only active-scope discovery.
 GRANT EXECUTE ON FUNCTION private.happy_require_worker_principal(text)
