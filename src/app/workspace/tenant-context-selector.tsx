@@ -64,6 +64,8 @@ export default function TenantContextSelector() {
           setMessage("An existing or restricted organization membership needs its administrator to grant an active workspace. HAPPY did not create another organization.");
         } else if (response.status === 503) {
           setMessage("Secure tenant bootstrap is not available yet. No tenant access was granted.");
+        } else if (payload.status === "TENANT_BOOTSTRAP_NAME_INVALID") {
+          setMessage("Enter both organization and workspace names to create a new workspace, or leave both blank to open an existing one.");
         } else {
           setMessage("Check the organization and workspace names, then try again.");
         }
