@@ -40,8 +40,7 @@ user_id="$(jq -er '.id' "$tmp_dir/auth-user.json")"
 
 # This LOGIN and password exist only in the disposable local database.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v worker_password="$worker_password" <<'SQL'
-CREATE ROLE happy_worker_dispatch LOGIN PASSWORD :'worker_password'
-  NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+ALTER ROLE happy_worker_dispatch LOGIN PASSWORD :'worker_password';
 SQL
 
 # Apply migration 0023 before seeding the internal PERSIST capability.
