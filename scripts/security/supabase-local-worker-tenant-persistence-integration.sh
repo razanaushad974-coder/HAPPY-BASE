@@ -61,19 +61,19 @@ INSERT INTO private.happy_worker_principal_registry(
 ) VALUES (
   :'principal_id','happy_worker_dispatch','https://worker.test',
   'happy-worker-dispatch','happy-worker-staging','staging',
-  ARRAY['PERSIST']::text[],true,clock_timestamp()
+  ARRAY['CONTROL','PERSIST']::text[],true,clock_timestamp()
 );
 INSERT INTO private.happy_worker_tenant_grants(
   worker_principal_id,organization_id,workspace_id,user_id,capabilities,enabled
 ) VALUES (
   :'principal_id',:'org_id',:'workspace_id',:'user_id',
-  ARRAY['PERSIST']::text[],true
+  ARRAY['CONTROL','PERSIST']::text[],true
 );
 SQL
 
 # Candidate is applied only to the disposable local database created by CI.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
-  -f supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql
+  -f supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql
 
 # Apply the execution capability candidate only to this disposable local DB.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
@@ -286,6 +286,10 @@ GRANT EXECUTE ON FUNCTION private.happy_worker_update_tenant_record(uuid,uuid,uu
   TO happy_worker_dispatch;
 GRANT EXECUTE ON FUNCTION private.happy_worker_delete_tenant_record(uuid,uuid,uuid,text,text,bigint)
   TO happy_worker_dispatch;
+GRANT EXECUTE ON FUNCTION private.happy_require_worker_principal(text)
+  TO happy_worker_dispatch;
+GRANT EXECUTE ON FUNCTION private.happy_worker_list_authorized_tenant_scopes()
+  TO happy_worker_dispatch;
 SQL
 
 acl_audit="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 <<'SQL'
@@ -301,10 +305,12 @@ SELECT
   has_function_privilege('happy_worker_dispatch','private.happy_worker_create_tenant_record(uuid,uuid,uuid,text,text,jsonb)','EXECUTE')::text || '|' ||
   has_function_privilege('happy_worker_dispatch','private.happy_worker_update_tenant_record(uuid,uuid,uuid,text,text,bigint,jsonb)','EXECUTE')::text || '|' ||
   has_function_privilege('happy_worker_dispatch','private.happy_worker_delete_tenant_record(uuid,uuid,uuid,text,text,bigint)','EXECUTE')::text || '|' ||
-  has_function_privilege('happy_worker_dispatch','private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)','EXECUTE')::text;
+  has_function_privilege('happy_worker_dispatch','private.happy_worker_tenant_scope_policy(uuid,uuid,uuid,text)','EXECUTE')::text || '|' ||
+  has_function_privilege('happy_worker_dispatch','private.happy_require_worker_principal(text)','EXECUTE')::text || '|' ||
+  has_function_privilege('happy_worker_dispatch','private.happy_worker_list_authorized_tenant_scopes()','EXECUTE')::text;
 SQL
 )"
-expected="false|false|false|false|false|false|true|true|true|true|true|false"
+expected="false|false|false|false|false|false|true|true|true|true|true|false|true|true"
 if [[ "$acl_audit" != "$expected" ]]; then
   echo "Worker ACL audit mismatch." >&2
   echo "Expected: $expected" >&2
@@ -329,6 +335,26 @@ session_user="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 -c 'SELECT session
 [[ "$session_user" == "happy_worker_dispatch" ]] || {
   echo "Fresh TCP session_user mismatch: $session_user" >&2; exit 1;
 }
+# The scope-discovery RPC is a CONTROL operation; PERSIST alone cannot list or
+# claim work. Restore the exact AI-worker infrastructure profile for this check.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET capabilities=ARRAY['CONTROL','PERSIST']::text[]
+ WHERE worker_principal_id=:'principal_id';
+UPDATE private.happy_worker_tenant_grants
+   SET capabilities=ARRAY['CONTROL','PERSIST']::text[]
+ WHERE worker_principal_id=:'principal_id';
+SQL
+scope_count="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM private.happy_worker_list_authorized_tenant_scopes()')"
+[[ "$scope_count" == "1" ]] || { echo "Worker scope discovery returned unexpected count: $scope_count" >&2; exit 1; }
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET capabilities=ARRAY['PERSIST']::text[]
+ WHERE worker_principal_id=:'principal_id';
+UPDATE private.happy_worker_tenant_grants
+   SET capabilities=ARRAY['PERSIST']::text[]
+ WHERE worker_principal_id=:'principal_id';
+SQL
 
 created="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
