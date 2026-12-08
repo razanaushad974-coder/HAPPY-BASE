@@ -8,11 +8,11 @@ The AI-only execution engine registers only `AIExecutionAdapter`. That applicati
 
 For an AI-only worker instance, configure all three independent authority layers to the same exact capability set:
 
-- Trusted AWS worker identity configuration: `CONTROL`, `VERIFY`, `AI`.
-- Operator-managed `happy_worker_principal_registry.capabilities`: `CONTROL`, `VERIFY`, `AI`.
-- Each authorized `happy_worker_tenant_grants.capabilities`: `CONTROL`, `VERIFY`, `AI`.
+- Trusted AWS worker identity configuration: `CONTROL`, `VERIFY`, `AI`, `PERSIST`.
+- Operator-managed `happy_worker_principal_registry.capabilities`: `CONTROL`, `VERIFY`, `AI`, `PERSIST`.
+- Each authorized `happy_worker_tenant_grants.capabilities`: `CONTROL`, `VERIFY`, `AI`, `PERSIST`.
 
-No other execution capability (`CODE`, `FILE`, `API`, `BROWSER`, `SHELL`, `DATABASE`, `DEPLOYMENT`, `PUBLISH`, or `AUTOMATION`) may be present for this profile. `CONTROL` is required for bounded tenant discovery, task/outbox claims, and outcome recording. `VERIFY` is required only for reconciliation evidence operations. `AI` is the sole execution capability.
+`PERSIST` is an infrastructure-only persistence authority, not an execution capability and is excluded from the database claim allowlist. No other execution capability (`CODE`, `FILE`, `API`, `BROWSER`, `SHELL`, `DATABASE`, `DEPLOYMENT`, `PUBLISH`, or `AUTOMATION`) may be present for this profile. `CONTROL` is required for bounded tenant discovery, task/outbox claims, and outcome recording. `VERIFY` is required only for reconciliation evidence operations. `AI` is the sole execution capability.
 
 The database registry and tenant-grant arrays are operator-managed authority. Do not assume that registering an AI-only adapter automatically narrows either database array.
 
@@ -42,6 +42,6 @@ These are disposable local PostgreSQL tests, not hosted staging acceptance evide
 
 ## Activation gate
 
-Before starting an AI-only worker, verify the three capability sets above from trusted deployment configuration and the authoritative database registry/grant records. Verify the dedicated PostgreSQL LOGIN over the actual intended pooler/direct connection. Keep API/BROWSER egress, FILE workspace access, DATABASE execution, CODE execution, deployment, and publishing disconnected until each capability has its own separately reviewed adapter, authorization boundary, and tests.
+Before starting an AI-only worker, verify the four capability sets above from trusted deployment configuration and the authoritative database registry/grant records. Verify the dedicated PostgreSQL LOGIN over the actual intended pooler/direct connection. Keep API/BROWSER egress, FILE workspace access, DATABASE execution, CODE execution, deployment, and publishing disconnected until each capability has its own separately reviewed adapter, authorization boundary, and tests.
 
 No worker service, task definition, ECR image, hosted SQL, role, grant, secret, or production deployment is authorized by this document.
