@@ -380,6 +380,37 @@ BEGIN
     RAISE EXCEPTION 'Founder discovery owner has mutation privileges';
   END IF;
 
+  IF has_schema_privilege('happy_tenant_bootstrap_owner','private','CREATE')
+     OR has_schema_privilege('happy_tenant_bootstrap_owner','public','CREATE')
+     OR has_schema_privilege('happy_founder_tenant_discovery_owner','private','CREATE')
+     OR has_schema_privilege('happy_founder_tenant_discovery_owner','public','CREATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','TRIGGER') THEN
+    RAISE EXCEPTION 'Tenant bootstrap/discovery owner has excessive schema or table privileges';
+  END IF;
+
   IF has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','UPDATE')
      OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','DELETE')
      OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','UPDATE')
