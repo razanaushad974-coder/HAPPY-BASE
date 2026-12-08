@@ -46,6 +46,8 @@ REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA private
 REVOKE EXECUTE ON FUNCTION private.guard_execution_request_insert() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.guard_execution_request_update() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.happy_guard_execution_invocation() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.happy_worker_capabilities_valid(text[])
+  TO happy_worker_registry_owner;
 REVOKE EXECUTE ON FUNCTION private.happy_worker_capabilities_valid(text[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.reject_execution_request_approval_event_mutation() FROM PUBLIC;
 
@@ -192,6 +194,11 @@ BEGIN
      OR has_table_privilege('happy_worker_dispatch','private.happy_worker_tenant_grants','SELECT') THEN
     RAISE EXCEPTION 'happy_worker_dispatch must not receive direct tenant or registry table access';
   END IF;
+  IF NOT has_function_privilege('happy_worker_registry_owner','private.happy_worker_capabilities_valid(text[])','EXECUTE')
+     OR has_function_privilege('happy_worker_dispatch','private.happy_worker_capabilities_valid(text[])','EXECUTE') THEN
+    RAISE EXCEPTION 'Worker capability validation helper is not owner-only';
+  END IF;
+
   IF has_function_privilege('happy_worker_dispatch',
        'private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)','EXECUTE')
      OR has_function_privilege('happy_worker_dispatch',
