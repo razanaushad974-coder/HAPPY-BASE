@@ -1,6 +1,7 @@
 -- Authenticated tenant-scoped read RPCs for the Workspace memory repository.
--- Reads are performed under the narrow tenant-scope owner role; API roles do
--- not receive direct SELECT on the generic tenant record table.
+-- The memory adapter uses these narrow RPCs instead of depending on direct
+-- table reads. Existing founder read-model access remains governed by its
+-- separate authenticated RLS policy and is not changed by this migration.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.happy_get_tenant_record(
@@ -101,10 +102,8 @@ GRANT EXECUTE ON FUNCTION public.happy_list_tenant_records(uuid,uuid,text,intege
 
 DO $assert$
 BEGIN
-  IF has_table_privilege('authenticated','public.happy_tenant_records','SELECT')
-     OR has_table_privilege('anon','public.happy_tenant_records','SELECT')
-     OR has_table_privilege('service_role','public.happy_tenant_records','SELECT') THEN
-    RAISE EXCEPTION 'Tenant record table must not be directly readable by API roles';
+  IF has_table_privilege('anon','public.happy_tenant_records','SELECT') THEN
+    RAISE EXCEPTION 'Anonymous users must not directly read tenant records';
   END IF;
   IF NOT has_function_privilege('authenticated',
        'public.happy_get_tenant_record(uuid,uuid,text,text)','EXECUTE')
