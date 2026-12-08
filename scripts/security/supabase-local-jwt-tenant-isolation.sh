@@ -437,6 +437,16 @@ revoked_bootstrap_payload="$(jq -cn --arg org "Attempted bypass organization" --
 rpc "bootstrap-b-revoked" "happy_bootstrap_first_tenant" "$token_b" "$revoked_bootstrap_payload" "TENANT_BOOTSTRAP_NOT_ALLOWED"
 echo "PASS: revoked memberships cannot be bypassed by creating a new tenant."
 
+# An existing active member can open their current scope without supplying
+# tenant IDs or display names; the RPC returns the active membership unchanged.
+rpc "bootstrap-c-open" "happy_bootstrap_first_tenant" "$token_c" '{"p_organization_name":null,"p_workspace_name":null}' success
+jq -e '.[0].created == false and .[0].organization_role == "MEMBER"' "$tmp_dir/bootstrap-c-open-result.json" >/dev/null || {
+  echo "Existing active member could not open the current workspace." >&2
+  cat "$tmp_dir/bootstrap-c-open-result.json" >&2
+  exit 1
+}
+echo "PASS: existing active members can open their scope without tenant IDs or renaming."
+
 
 # A brand-new authenticated user can create exactly one canonical first tenant.
 # The RPC derives auth.uid(); the client supplies names only, never user/tenant IDs.
