@@ -13,6 +13,10 @@ const workerRegistry = readFileSync(
   "supabase/migrations/20261124122957_0015_worker_principal_registry.sql",
   "utf8",
 );
+const persistGrants = readFileSync(
+  "supabase/drafts/20261208_worker_persistence_rpc_grant_candidate.sql",
+  "utf8",
+);
 const persistMigration = readFileSync(
   "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql",
   "utf8",
