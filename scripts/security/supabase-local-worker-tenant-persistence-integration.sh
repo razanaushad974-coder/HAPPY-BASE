@@ -238,6 +238,17 @@ outbox_pending="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
   exit 1
 }
 
+# PERSIST is infrastructure-only: it cannot satisfy CONTROL or the execution claim allowlist.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry SET capabilities=ARRAY['PERSIST']::text[] WHERE worker_principal_id=:'principal_id';
+UPDATE private.happy_worker_tenant_grants SET capabilities=ARRAY['PERSIST']::text[] WHERE worker_principal_id=:'principal_id';
+SQL
+if psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 -c "SELECT * FROM private.happy_worker_claim_mission_task('$principal_id','$org_id','$workspace_id','$user_id','$mission_id','$task_id','$owner_id',60000)" >"$tmp_dir/persist-claim.out" 2>"$tmp_dir/persist-claim.err"; then
+  echo "PERSIST-only worker unexpectedly claimed an execution task." >&2; exit 1;
+fi
+persist_only_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -c "SELECT data->>'status' FROM public.happy_tenant_records WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND entity_type='TASK' AND record_id='$task_id'")"
+[[ "$persist_only_state" == "PENDING" ]] || { echo "PERSIST-only claim changed task state: $persist_only_state" >&2; exit 1; }
+
 # Add AI to both operator-managed grants; the exact same persisted work can now be claimed.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
 UPDATE private.happy_worker_principal_registry
