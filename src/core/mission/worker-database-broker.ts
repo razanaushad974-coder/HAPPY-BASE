@@ -99,7 +99,7 @@ export async function authorizeWorkerBrokerOperation(input: {
       capabilities.some((capability) =>
         typeof capability !== "string" ||
         !Object.values(OPERATION_CAPABILITY).includes(capability as WorkerCapability) &&
-        !["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY"].includes(capability)
+        !["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "PERSIST"].includes(capability)
       ) ||
       new Set(capabilities).size !== capabilities.length ||
       !registration.enabled ||
