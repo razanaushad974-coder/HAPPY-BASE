@@ -9,16 +9,25 @@
 
 ## Latest verified state — 2026-12-08 (supersedes earlier snapshots below)
 
-- Hosted staging migration history now contains **29 entries**: 22 ordered canonical migrations, three earlier additive migrations, and ordered migrations 0023–0026.
-- Migrations 0024 (authenticated first-tenant bootstrap), 0025 (execution-capability allowlist), and 0026 (worker dispatch RPC grants) were applied successfully to this isolated project after clean local PostgreSQL 17 replay, disposable worker LOGIN/PERSIST integration, and real Supabase Auth JWT tenant-isolation tests passed.
+- Hosted staging migration history now contains **30 entries**: 22 ordered canonical migrations, three earlier additive migrations, and ordered migrations 0023–0027.
+- Migrations 0024 (authenticated first-tenant bootstrap), 0025 (execution-capability allowlist), 0026 (worker dispatch RPC grants), and 0027 (authenticated tenant-record read RPCs) are applied to this isolated project. Migration 0027 was applied after source review and owner/ACL preflight checks; both new RPCs have the restricted `happy_tenant_scope_rpc_owner`, fixed `search_path=pg_catalog`, and exact authenticated-only EXECUTE grants.
 - `happy_worker_dispatch` exists as a restricted **NOLOGIN** role: NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, connection limit 4, bounded statement/lock/idle timeouts, and fixed `search_path=pg_catalog, private`.
 - The role has exactly **18 private EXECUTE grants** covering principal validation, scope discovery, CONTROL, VERIFY, and PERSIST RPCs. It has no direct table privileges, no access to internal capability/scope predicates, and no public SECURITY DEFINER execution surface. The worker role is not a member of an owner role.
 - The execution-task allowlist contains the ten executable task capabilities and excludes `PERSIST`; the registry capability vocabulary accepts `PERSIST` only for infrastructure tenant-record CRUD.
 - Authenticated bootstrap and founder-discovery RPCs are present and limited to `authenticated`; no Auth user, organization, workspace, or membership rows exist yet. Worker principal and tenant-grant rows also remain empty.
 - CI: clean 26-migration PostgreSQL 17 replay + worker LOGIN/PERSIST + JWT isolation **PASS** (run #48078019754); security/typecheck/build suite **PASS** (run #48078002922); PostgreSQL authorization/approval/registry/ledger integration **PASS** (run #48078003002); non-root worker image build/inspection **PASS** (run #48078019761). The image was not published.
-- Latest advisors: 10 authenticated-callable user-facing SECURITY DEFINER warnings, 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. Health advisor returned zero findings. These remain documented; the project is not warning-free.
+- Latest advisors after migration 0027: 12 authenticated-callable SECURITY DEFINER warnings (including the two new tenant-read RPCs), 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. Health advisor returned zero findings. These remain documented; the project is not warning-free.
 - No dedicated worker LOGIN/password, principal row, tenant grant, ECR push, ECS task/service, or live AI provider call has been created. AWS account changes are not available through the tools in this session. Production remains untouched and PR #17 remains draft/open.
 
+
+## Migration 0027 — authenticated Workspace memory reads (2026-12-08)
+
+- Applied to isolated staging as migration `authenticated_tenant_record_reads`; hosted migration history now contains 30 entries.
+- Added `public.happy_get_tenant_record` and `public.happy_list_tenant_records`, both owned by `happy_tenant_scope_rpc_owner` with `search_path=pg_catalog`.
+- EXECUTE is granted to `authenticated` only; `anon` and `service_role` are denied. Direct `anon` SELECT on `public.happy_tenant_records` remains denied. The owner retains SELECT on tenant records and the pre-existing narrow status-column UPDATE privileges required by the tenant-scope row locks; the temporary schema CREATE grant used for ownership transfer was revoked before commit.
+- Read-only catalog checks confirmed both function owners, SECURITY DEFINER setting, search path, exact API grants, and absence of schema CREATE for the function owner after migration.
+- A transaction-scoped negative test inserted temporary organization/workspace probe rows, set an unpersisted JWT-sub claim, verified the scope-lock helper and both read RPCs reject an identity without active memberships, then rolled the transaction back. No probe rows or tenant IDs were persisted.
+- This is not a substitute for an end-to-end test using a real Supabase Auth JWT and a real onboarded tenant. The staging project currently has no canonical organizations, workspaces, or membership rows, so positive tenant-memory CRUD acceptance remains blocked until normal authenticated onboarding creates them.
 
 ## Database migrations applied
 
