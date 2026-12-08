@@ -14,7 +14,6 @@ on:
       - 'tsconfig.json'
       - 'src/**'
       - '.github/workflows/staging-worker-ecr.yml'
-      - 'docs/security/aws-staging-access-audit-20261208.md'
   workflow_dispatch:
 
 permissions:
