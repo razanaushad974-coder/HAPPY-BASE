@@ -133,3 +133,12 @@ The latest source/test commit is `377bafacd1b892ccac13d547cac7eab48bdc0565`; sub
 
 The successful CI proves local replay and disposable PostgreSQL integration only. It does **not** prove hosted dedicated PostgreSQL LOGIN/pooler `session_user` identity, hosted schema/grants/owners/RLS, authenticated Founder Dashboard behavior, Vercel OIDC, real-provider idempotency, or ECS worker operation. Do not mark the worker operational or apply hosted SQL until the hosted acceptance evidence is independently collected and separately approved.
 
+
+
+## Current isolated-staging status — 2026-12-08
+
+The historical read-only audit entries above are superseded by the current evidence in `docs/security/staging-activation-evidence.md`. The isolated Supabase staging project is now active and contains 25 migration-history entries (22 canonical plus three additive staging migrations). The hosted staging database has been changed only within the explicitly authorized staging boundary; production remains untouched.
+
+The staging worker is still **not activated**. There is no dedicated worker PostgreSQL LOGIN, no principal or tenant-grant row, no proven pooler/direct `session_user`, no ECR image, no ECS task definition/service, and no live AI provider call.
+
+Migration 0023 and the PERSIST-specific grant candidate are source changes only until the new PostgreSQL 17 replay and disposable LOGIN integration checks pass. Do not apply migration 0023 to hosted staging or provision a worker LOGIN before those tests pass. Afterward, re-verify the exact function ACLs and session identity before any ECS startup.
