@@ -127,6 +127,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v mission_request_id="$mission_request_id" -v outbox_request_id="$outbox_request_id" \
   -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" -v suffix="$suffix" \
   -v outbox_id="$outbox_id" -v owner_id="$owner_id" <<'SQL'
+GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
 GRANT EXECUTE ON FUNCTION private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)
   TO happy_worker_dispatch;
 GRANT EXECUTE ON FUNCTION private.happy_worker_claim_next_dispatch_outbox(uuid,uuid,uuid,uuid,text)
