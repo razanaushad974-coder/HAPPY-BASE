@@ -12,9 +12,9 @@ for (const fn of [
   "happy_list_tenant_records",
 ]) {
   assert.match(sql, new RegExp(`CREATE OR REPLACE FUNCTION public\\.${fn}\\(`, "i"));
-  assert.match(sql, new RegExp(`ALTER FUNCTION public\\.${fn}\\([` , "i"));
-  assert.match(sql, new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\([` , "i"));
-  assert.match(sql, new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\([` , "i"));
+  assert.ok(sql.includes(`ALTER FUNCTION public.${fn}(`));
+  assert.ok(sql.includes(`GRANT EXECUTE ON FUNCTION public.${fn}(`));
+  assert.ok(sql.includes(`REVOKE ALL ON FUNCTION public.${fn}(`));
 }
 
 assert.match(sql, /private\.happy_current_authenticated_user_id\(\)/);
