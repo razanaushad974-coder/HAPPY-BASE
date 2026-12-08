@@ -14,6 +14,10 @@ assert(/function public\.list_authenticated_founder_tenants\(\)/i.test(sql),
   "Discovery must expose a zero-argument RPC; callers cannot supply a principal.");
 assert(/private\.happy_current_authenticated_user_id\(\)/i.test(sql),
   "The authenticated Supabase JWT must be the sole principal source through the canonical helper.");
+assert(/organization_name text[\s\S]*workspace_name text/i.test(sql),
+  "Founder discovery returns organization/workspace display names.");
+assert(/o\.display_name, w\.display_name/i.test(sql),
+  "The returned display names come from canonical tenant records.");
 assert(/om\.role='FOUNDER'/i.test(sql),
   "Only the exact normalized FOUNDER organization role may be discovered.");
 assert(/om\.status\s*=\s*'ACTIVE'/i.test(sql) && /wm\.status\s*=\s*'ACTIVE'/i.test(sql),
