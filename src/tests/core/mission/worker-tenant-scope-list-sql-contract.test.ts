@@ -9,7 +9,11 @@ const sql = readFileSync(resolve(
   process.cwd(),
   "supabase/drafts/20261204_worker_tenant_scope_list_candidate.sql",
 ), "utf8");
-const activationMigration = readFileSync(\n  resolve(process.cwd(), "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql"),\n  "utf8",\n);\nconst grants = readFileSync(resolve(
+const activationMigration = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql"),
+  "utf8",
+);
+const grants = readFileSync(resolve(
   process.cwd(),
   "supabase/drafts/20261204_worker_tenant_scope_list_grant_candidate.sql",
 ), "utf8");
