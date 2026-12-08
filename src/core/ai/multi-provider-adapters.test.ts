@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { CompatibleChatAdapter } from "./compatible-chat-adapter";
 import { AnthropicAdapter } from "./anthropic-adapter";
 import { AIProviderRegistry } from "./provider-registry";
+import { AIGateway } from "./gateway";
 
 async function run(): Promise<void> {
   const groq = new CompatibleChatAdapter({
@@ -51,6 +52,21 @@ async function run(): Promise<void> {
   assert.equal(anthropicResult.success, true);
   assert.equal(anthropicResult.content, "Claude response");
   assert.equal(anthropicResult.usage?.totalTokens, 18);
+
+  const gateway = new AIGateway({
+    groq: {
+      apiKey: "gateway-groq-key",
+      fetcher: async () => new Response(JSON.stringify({ choices: [{ message: { content: "Gateway routed" } }] }), { status: 200, headers: { "content-type": "application/json" } }),
+    },
+  });
+  assert.equal(gateway.defaultProvider(), "GROQ");
+  const gatewayResult = await gateway.complete({
+    mode: "UNDERSTAND",
+    messages: [{ role: "user", content: "Route me" }],
+  });
+  assert.equal(gatewayResult.success, true);
+  assert.equal(gatewayResult.provider, "GROQ");
+  assert.equal(gatewayResult.content, "Gateway routed");
 
   const registry = new AIProviderRegistry({
     groqApiKey: "groq",
