@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
+# Keep PR and branch-push validations serialized without cancelling an in-flight
+# security/build run when another commit is pushed to the same pull request.
 concurrency:
-  group: happy-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: happy-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   quality:
