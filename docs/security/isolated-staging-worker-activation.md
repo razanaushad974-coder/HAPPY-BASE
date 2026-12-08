@@ -137,8 +137,8 @@ The successful CI proves local replay and disposable PostgreSQL integration only
 
 ## Current isolated-staging status — 2026-12-08
 
-The historical read-only audit entries above are superseded by the current evidence in `docs/security/staging-activation-evidence.md`. The isolated Supabase staging project is now active and contains 25 migration-history entries (22 canonical plus three additive staging migrations). The hosted staging database has been changed only within the explicitly authorized staging boundary; production remains untouched.
+The historical read-only audit entries above are superseded by the current evidence in `docs/security/staging-activation-evidence.md`. The isolated Supabase staging project is active and contains 26 migration-history entries (22 canonical plus three earlier additive staging migrations and migration 0023). Migration 0023 was applied after its clean PostgreSQL 17 replay and disposable LOGIN integration passed. The hosted staging database has been changed only within the explicitly authorized staging boundary; production remains untouched.
 
 The staging worker is still **not activated**. There is no dedicated worker PostgreSQL LOGIN, no principal or tenant-grant row, no proven pooler/direct `session_user`, no ECR image, no ECS task definition/service, and no live AI provider call.
 
-Migration 0023 and the PERSIST-specific grant candidate are source changes only until the new PostgreSQL 17 replay and disposable LOGIN integration checks pass. Do not apply migration 0023 to hosted staging or provision a worker LOGIN before those tests pass. Afterward, re-verify the exact function ACLs and session identity before any ECS startup.
+Migration 0023 is now applied and its function owners, search paths, PERSIST-only CRUD policies, CONTROL scope discovery, and API-role denials were verified read-only. The PERSIST-specific LOGIN grant candidate remains unapplied because no dedicated worker LOGIN exists. Before ECS startup, provision a dedicated LOGIN through a secure secret path, apply only the exact capability-scoped grant candidates, and verify real direct/pooler `session_user` identity.
