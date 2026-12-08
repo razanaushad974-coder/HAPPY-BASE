@@ -1,6 +1,6 @@
 -- HAPPY worker dispatch exact RPC grant candidate. Mirrored by ordered migration 0025.
 -- Local PostgreSQL 17 integration must pass before hosted staging apply.
--- The role is NOLOGIN; no password, principal row, or tenant grant is created.
+-- The role is NOLOGIN; no password, principal row, or tenant grant is created here.
 
 -- HAPPY isolated worker dispatch role and exact RPC grants.
 -- The role is deliberately NOLOGIN. An operator may later enable LOGIN only
@@ -44,12 +44,16 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA private, public
   FROM happy_worker_dispatch;
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA private
   FROM happy_worker_dispatch;
+REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
+  FROM happy_worker_dispatch;
 
 -- These private trigger/validation helpers are not worker RPCs. Remove the
 -- default PUBLIC EXECUTE ACL so schema USAGE cannot expose them to the worker.
 REVOKE EXECUTE ON FUNCTION private.guard_execution_request_insert() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.guard_execution_request_update() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.happy_guard_execution_invocation() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.happy_worker_capabilities_valid(text[])
+  TO happy_worker_registry_owner;
 REVOKE EXECUTE ON FUNCTION private.happy_worker_capabilities_valid(text[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION private.reject_execution_request_approval_event_mutation() FROM PUBLIC;
 
@@ -153,7 +157,7 @@ BEGIN
   IF v_execute_count <> cardinality(v_allowed)
      OR EXISTS (
        SELECT 1 FROM unnest(v_allowed) AS allowed(proc)
-        WHERE NOT has_function_privilege('happy_worker_dispatch',allowed.proc,'EXECUTE')
+        WHERE NOT has_function_privilege('happy_worker_dispatch',allowed.proc::oid,'EXECUTE')
      ) THEN
     RAISE EXCEPTION 'happy_worker_dispatch callable RPC surface is not the exact CONTROL/VERIFY/PERSIST allowlist';
   END IF;
@@ -196,6 +200,11 @@ BEGIN
      OR has_table_privilege('happy_worker_dispatch','private.happy_worker_tenant_grants','SELECT') THEN
     RAISE EXCEPTION 'happy_worker_dispatch must not receive direct tenant or registry table access';
   END IF;
+  IF NOT has_function_privilege('happy_worker_registry_owner','private.happy_worker_capabilities_valid(text[])','EXECUTE')
+     OR has_function_privilege('happy_worker_dispatch','private.happy_worker_capabilities_valid(text[])','EXECUTE') THEN
+    RAISE EXCEPTION 'Worker capability validation helper is not owner-only';
+  END IF;
+
   IF has_function_privilege('happy_worker_dispatch',
        'private.happy_worker_execution_capability_allowed(uuid,uuid,uuid,uuid,text)','EXECUTE')
      OR has_function_privilege('happy_worker_dispatch',
