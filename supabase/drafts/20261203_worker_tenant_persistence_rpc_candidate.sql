@@ -19,7 +19,7 @@
 -- Authorization model:
 --   * session_user is resolved by happy_worker_tenant_scope_policy via the
 --     worker registry; p_user_id is a selector, never identity proof.
---   * Every operation requires DATABASE capability plus the exact enabled
+--   * Every operation requires the internal-only PERSIST capability plus the exact enabled
 --     worker->organization/workspace/user grant and active canonical membership.
 --   * SECURITY DEFINER owner is NOLOGIN, NOINHERIT, NOSUPERUSER, NOBYPASSRLS.
 --   * RLS is defense in depth; all functions also call the scope helper before
@@ -68,7 +68,7 @@ CREATE POLICY happy_worker_tenant_persistence_select
   FOR SELECT TO happy_worker_tenant_persistence_rpc_owner
   USING (
     private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'DATABASE'
+      organization_id, workspace_id, user_id, 'PERSIST'
     )
   );
 
@@ -79,7 +79,7 @@ CREATE POLICY happy_worker_tenant_persistence_insert
   FOR INSERT TO happy_worker_tenant_persistence_rpc_owner
   WITH CHECK (
     private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'DATABASE'
+      organization_id, workspace_id, user_id, 'PERSIST'
     )
     AND version = 1
     AND jsonb_typeof(data) = 'object'
@@ -92,12 +92,12 @@ CREATE POLICY happy_worker_tenant_persistence_update
   FOR UPDATE TO happy_worker_tenant_persistence_rpc_owner
   USING (
     private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'DATABASE'
+      organization_id, workspace_id, user_id, 'PERSIST'
     )
   )
   WITH CHECK (
     private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'DATABASE'
+      organization_id, workspace_id, user_id, 'PERSIST'
     )
     AND jsonb_typeof(data) = 'object'
   );
@@ -109,7 +109,7 @@ CREATE POLICY happy_worker_tenant_persistence_delete
   FOR DELETE TO happy_worker_tenant_persistence_rpc_owner
   USING (
     private.happy_worker_tenant_scope_policy(
-      organization_id, workspace_id, user_id, 'DATABASE'
+      organization_id, workspace_id, user_id, 'PERSIST'
     )
   );
 
@@ -149,7 +149,7 @@ BEGIN
   END IF;
 
   IF NOT private.happy_worker_tenant_scope_policy(
-    p_organization_id, p_workspace_id, p_user_id, 'DATABASE'
+    p_organization_id, p_workspace_id, p_user_id, 'PERSIST'
   ) THEN
     RAISE EXCEPTION 'WORKER_TENANT_SCOPE_DENIED' USING ERRCODE = '42501';
   END IF;
@@ -190,7 +190,7 @@ BEGIN
     RAISE EXCEPTION 'INVALID_ENTITY_TYPE' USING ERRCODE = '22023';
   END IF;
   IF NOT private.happy_worker_tenant_scope_policy(
-    p_organization_id, p_workspace_id, p_user_id, 'DATABASE'
+    p_organization_id, p_workspace_id, p_user_id, 'PERSIST'
   ) THEN
     RAISE EXCEPTION 'WORKER_TENANT_SCOPE_DENIED' USING ERRCODE = '42501';
   END IF;
@@ -234,7 +234,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
   IF NOT private.happy_worker_tenant_scope_policy(
-    p_organization_id, p_workspace_id, p_user_id, 'DATABASE'
+    p_organization_id, p_workspace_id, p_user_id, 'PERSIST'
   ) THEN
     RAISE EXCEPTION 'WORKER_TENANT_SCOPE_DENIED' USING ERRCODE = '42501';
   END IF;
@@ -278,7 +278,7 @@ BEGIN
     RAISE EXCEPTION 'IMMUTABLE_VERIFICATION_RECORD' USING ERRCODE = '42501';
   END IF;
   IF NOT private.happy_worker_tenant_scope_policy(
-    p_organization_id, p_workspace_id, p_user_id, 'DATABASE'
+    p_organization_id, p_workspace_id, p_user_id, 'PERSIST'
   ) THEN
     RAISE EXCEPTION 'WORKER_TENANT_SCOPE_DENIED' USING ERRCODE = '42501';
   END IF;
@@ -341,7 +341,7 @@ BEGIN
     RAISE EXCEPTION 'IMMUTABLE_VERIFICATION_RECORD' USING ERRCODE = '42501';
   END IF;
   IF NOT private.happy_worker_tenant_scope_policy(
-    p_organization_id, p_workspace_id, p_user_id, 'DATABASE'
+    p_organization_id, p_workspace_id, p_user_id, 'PERSIST'
   ) THEN
     RAISE EXCEPTION 'WORKER_TENANT_SCOPE_DENIED' USING ERRCODE = '42501';
   END IF;
