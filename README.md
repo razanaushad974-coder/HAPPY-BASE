@@ -59,6 +59,19 @@ The registry's `CONNECTED` status means a non-empty credential is configured; it
 
 Tests for the multi-provider adapters use an injected mock fetch implementation. They do not send live requests or validate real API credentials.
 
+## Workspace durable memory
+
+The Workspace OS includes an explicit memory panel. It supports create, search, recall, update and forget operations only after the signed-in user and active organization/workspace membership are verified.
+
+- `AsyncPersistentMemoryService` derives user and workspace identity from its immutable tenant scope; caller-supplied identity fields cannot override it.
+- `SupabaseTenantPersistenceAdapter` uses the authenticated `happy_get_tenant_record`, `happy_list_tenant_records`, `happy_create_tenant_record`, `happy_update_tenant_record`, and `happy_delete_tenant_record` RPCs.
+- Updates and deletes require expected-version compare-and-swap. Conflicts return an explicit failure; they are never silently overwritten.
+- The adapter refuses multi-operation transaction callbacks because independent PostgREST requests are not a shared database transaction.
+- Memory is saved only when the user submits the explicit Save memory action. There is no silent conversation capture.
+- The read RPC migration is `20261208210000_0027_authenticated_tenant_record_reads.sql`. It is a source candidate and has not been applied to any hosted database in this work session.
+
+The Workspace panel's database-verification status must remain unresolved until the ordered migrations have been reviewed, applied in an approved staging environment, and tested with real Supabase user JWTs.
+
 ## Safety and release gates
 
 1. Inspect changes and run the relevant tests on the development branch.
