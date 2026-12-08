@@ -150,7 +150,9 @@ export async function POST(request: NextRequest) {
           projectId: text(query.projectId, 160) ?? undefined,
           missionId: text(query.missionId, 160) ?? undefined,
           taskId: text(query.taskId, 160) ?? undefined,
-          limit: Number.isInteger(query.limit) ? Math.min(100, Math.max(1, Number(query.limit))) : 50,
+          limit: typeof query.limit === "number" && Number.isInteger(query.limit)
+            ? Math.min(100, Math.max(1, query.limit))
+            : 50,
         };
         const results = await memory.search(searchQuery);
         return response(200, { status: "MEMORY_SEARCH_COMPLETE", memories: results, count: results.length });
