@@ -23,7 +23,7 @@ Do not create an ECS task/service or start a task until all of these exist and h
 5. Apply the exact registry-helper, scheduler, scope-discovery, invocation-ledger, and PERSIST RPC grant candidates; verify no direct table grants and no function-owner role membership.
 6. The network path to Supabase Tokyo and Gemini is approved and egress-controlled.
 
-Current staging has no worker LOGIN, no principal/tenant grant rows, and no proven hosted worker session identity. Therefore the worker must remain stopped.
+Current staging has no worker LOGIN, no principal/tenant grant rows, and no proven hosted worker session identity. The canonical organization, workspace, organization-membership, and workspace-membership tables are also empty, so there are no real tenant/user IDs to authorize yet. Complete the normal authenticated HAPPY tenant bootstrap first; never fabricate IDs. Therefore the worker must remain stopped.
 
 ## 1. Secrets Manager and execution role
 
