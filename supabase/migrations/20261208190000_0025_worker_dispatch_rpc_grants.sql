@@ -40,6 +40,8 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA private, public
   FROM happy_worker_dispatch;
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA private
   FROM happy_worker_dispatch;
+REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
+  FROM happy_worker_dispatch;
 
 -- These private trigger/validation helpers are not worker RPCs. Remove the
 -- default PUBLIC EXECUTE ACL so schema USAGE cannot expose them to the worker.
