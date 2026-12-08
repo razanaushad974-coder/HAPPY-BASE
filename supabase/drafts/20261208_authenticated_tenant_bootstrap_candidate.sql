@@ -56,6 +56,50 @@ END
 $role$;
 
 GRANT happy_tenant_bootstrap_owner TO postgres;
+
+DO $discovery_role$
+DECLARE v_role pg_catalog.pg_roles%rowtype;
+BEGIN
+  SELECT * INTO v_role FROM pg_catalog.pg_roles
+   WHERE rolname='happy_founder_tenant_discovery_owner';
+  IF NOT FOUND THEN
+    CREATE ROLE happy_founder_tenant_discovery_owner
+      NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
+      NOREPLICATION NOBYPASSRLS;
+  ELSIF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolcreaterole
+     OR v_role.rolcreatedb OR v_role.rolreplication
+     OR v_role.rolbypassrls OR v_role.rolinherit THEN
+    RAISE EXCEPTION 'Existing happy_founder_tenant_discovery_owner has unsafe attributes';
+  END IF;
+END
+$discovery_role$;
+
+GRANT happy_founder_tenant_discovery_owner TO postgres;
+GRANT USAGE ON SCHEMA private, public TO happy_founder_tenant_discovery_owner;
+GRANT SELECT ON
+  private.organizations,
+  private.workspaces,
+  private.organization_memberships,
+  private.workspace_memberships
+TO happy_founder_tenant_discovery_owner;
+GRANT EXECUTE ON FUNCTION private.happy_current_authenticated_user_id()
+  TO happy_founder_tenant_discovery_owner;
+
+DO $discovery_policies$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'organizations','workspaces','organization_memberships','workspace_memberships'
+  ] LOOP
+    EXECUTE format(
+      'DROP POLICY IF EXISTS happy_founder_tenant_discovery_owner_select ON private.%I', t
+    );
+    EXECUTE format(
+      'CREATE POLICY happy_founder_tenant_discovery_owner_select ON private.%I FOR SELECT TO happy_founder_tenant_discovery_owner USING (true)', t
+    );
+  END LOOP;
+END
+$discovery_policies$;
 GRANT USAGE ON SCHEMA private, public TO happy_tenant_bootstrap_owner;
 GRANT EXECUTE ON FUNCTION private.happy_current_authenticated_user_id()
   TO happy_tenant_bootstrap_owner;
@@ -90,11 +134,6 @@ BEGIN
   END LOOP;
 END
 $policies$;
-
-GRANT SELECT (display_name) ON private.organizations
-  TO happy_tenant_scope_rpc_owner;
-GRANT SELECT (display_name) ON private.workspaces
-  TO happy_tenant_scope_rpc_owner;
 
 CREATE OR REPLACE FUNCTION public.happy_bootstrap_first_tenant(
   p_organization_name text,
@@ -243,7 +282,8 @@ AS $happy_founder_tenants$
      AND o.status='ACTIVE'
      AND wm.status='ACTIVE'
      AND w.status='ACTIVE'
-   ORDER BY om.created_at, wm.created_at, w.workspace_id;
+   ORDER BY om.created_at, wm.created_at, w.workspace_id
+   LIMIT 101;
 $happy_founder_tenants$;
 
 -- Transfer ownership through temporary CREATE privileges, then remove them.
@@ -252,10 +292,10 @@ ALTER FUNCTION public.happy_bootstrap_first_tenant(text,text)
   OWNER TO happy_tenant_bootstrap_owner;
 REVOKE CREATE ON SCHEMA public FROM happy_tenant_bootstrap_owner;
 
-GRANT CREATE ON SCHEMA public TO happy_tenant_scope_rpc_owner;
+GRANT CREATE ON SCHEMA public TO happy_founder_tenant_discovery_owner;
 ALTER FUNCTION public.list_authenticated_founder_tenants()
-  OWNER TO happy_tenant_scope_rpc_owner;
-REVOKE CREATE ON SCHEMA public FROM happy_tenant_scope_rpc_owner;
+  OWNER TO happy_founder_tenant_discovery_owner;
+REVOKE CREATE ON SCHEMA public FROM happy_founder_tenant_discovery_owner;
 
 REVOKE ALL ON FUNCTION public.happy_bootstrap_first_tenant(text,text)
   FROM PUBLIC, anon, service_role;
@@ -273,7 +313,7 @@ COMMENT ON FUNCTION public.list_authenticated_founder_tenants() IS
   'Returns only the current auth.uid user active FOUNDER organization/workspace memberships.';
 
 DO $assert$
-DECLARE v_owner text; v_config text[]; v_login boolean; v_bypass boolean;
+DECLARE v_owner text; v_config text[]; v_login boolean; v_bypass boolean; v_super boolean; v_createdb boolean; v_createrole boolean; v_repl boolean; v_inherit boolean;
 BEGIN
   SELECT pg_catalog.pg_get_userbyid(p.proowner), p.proconfig
     INTO v_owner, v_config
@@ -291,7 +331,7 @@ BEGIN
     INTO v_owner, v_config
     FROM pg_catalog.pg_proc p
    WHERE p.oid='public.list_authenticated_founder_tenants()'::regprocedure;
-  IF v_owner IS DISTINCT FROM 'happy_tenant_scope_rpc_owner'
+  IF v_owner IS DISTINCT FROM 'happy_founder_tenant_discovery_owner'
      OR NOT ('search_path=pg_catalog' = ANY(coalesce(v_config, ARRAY[]::text[])))
      OR NOT ('row_security=on' = ANY(coalesce(v_config, ARRAY[]::text[])))
      OR NOT (SELECT prosecdef FROM pg_catalog.pg_proc
@@ -299,10 +339,17 @@ BEGIN
     RAISE EXCEPTION 'Founder discovery function owner/security/search_path mismatch';
   END IF;
 
-  SELECT rolcanlogin, rolbypassrls INTO v_login, v_bypass
+  SELECT rolcanlogin, rolbypassrls, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolinherit
+    INTO v_login, v_bypass, v_super, v_createdb, v_createrole, v_repl, v_inherit
     FROM pg_catalog.pg_roles WHERE rolname='happy_tenant_bootstrap_owner';
-  IF v_login OR v_bypass THEN
-    RAISE EXCEPTION 'Tenant bootstrap owner role is not NOLOGIN/NOBYPASSRLS';
+  IF v_login OR v_bypass OR v_super OR v_createdb OR v_createrole OR v_repl OR v_inherit THEN
+    RAISE EXCEPTION 'Tenant bootstrap owner role has unsafe attributes';
+  END IF;
+  SELECT rolcanlogin, rolbypassrls, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolinherit
+    INTO v_login, v_bypass, v_super, v_createdb, v_createrole, v_repl, v_inherit
+    FROM pg_catalog.pg_roles WHERE rolname='happy_founder_tenant_discovery_owner';
+  IF v_login OR v_bypass OR v_super OR v_createdb OR v_createrole OR v_repl OR v_inherit THEN
+    RAISE EXCEPTION 'Founder discovery owner role has unsafe attributes';
   END IF;
 
   IF has_table_privilege('authenticated','private.organizations','SELECT')
@@ -320,6 +367,52 @@ BEGIN
      OR NOT has_function_privilege('authenticated','public.happy_bootstrap_first_tenant(text,text)','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.list_authenticated_founder_tenants()','EXECUTE') THEN
     RAISE EXCEPTION 'Tenant bootstrap/founder discovery privilege boundary mismatch';
+  END IF;
+
+  IF has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','INSERT')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','UPDATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','DELETE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','INSERT')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','UPDATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','DELETE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','INSERT')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','UPDATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','DELETE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','INSERT')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','UPDATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','DELETE') THEN
+    RAISE EXCEPTION 'Founder discovery owner has mutation privileges';
+  END IF;
+
+  IF has_schema_privilege('happy_tenant_bootstrap_owner','private','CREATE')
+     OR has_schema_privilege('happy_tenant_bootstrap_owner','public','CREATE')
+     OR has_schema_privilege('happy_founder_tenant_discovery_owner','private','CREATE')
+     OR has_schema_privilege('happy_founder_tenant_discovery_owner','public','CREATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organizations','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspaces','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.organization_memberships','TRIGGER')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','TRUNCATE')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','REFERENCES')
+     OR has_table_privilege('happy_founder_tenant_discovery_owner','private.workspace_memberships','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspaces','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.organization_memberships','TRIGGER')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','TRUNCATE')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','REFERENCES')
+     OR has_table_privilege('happy_tenant_bootstrap_owner','private.workspace_memberships','TRIGGER') THEN
+    RAISE EXCEPTION 'Tenant bootstrap/discovery owner has excessive schema or table privileges';
   END IF;
 
   IF has_table_privilege('happy_tenant_bootstrap_owner','private.organizations','UPDATE')
