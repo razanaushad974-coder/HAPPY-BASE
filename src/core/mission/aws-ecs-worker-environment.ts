@@ -12,7 +12,7 @@ function required(
   name: string,
 ): string {
   const value = environment[name];
-  if (typeof value !== "string" || value.length === 0 || value.trim() !== value) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw new TypeError("HAPPY_WORKER_CONFIGURATION_INVALID:" + name);
   }
   return value;
