@@ -263,6 +263,16 @@ outbox_dispatched="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
   exit 1
 }
 
+# Restore the DATABASE capability for the independent tenant-persistence RPC tests.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET capabilities=ARRAY['DATABASE']::text[]
+ WHERE worker_principal_id=:'principal_id';
+UPDATE private.happy_worker_tenant_grants
+   SET capabilities=ARRAY['DATABASE']::text[]
+ WHERE worker_principal_id=:'principal_id';
+SQL
+
 # Activate exactly five RPCs for this disposable LOGIN. No direct table grants.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
