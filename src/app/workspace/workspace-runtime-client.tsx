@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import TenantContextSelector from "./tenant-context-selector";
 
 type VerifiedTenant = {
@@ -33,7 +33,7 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
   const [message, setMessage] = useState("Verify a workspace to access its durable memory.");
   const [error, setError] = useState(false);
 
-  async function request(action: string, extra: Record<string, unknown> = {}) {
+  const request = useCallback(async (action: string, extra: Record<string, unknown> = {}) => {
     if (!tenant) throw new Error("TENANT_CONTEXT_REQUIRED");
     const response = await fetch("/api/workspace/memory", {
       method: "POST",
@@ -55,9 +55,9 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
     };
     if (!response.ok) throw new Error(payload.status || "MEMORY_REQUEST_FAILED");
     return payload;
-  }
+  }, [tenant]);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     if (!tenant) {
       setMemories([]);
       setMessage("Verify a workspace to access its durable memory.");
@@ -75,13 +75,11 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [tenant, request]);
 
   useEffect(() => {
     void refresh();
-    // Refresh only when the verified tenant scope changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant?.organizationId, tenant?.workspaceId]);
+  }, [refresh]);
 
   async function remember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
