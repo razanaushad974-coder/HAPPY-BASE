@@ -95,6 +95,172 @@ if [[ "$capability_contract" != "true|true|false" ]]; then
   exit 1
 fi
 
+# Real claim-path behavior: unsupported AI work must remain unleased/PENDING.
+founder_email="happy-worker-founder-$suffix@example.test"
+founder_payload="$(jq -cn --arg email "$founder_email" --arg password "$auth_password" '{email:$email,password:$password,email_confirm:true}')"
+status="$(curl -sS -o "$tmp_dir/founder-user.json" -w '%{http_code}' \
+  -X POST "$API_URL/auth/v1/admin/users" \
+  -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+  -H 'Content-Type: application/json' --data "$founder_payload")"
+if [[ ! "$status" =~ ^2 ]]; then
+  echo "Local founder user creation failed (HTTP $status)." >&2
+  cat "$tmp_dir/founder-user.json" >&2
+  exit 1
+fi
+founder_user_id="$(jq -er '.id' "$tmp_dir/founder-user.json")"
+mission_id="capability-mission-$suffix"
+task_id="capability-task-$suffix"
+outbox_mission_id="capability-outbox-mission-$suffix"
+outbox_task_id="capability-outbox-task-$suffix"
+mission_request_id="capability-request-$suffix"
+outbox_request_id="capability-outbox-request-$suffix"
+lease_id="44444444-4444-4444-8444-444444444444"
+outbox_lease_id="55555555-5555-4555-8555-555555555555"
+outbox_id="66666666-6666-4666-8666-666666666666"
+owner_id="capability-test-owner-$suffix"
+
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v user_id="$user_id" -v founder_user_id="$founder_user_id" \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v mission_id="$mission_id" -v task_id="$task_id" \
+  -v outbox_mission_id="$outbox_mission_id" -v outbox_task_id="$outbox_task_id" \
+  -v mission_request_id="$mission_request_id" -v outbox_request_id="$outbox_request_id" \
+  -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" \
+  -v outbox_id="$outbox_id" -v owner_id="$owner_id" <<'SQL'
+GRANT EXECUTE ON FUNCTION private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)
+  TO happy_worker_dispatch;
+GRANT EXECUTE ON FUNCTION private.happy_worker_claim_next_dispatch_outbox(uuid,uuid,uuid,uuid,text)
+  TO happy_worker_dispatch;
+
+INSERT INTO public.happy_tenant_records(
+  organization_id,workspace_id,user_id,entity_type,record_id,data
+) VALUES
+  (:'org_id',:'workspace_id',:'user_id','MISSION',:'mission_id',
+   jsonb_build_object('id',:'mission_id','status','READY','taskIds',jsonb_build_array(:'task_id'))),
+  (:'org_id',:'workspace_id',:'user_id','TASK',:'task_id',
+   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING','dependencyIds','[]'::jsonb)),
+  (:'org_id',:'workspace_id',:'user_id','MISSION',:'outbox_mission_id',
+   jsonb_build_object('id',:'outbox_mission_id','status','READY','taskIds',jsonb_build_array(:'outbox_task_id'))),
+  (:'org_id',:'workspace_id',:'user_id','TASK',:'outbox_task_id',
+   jsonb_build_object('id',:'outbox_task_id','missionId',:'outbox_mission_id','status','PENDING','dependencyIds','[]'::jsonb));
+
+INSERT INTO private.execution_requests(
+  request_id,task_id,mission_id,requester_user_id,executor_user_id,
+  organization_id,workspace_id,status,capability,action,input,requires_approval,
+  risk,approval_status,required_approval_role,input_digest,envelope_digest,idempotency_key
+) VALUES
+  (:'mission_request_id',:'task_id',:'mission_id',:'user_id',:'user_id',
+   :'org_id',:'workspace_id','WAITING_APPROVAL','AI','test.ai','{"prompt":"safe test"}',
+   true,'HIGH','PENDING','FOUNDER',repeat('a',64),repeat('b',64),'mission-idem-'||:'suffix'),
+  (:'outbox_request_id',:'outbox_task_id',:'outbox_mission_id',:'user_id',:'user_id',
+   :'org_id',:'workspace_id','WAITING_APPROVAL','AI','test.ai','{"prompt":"safe test"}',
+   true,'HIGH','PENDING','FOUNDER',repeat('c',64),repeat('d',64),'outbox-idem-'||:'suffix');
+
+UPDATE private.execution_requests
+   SET status='READY',approval_status='APPROVED',
+       decided_by=:'founder_user_id',decided_at=clock_timestamp(),
+       decision_reason='Disposable local integration fixture'
+ WHERE request_id IN (:'mission_request_id',:'outbox_request_id');
+
+INSERT INTO public.happy_mission_task_leases(
+  organization_id,workspace_id,user_id,mission_id,task_id,lease_id,
+  owner_id,attempt,fencing_token,expires_at
+) VALUES (
+  :'org_id',:'workspace_id',:'user_id',:'outbox_mission_id',:'outbox_task_id',
+  :'outbox_lease_id',:'owner_id',1,1,clock_timestamp()+interval '5 minutes'
+);
+INSERT INTO public.happy_execution_dispatch_outbox(
+  outbox_id,organization_id,workspace_id,user_id,mission_id,task_id,lease_id,
+  fencing_token,attempt,execution_request_id,idempotency_key,capability,action,
+  payload_digest,payload,status
+) VALUES (
+  :'outbox_id',:'org_id',:'workspace_id',:'user_id',:'outbox_mission_id',:'outbox_task_id',
+  :'outbox_lease_id',1,1,:'outbox_request_id','outbox-idem-'||:'suffix',
+  'AI','test.ai','sha256:'||repeat('e',64),'{"fixture":true}','PENDING'
+);
+
+-- CONTROL is sufficient to enter the claim RPC, but AI is deliberately absent.
+UPDATE private.happy_worker_principal_registry
+   SET capabilities=ARRAY['CONTROL']::text[]
+ WHERE worker_principal_id='33333333-3333-4333-8333-333333333333';
+UPDATE private.happy_worker_tenant_grants
+   SET capabilities=ARRAY['CONTROL']::text[]
+ WHERE worker_principal_id='33333333-3333-4333-8333-333333333333';
+SQL
+
+WORKER_DB_URL="$(python3 - "$DB_URL" "$worker_password" <<'PY'
+import sys
+from urllib.parse import urlsplit, urlunsplit, quote
+source = urlsplit(sys.argv[1])
+host = source.hostname or "127.0.0.1"
+port = source.port or 5432
+database = source.path or "/postgres"
+password = quote(sys.argv[2], safe="")
+print(urlunsplit((source.scheme or "postgresql",
+                  "happy_worker_dispatch:" + password + "@" + host + ":" + str(port),
+                  database, "", "")))
+PY
+)"
+
+# Mission-task claim must fail closed and transactionally roll back status/lease changes.
+set +e
+psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v principal_id="$principal_id" -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v user_id="$user_id" -v mission_id="$mission_id" -v task_id="$task_id" \
+  -v owner_id="$owner_id" -c "SELECT * FROM private.happy_worker_claim_mission_task('$principal_id','$org_id','$workspace_id','$user_id','$mission_id','$task_id','$owner_id',60000)" \
+  >"$tmp_dir/mission-denied.out" 2>"$tmp_dir/mission-denied.err"
+mission_denied_status=$?
+set -e
+if [[ "$mission_denied_status" -eq 0 ]] || ! grep -q "WORKER_EXECUTION_CAPABILITY_DENIED" "$tmp_dir/mission-denied.err"; then
+  echo "Mission claim did not reject unsupported AI capability." >&2
+  cat "$tmp_dir/mission-denied.err" >&2
+  exit 1
+fi
+mission_rollback="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
+  -v task_id="$task_id" -c "SELECT data->>'status' FROM public.happy_tenant_records WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND entity_type='TASK' AND record_id='$task_id'")"
+mission_lease_count="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT count(*) FROM public.happy_mission_task_leases WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND mission_id='$mission_id' AND task_id='$task_id'")"
+[[ "$mission_rollback" == "PENDING" && "$mission_lease_count" == "0" ]] || {
+  echo "Disallowed mission claim mutated task or lease (status=$mission_rollback leases=$mission_lease_count)." >&2
+  exit 1
+}
+
+# Outbox claim must leave unsupported work PENDING and unclaimed.
+outbox_denied_count="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT count(*) FROM private.happy_worker_claim_next_dispatch_outbox('$principal_id','$org_id','$workspace_id','$user_id','$owner_id')")"
+outbox_pending="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT status FROM public.happy_execution_dispatch_outbox WHERE outbox_id='$outbox_id'")"
+[[ "$outbox_denied_count" == "0" && "$outbox_pending" == "PENDING" ]] || {
+  echo "Disallowed outbox was claimed or changed (rows=$outbox_denied_count status=$outbox_pending)." >&2
+  exit 1
+}
+
+# Add AI to both operator-managed grants; the exact same persisted work can now be claimed.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
+UPDATE private.happy_worker_principal_registry
+   SET capabilities=ARRAY['CONTROL','AI']::text[]
+ WHERE worker_principal_id=:'principal_id';
+UPDATE private.happy_worker_tenant_grants
+   SET capabilities=ARRAY['CONTROL','AI']::text[]
+ WHERE worker_principal_id=:'principal_id';
+SQL
+mission_allowed_count="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT count(*) FROM private.happy_worker_claim_mission_task('$principal_id','$org_id','$workspace_id','$user_id','$mission_id','$task_id','$owner_id',60000)")"
+[[ "$mission_allowed_count" == "1" ]] || { echo "Allowed mission task was not claimed." >&2; exit 1; }
+mission_allowed_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT data->>'status' FROM public.happy_tenant_records WHERE organization_id='$org_id' AND workspace_id='$workspace_id' AND user_id='$user_id' AND entity_type='TASK' AND record_id='$task_id'")"
+[[ "$mission_allowed_state" == "RUNNING" ]] || { echo "Allowed mission task did not enter RUNNING." >&2; exit 1; }
+
+outbox_allowed_count="$(psql "$WORKER_DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT count(*) FROM private.happy_worker_claim_next_dispatch_outbox('$principal_id','$org_id','$workspace_id','$user_id','$owner_id')")"
+outbox_dispatched="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "SELECT status FROM public.happy_execution_dispatch_outbox WHERE outbox_id='$outbox_id'")"
+[[ "$outbox_allowed_count" == "1" && "$outbox_dispatched" == "DISPATCHED" ]] || {
+  echo "Allowed outbox was not dispatched (rows=$outbox_allowed_count status=$outbox_dispatched)." >&2
+  exit 1
+}
+
 # Activate exactly five RPCs for this disposable LOGIN. No direct table grants.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE ON SCHEMA private TO happy_worker_dispatch;
