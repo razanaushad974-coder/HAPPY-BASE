@@ -133,7 +133,7 @@ export class AIExecutionAdapter
     const allowedProviders: AIProvider[] = ["GEMINI", "GROQ", "OPENAI", "ANTHROPIC"];
     const provider = typeof requestedProvider === "string" && allowedProviders.includes(requestedProvider as AIProvider)
       ? requestedProvider as AIProvider
-      : "GEMINI";
+      : this.gateway.defaultProvider() ?? "GEMINI";
 
     const response =
       await this.gateway.complete({
