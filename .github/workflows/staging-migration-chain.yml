@@ -10,6 +10,7 @@ on:
       - "supabase/drafts/**"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
@@ -67,6 +68,9 @@ jobs:
 
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
+
+      - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
+        run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
 
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
