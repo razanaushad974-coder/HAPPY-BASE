@@ -19,13 +19,17 @@ An authenticated AWS STS caller-identity request succeeded in `ap-southeast-2` u
 - No HAPPY staging Secrets Manager secrets exist.
 - VPC is the default VPC with public subnets. The only pre-existing security group found was the default group; it has broad self-ingress and unrestricted egress and must not be attached to the worker.
 
-## Change made during this audit
+## Changes made during this audit
 
-Created dedicated security group `happy-staging-worker-egress` (`sg-020d8b5b34c74159c`) in the existing VPC. Verified it has no ingress rules and no egress rules (default allow-all egress was immediately revoked). This is a default-deny placeholder and is not attached to any resource. No charge-bearing AWS resources were created.
+- Created dedicated security group `happy-staging-worker-egress` (`sg-020d8b5b34c74159c`) in the existing VPC. Verified it has no ingress rules and no egress rules (default allow-all egress was immediately revoked). It is a default-deny placeholder and is not attached to any resource.
+- Created the GitHub Actions OIDC provider and role `HAPPYStagingGitHubEcrPublisherRole`. Its trust is restricted to the exact repository and staging branch `agent/happy-multi-provider-ai-20261208`; its inline policy grants ECR authorization plus image push actions only on `happy-staging-worker`.
+- Added `.github/workflows/staging-worker-ecr.yml` on the staging branch. It builds `Dockerfile.worker` and publishes an immutable commit-SHA tag to the isolated staging ECR repository. The workflow is active, but no run has been triggered yet; no image has been published.
+
+No charge-bearing AWS resources were created during this audit.
 
 ## Activation blockers
 
-- No worker image is present in ECR. CI has validated a non-root worker image build, but no image artifact was published.
+- No worker image is present in ECR. CI has validated a non-root worker image build, but the new publish workflow still needs one manual `workflow_dispatch` run from GitHub Actions on the staging branch.
 - No worker Secrets Manager values exist. The staging database connection secret and Gemini API key must be supplied through AWS Secrets Manager; do not place credentials in source control or chat.
 - No dedicated PostgreSQL LOGIN or real session-identity proof exists for `happy_worker_dispatch`.
 - Staging Supabase currently has zero organizations, workspaces, organization memberships, workspace memberships, worker principal registry rows, and worker tenant grant rows. A real authenticated founder onboarding flow must create canonical tenant records before any worker principal/grant is approved.
