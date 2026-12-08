@@ -53,6 +53,11 @@ export class AIGateway {
       : this.registry.list().some((item) => item.provider !== "LOCAL" && item.status === "CONNECTED");
   }
 
+  defaultProvider(): AIProvider | undefined {
+    return (["GEMINI", "GROQ", "OPENAI", "ANTHROPIC"] as const)
+      .find((provider) => this.registry.isConnected(provider));
+  }
+
   async complete(request: AIRequest): Promise<AIResponse> {
     const provider: AIProvider = request.provider ?? "GEMINI";
     const requestId = createRequestId();
