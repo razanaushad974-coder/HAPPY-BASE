@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import TenantContextSelector from "./tenant-context-selector";
 
 type VerifiedTenant = {
@@ -60,7 +60,7 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
   const refresh = useCallback(async () => {
     if (!tenant) {
       setMemories([]);
-      setMessage("Verify a workspace to access its durable memory.");
+      setMessage("Verify a workspace, then load its durable memory.");
       return;
     }
     setLoading(true);
@@ -76,10 +76,6 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
       setLoading(false);
     }
   }, [tenant, request]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   async function remember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -152,7 +148,7 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
           <button type="submit" disabled={!tenant || loading || !key.trim() || !value.trim()} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
             {loading ? "Working…" : "Save memory"}
           </button>
-          <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Refresh</button>
+          <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Load / refresh memory</button>
         </div>
       </form>
       <p role="status" aria-live="polite" className={`mt-3 text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
