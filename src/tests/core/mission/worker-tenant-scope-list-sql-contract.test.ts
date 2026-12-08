@@ -50,16 +50,16 @@ assert(!/grant execute on function private\.happy_worker_list_authorized_tenant_
 assert(/each later scheduler RPC independently revalidates the tenant scope/i.test(sql + grants),
   "Tenant scope discovery must remain a scheduling hint, not authorization.");
 
-assert(/create role happy_worker_dispatch[\\s\\S]*?nologin noinherit nosuperuser/i.test(dispatchRole),
+assert(/create role happy_worker_dispatch[\s\S]*?nologin noinherit nosuperuser/i.test(dispatchRole),
   "The dispatch role must be pre-provisioned as a restricted NOLOGIN role.");
-assert(/grant execute on function private\\.happy_worker_claim_mission_task/i.test(dispatchRole) &&
-  /grant execute on function private\\.happy_worker_claim_execution_invocation/i.test(dispatchRole) &&
-  /grant execute on function private\\.happy_worker_lookup_execution_invocation/i.test(dispatchRole) &&
-  /grant execute on function private\\.happy_worker_get_tenant_record/i.test(dispatchRole),
+assert(/grant execute on function private\.happy_worker_claim_mission_task/i.test(dispatchRole) &&
+  /grant execute on function private\.happy_worker_claim_execution_invocation/i.test(dispatchRole) &&
+  /grant execute on function private\.happy_worker_lookup_execution_invocation/i.test(dispatchRole) &&
+  /grant execute on function private\.happy_worker_get_tenant_record/i.test(dispatchRole),
   "The role must receive the fixed CONTROL, VERIFY, and PERSIST RPC surface.");
-assert(/has_table_privilege\\('happy_worker_dispatch',[\\s\\S]*?public\\.happy_tenant_records/i.test(dispatchRole),
+assert(/has_table_privilege\('happy_worker_dispatch',[\s\S]*?public\.happy_tenant_records/i.test(dispatchRole),
   "The role must be verified to have no direct tenant-record table access.");
-assert(/happy_worker_execution_capability_allowed[\\s\\S]*?execute/i.test(dispatchRole),
+assert(/happy_worker_execution_capability_allowed[\s\S]*?execute/i.test(dispatchRole),
   "Internal capability predicate access must remain explicitly denied.");
 
 console.log("Worker tenant scope discovery and dispatch-role SQL contract: PASS");
