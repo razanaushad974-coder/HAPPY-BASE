@@ -47,6 +47,12 @@ export class AIGateway {
     this.anthropic = new AnthropicAdapter(options.anthropic);
   }
 
+  isConfigured(provider?: AIProvider): boolean {
+    return provider
+      ? this.registry.isConnected(provider)
+      : this.registry.list().some((item) => item.provider !== "LOCAL" && item.status === "CONNECTED");
+  }
+
   async complete(request: AIRequest): Promise<AIResponse> {
     const provider: AIProvider = request.provider ?? "GEMINI";
     const requestId = createRequestId();
