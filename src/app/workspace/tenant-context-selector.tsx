@@ -36,8 +36,9 @@ export default function TenantContextSelector() {
 
     const organization = organizationName.trim();
     const workspace = workspaceName.trim();
-    if (organization.length < 2 || organization.length > 120 ||
-        workspace.length < 2 || workspace.length > 120) {
+    const openExisting = organization.length === 0 && workspace.length === 0;
+    if (!openExisting && (organization.length < 2 || organization.length > 120 ||
+        workspace.length < 2 || workspace.length > 120)) {
       setError(true);
       setMessage("Organization and workspace names must each contain 2–120 characters.");
       return;
@@ -144,14 +145,12 @@ export default function TenantContextSelector() {
       <div className="mt-5 rounded-xl border border-cyan-200/15 bg-cyan-300/[0.035] p-4">
         <h3 className="text-sm font-semibold text-white">Create or open your first workspace</h3>
         <p className="mt-1 text-xs leading-5 text-slate-400">
-          Your signed-in Supabase identity is used automatically. New users receive one organization and one founder-owned workspace; users with an existing active membership are returned to that scope. No IDs are accepted from this form.
+          Your signed-in Supabase identity is used automatically. New users enter both names to create one founder-owned workspace. If you already have an active workspace, leave both fields blank to open it. No IDs are accepted from this form.
         </p>
         <form onSubmit={bootstrap} className="mt-4 grid gap-3 md:grid-cols-2">
           <label className="block text-xs font-medium text-slate-300">
             Organization name
             <input
-              required
-              minLength={2}
               maxLength={120}
               autoComplete="organization"
               value={organizationName}
@@ -163,8 +162,6 @@ export default function TenantContextSelector() {
           <label className="block text-xs font-medium text-slate-300">
             Workspace name
             <input
-              required
-              minLength={2}
               maxLength={120}
               autoComplete="off"
               value={workspaceName}
