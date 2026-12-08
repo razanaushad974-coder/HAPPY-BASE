@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 26-migration chain orders execution-capability enforcement before the
-# restricted NOLOGIN dispatch-role RPC grants.
+# The 26-migration chain orders authenticated tenant bootstrap, execution-
+# capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
