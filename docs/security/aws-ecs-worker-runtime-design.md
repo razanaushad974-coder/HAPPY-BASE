@@ -45,7 +45,7 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 ## Worker process and ECS packaging
 
-- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, AWS ECS/PostgreSQL runtime composition, HAPPY MissionOrchestrator adapter, and SIGTERM/SIGINT process runner now exist on the isolated PR branch. A server-only executable entrypoint that supplies the real tenant-persistence and approved idempotent execution provider, Docker image, and ECS task definition remain unimplemented.
+- The AWS SigV4 identity client, TLS-verifying postgres.js pool adapter, AWS ECS/PostgreSQL runtime composition, HAPPY MissionOrchestrator adapter, SIGTERM/SIGINT process runner, and `PostgresWorkerTenantPersistenceAdapter` are implemented. The runtime constructs tenant persistence from the same principal-verified session provider used by the broker and invocation ledger. The five SECURITY DEFINER RPCs remain a reviewed SQL candidate (not an ordered migration); a disposable local Supabase integration now provisions a test-only worker LOGIN and verifies real `session_user`, exact RPC grants, tenant isolation, CAS concurrency, revocation, and direct-table denial. A server-only executable entrypoint that supplies the real approved idempotent execution provider, Docker image, and ECS task definition remain unimplemented.
 - The process runner converts SIGTERM/SIGINT to AbortSignal, stops polling, lets the bounded current iteration settle, then closes the pool in `finally`.
 - Preserve the existing bounded polling, failure backoff, tenant-scope rotation, outbox-first recovery, lease fencing, invocation ledger, and reconciliation behavior.
 - Add a multi-stage non-root Docker image, pinned runtime/base image, health/startup checks, and a minimal ECS task definition.
@@ -70,7 +70,7 @@ Implement a separate AWS identity provider behind the existing TrustedWorkerIden
 
 Do not create hosted PostgreSQL roles, grants, schemas, or migrations; do not provision AWS policies, task definitions, services, secrets, or network resources; and do not deploy or merge until:
 
-- implementation and lockfile changes are reviewed; the SigV4 STS and postgres.js adapters have disposable tests; the executable host entrypoint and Docker/ECS packaging remain open;
+- implementation and lockfile changes are reviewed; the SigV4 STS, postgres.js, and tenant-persistence adapters have disposable tests; the server-only executable host entrypoint and Docker/ECS packaging remain open;
 - all unit, integration, typecheck, lint, build, and security tests pass;
 - the exact hosted schema and role/grant model have been read-only audited;
 - a dedicated LOGIN is provisioned through an explicitly approved change;
