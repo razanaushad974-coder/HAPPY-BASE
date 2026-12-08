@@ -31,7 +31,16 @@ export class AIGateway {
         }
       : registryOrOptions;
 
-    this.registry = options.providerRegistry ?? new AIProviderRegistry();
+    this.registry = options.providerRegistry ?? new AIProviderRegistry({
+      geminiApiKey: options.gemini?.apiKey,
+      geminiModel: options.gemini?.defaultModel,
+      groqApiKey: options.groq?.apiKey,
+      groqModel: options.groq?.defaultModel,
+      openaiApiKey: options.openai?.apiKey,
+      openaiModel: options.openai?.defaultModel,
+      anthropicApiKey: options.anthropic?.apiKey,
+      anthropicModel: options.anthropic?.defaultModel,
+    });
     this.gemini = new GeminiAdapter(options.gemini);
     this.groq = new CompatibleChatAdapter({ provider: "GROQ", ...options.groq });
     this.openai = new CompatibleChatAdapter({ provider: "OPENAI", ...options.openai });
