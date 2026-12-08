@@ -171,7 +171,7 @@ function createAwsStsWorkerIdentityProvider(
     !Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > 300 ||
     !Array.isArray(config.capabilities) || config.capabilities.length === 0 ||
     new Set(config.capabilities).size !== config.capabilities.length ||
-    !config.capabilities.includes("CONTROL") || !config.capabilities.includes("VERIFY")
+    !config.capabilities.includes("CONTROL") || !config.capabilities.includes("VERIFY") || !config.capabilities.includes("PERSIST")
   ) throw new TypeError("AWS_STS_WORKER_IDENTITY_POLICY_INVALID");
 
   const policy: TrustedWorkerIdentityPolicy = {
