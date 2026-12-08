@@ -86,10 +86,16 @@ BEGIN
 END;
 $list$;
 
+-- PostgreSQL requires the target owner to have CREATE on the containing
+-- schema during ownership transfer. Grant it only inside this transaction.
+GRANT CREATE ON SCHEMA public TO happy_tenant_scope_rpc_owner;
+
 ALTER FUNCTION public.happy_get_tenant_record(uuid,uuid,text,text)
   OWNER TO happy_tenant_scope_rpc_owner;
 ALTER FUNCTION public.happy_list_tenant_records(uuid,uuid,text,integer)
   OWNER TO happy_tenant_scope_rpc_owner;
+
+REVOKE CREATE ON SCHEMA public FROM happy_tenant_scope_rpc_owner;
 
 REVOKE ALL ON FUNCTION public.happy_get_tenant_record(uuid,uuid,text,text)
   FROM PUBLIC, anon, service_role;
