@@ -11,7 +11,7 @@ An authenticated AWS STS caller-identity request succeeded in `ap-southeast-2` u
 ## Existing resources discovered
 
 - ECS cluster `happy-staging-worker`: ACTIVE; 0 running tasks, 0 pending tasks, 0 active services.
-- ECR repository `happy-staging-worker`: immutable tags, scan-on-push enabled, AES256 encryption; currently contains no images.
+- ECR repository `happy-staging-worker`: immutable tags, scan-on-push enabled, AES256 encryption; one staging worker image is now published (tag `84c25c98d08a32f3d460f3bd9cb2a6cc7343181d`, digest `sha256:1c31ad0947357f8cc2630e1ff5bf77dabccc4a9a75f8f5be7c30df7522cbd09f`, approximately 194 MB).
 - CloudWatch log group `/happy/staging/worker`: exists with 30-day retention.
 - `HAPPYStagingTaskExecutionRole`: ECS task execution trust; `AmazonECSTaskExecutionRolePolicy` attached.
 - `HAPPYStagingWorkerTaskRole`: ECS task trust; no attached or inline policies.
@@ -23,14 +23,14 @@ An authenticated AWS STS caller-identity request succeeded in `ap-southeast-2` u
 
 - Created dedicated security group `happy-staging-worker-egress` (`sg-020d8b5b34c74159c`) in the existing VPC. Verified it has no ingress rules and no egress rules (default allow-all egress was immediately revoked). It is a default-deny placeholder and is not attached to any resource.
 - Created the GitHub Actions OIDC provider and role `HAPPYStagingGitHubEcrPublisherRole`. CloudTrail revealed GitHub's immutable subject format includes owner/repository numeric IDs; the role trust now matches the exact observed subject for this repository and staging branch `agent/happy-multi-provider-ai-20261208`.
-- The role's inline policy grants ECR authorization and repository-scoped push/manifest-verification actions only on `happy-staging-worker`.
-- Added `.github/workflows/staging-worker-ecr.yml` on the staging branch. It builds `Dockerfile.worker` and publishes an immutable commit-SHA tag to the isolated staging ECR repository. Initial run confirmed the worker image builds and isolated AWS OIDC authentication succeeds, but ECR manifest verification initially failed because `ecr:BatchGetImage` was missing. That repository-scoped permission has now been added; a fresh build/push run is pending verification.
+- The role's inline policy grants ECR authorization and repository-scoped push/manifest-verification actions only on `happy-staging-worker`. CloudTrail verified the exact GitHub immutable subject and the OIDC assume-role path now succeeds.
+- Added `.github/workflows/staging-worker-ecr.yml` on the staging branch. The successful run built `Dockerfile.worker`, authenticated to AWS using OIDC, and published the immutable commit-SHA image to isolated staging ECR. The first push attempt exposed a missing `ecr:BatchGetImage` permission; the permission was added only for the single staging repository, and the retry passed.
 
 No charge-bearing AWS resources were created during this audit.
 
 ## Activation blockers
 
-- No worker image is present in ECR. CI has validated a non-root worker image build, but the new publish workflow still needs one manual `workflow_dispatch` run from GitHub Actions on the staging branch.
+- Worker image is published and the staging image workflow completed successfully. The image has not been run as an ECS task or service.
 - No worker Secrets Manager values exist. The staging database connection secret and Gemini API key must be supplied through AWS Secrets Manager; do not place credentials in source control or chat.
 - No dedicated PostgreSQL LOGIN or real session-identity proof exists for `happy_worker_dispatch`.
 - Staging Supabase currently has zero organizations, workspaces, organization memberships, workspace memberships, worker principal registry rows, and worker tenant grant rows. A real authenticated founder onboarding flow must create canonical tenant records before any worker principal/grant is approved.
