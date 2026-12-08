@@ -77,11 +77,30 @@ async function main(): Promise<void> {
     constructor(_options: NodePostgresPoolOptions) { poolCreated += 1; }
     async connect() {
       return {
-        async query() {
-          return {
-            rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }],
-            rowCount: 1,
-          };
+        async query(sql: string) {
+          if (sql.includes("session_user::text")) {
+            return {
+              rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }],
+              rowCount: 1,
+            };
+          }
+          if (sql.includes("happy_worker_get_tenant_record")) {
+            return {
+              rows: [{
+                organization_id: "11111111-1111-4111-8111-111111111111",
+                workspace_id: "22222222-2222-4222-8222-222222222222",
+                user_id: "33333333-3333-4333-8333-333333333333",
+                entity_type: "PROJECT",
+                record_id: "runtime-check",
+                version: 1,
+                data: { title: "runtime persistence" },
+                created_at: "2026-12-08T00:00:00.000Z",
+                updated_at: "2026-12-08T00:00:00.000Z",
+              }],
+              rowCount: 1,
+            };
+          }
+          return { rows: [], rowCount: 0 };
         },
         release() {},
       } as unknown as PgClientLike;
@@ -93,6 +112,14 @@ async function main(): Promise<void> {
     const runtime = await createAwsEcsPostgresWorkerRuntime(FakePool, config);
     if (poolCreated !== 1 || poolClosed !== 0) throw new Error("Expected one live verified pool.");
     if (!runtime.tenantPersistence) throw new Error("AWS runtime did not wire worker tenant persistence.");
+    const persisted = await runtime.tenantPersistence.get({
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      userId: "33333333-3333-4333-8333-333333333333",
+    }, "PROJECT", "runtime-check");
+    if (persisted?.id !== "runtime-check" || persisted.version !== 1) {
+      throw new Error("AWS tenant persistence did not use the verified worker database session.");
+    }
     const identity = await runtime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
     if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
     await runtime.close();
