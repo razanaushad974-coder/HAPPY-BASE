@@ -42,6 +42,7 @@
 ## Required gates
 
 - This chain is a faithful CLI-generated staging candidate, not a declaration that the SQL is safe to deploy.
-- All 22 original migrations passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
+- The original 22-migration chain passed clean replay on the isolated local Supabase PostgreSQL 17 stack; committed SHA-256 checksums and real Supabase Auth JWT tenant-isolation tests passed in the same workflow. This is local CI evidence only, not hosted staging approval.
+- Migration 0023 is newly added and has NOT yet passed clean replay or its updated LOGIN integration harness. Treat it as a candidate until the new CI run succeeds; do not apply it to hosted staging before that gate.
 - Real Supabase Auth JWT tenant-isolation tests now pass on the disposable local Supabase stack (migration replay run #15). Hosted Supabase JWT validation and hosted worker LOGIN/pooler `session_user` identity verification remain outstanding.
 - No remote project is linked or mutated by this generator.
