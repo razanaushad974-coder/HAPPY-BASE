@@ -13,6 +13,7 @@ as $allowed$
  select p_worker_principal_id is not null
     and p_organization_id is not null and p_workspace_id is not null
     and p_user_id is not null
+    and p_execution_capability is not null
     and p_execution_capability = any(array[
       'CODE','FILE','API','BROWSER','SHELL','DATABASE','AI',
       'DEPLOYMENT','PUBLISH','AUTOMATION'
