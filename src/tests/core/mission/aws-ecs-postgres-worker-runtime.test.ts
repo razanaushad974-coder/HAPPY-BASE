@@ -92,6 +92,7 @@ async function main(): Promise<void> {
   await withEcsEnvironment(false, async () => {
     const runtime = await createAwsEcsPostgresWorkerRuntime(FakePool, config);
     if (poolCreated !== 1 || poolClosed !== 0) throw new Error("Expected one live verified pool.");
+    if (!runtime.tenantPersistence) throw new Error("AWS runtime did not wire worker tenant persistence.");
     const identity = await runtime.dependencies.identityProvider?.getVerifiedWorkerIdentity();
     if (identity?.status !== "VERIFIED") throw new Error("AWS runtime identity did not verify.");
     await runtime.close();
