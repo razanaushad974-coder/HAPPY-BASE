@@ -1,0 +1,33 @@
+import { createAiOnlyExecutionEngine } from "../execution/ai-only-worker-engine";
+import { createAwsEcsPostgresHappyWorker, runAwsEcsPostgresHappyWorkerProcess } from "./aws-ecs-postgres-happy-worker";
+import { createProductionAwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
+import { loadAwsEcsWorkerEnvironment } from "./aws-ecs-worker-environment";
+
+async function main(): Promise<void> {
+  const configuration = loadAwsEcsWorkerEnvironment();
+  const runtime = await createProductionAwsEcsPostgresWorkerRuntime(configuration.runtime);
+  const worker = createAwsEcsPostgresHappyWorker({
+    runtime,
+    executionEngine: createAiOnlyExecutionEngine(),
+    leaseMilliseconds: configuration.leaseMilliseconds,
+  });
+
+  const result = await runAwsEcsPostgresHappyWorkerProcess({
+    worker,
+    idleDelayMilliseconds: configuration.idleDelayMilliseconds,
+    maximumTenantScopesPerPoll: configuration.maximumTenantScopesPerPoll,
+    maximumConsecutiveFailures: 8,
+  });
+
+  if (result.reason !== "ABORTED") {
+    process.exitCode = 1;
+    console.error("HAPPY_ECS_WORKER_STOPPED", result.reason);
+  }
+}
+
+main().catch((error: unknown) => {
+  // Do not print raw error messages, connection strings, tokens, or secrets.
+  const category = error instanceof Error ? error.name : "UNKNOWN";
+  console.error("HAPPY_ECS_WORKER_FAILED_CLOSED", category);
+  process.exitCode = 1;
+});
