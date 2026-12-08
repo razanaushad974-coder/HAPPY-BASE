@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HAPPY AI
 
-## Getting Started
+HAPPY is being built as one intelligent system with a single identity, context, memory, planning and execution lifecycle.
 
-First, run the development server:
+**Product lifecycle:** Understand → Plan → Execute → Verify → Remember → Improve.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+This repository is an active development project. A module being present in source code does not mean its hosted credentials, database migrations, worker infrastructure, UI integration or end-to-end acceptance have been completed. The application must fail closed when required identity, tenant, approval, persistence or worker checks are unavailable.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Development status
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Next.js application shell and Supabase server-verified sign-in are present.
+- Founder dashboard and Workspace OS foundations are present.
+- Tenant-scoped persistence, mission orchestration, worker identity and recovery components have substantial source-level implementations and contract tests.
+- Gemini is the original AI provider integration.
+- Groq, OpenAI and Anthropic adapters are being added through the unified AI gateway in the development PR linked below.
+- Hosted worker activation, live provider smoke tests, staging SQL/RPC verification and full browser-to-database end-to-end acceptance remain environment-dependent gates.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Do not infer production readiness from a passing unit or contract test. Use the deployment and verification gates in this document.
 
-## Learn More
+## Requirements
 
-To learn more about Next.js, take a look at the following resources:
+- Node.js 20 or newer.
+- npm.
+- A Supabase project for authenticated application flows.
+- Credentials only for the AI providers you intend to enable.
+- PostgreSQL staging access and worker infrastructure only for the separately approved worker deployment process.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Local setup
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Clone the repository and check out the intended development branch.
+2. Install dependencies with `npm install`.
+3. Copy `.env.example` to `.env.local`.
+4. Fill in the Supabase public URL and publishable key.
+5. Add server-side provider keys for providers you are authorized to use.
+6. Start the application with `npm run dev`.
 
-## Deploy on Vercel
+Never commit `.env.local`, provider API keys, service-role credentials, database passwords, signing keys or worker tokens.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## AI provider configuration
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The gateway supports these provider identifiers:
+
+| Provider | Server-side key | Default model |
+|---|---|---|
+| Gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| Groq | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| OpenAI | `OPENAI_API_KEY` | `gpt-4.1-mini` |
+| Anthropic | `ANTHROPIC_API_KEY` | `claude-3-7-sonnet-latest` |
+
+Model defaults can be overridden with the corresponding `*_MODEL` variable. A request can select a provider explicitly. When omitted, the execution adapter selects the first configured provider in this order: Gemini, Groq, OpenAI, Anthropic.
+
+The registry's `CONNECTED` status means a non-empty credential is configured; it is not a live provider health check. Live connectivity must be verified by an approved smoke test in the target environment. The adapters use server-side keys and must not be called from browser code.
+
+## Verification commands
+
+- `npm run lint` — lint the project.
+- `npm run build` — build the Next.js application.
+- `npm run test:security` — run the security and contract-test suite, including the multi-provider AI adapter tests.
+
+Tests for the multi-provider adapters use an injected mock fetch implementation. They do not send live requests or validate real API credentials.
+
+## Safety and release gates
+
+1. Inspect changes and run the relevant tests on the development branch.
+2. Review database migrations and grants before applying them to any hosted database.
+3. Verify the authenticated user, exactly one authorized tenant scope, membership and RLS policies before tenant persistence.
+4. Require explicit approval for sensitive or external mutations.
+5. Verify worker identity, token audience/issuer, lease fencing, replay protection, retry and reconciliation behavior in staging.
+6. Run tenant-isolation, crash-recovery and end-to-end tests against an approved staging environment.
+7. Obtain explicit approval before production deployment, hosted database writes, worker activation, provider live smoke tests or infrastructure changes.
+
+## Development pull requests
+
+- Multi-provider gateway work: https://github.com/razanaushad974-coder/HAPPY-BASE/pull/18
+- Worker/runtime hardening: https://github.com/razanaushad974-coder/HAPPY-BASE/pull/17
+
+These pull requests are development work, not evidence of a completed production release. Review and merge only after their CI, code review and environment-specific acceptance gates pass.
