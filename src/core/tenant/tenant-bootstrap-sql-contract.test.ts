@@ -23,6 +23,9 @@ assert.doesNotMatch(
 assert.match(migration, /REVOKE ALL ON FUNCTION public\.happy_bootstrap_first_tenant\(text,text\)\s+FROM PUBLIC, anon, service_role/i);
 assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.happy_bootstrap_first_tenant\(text,text\)\s+TO authenticated/i);
 assert.match(migration, /CREATE OR REPLACE FUNCTION public\.list_authenticated_founder_tenants\(\)/i);
+assert.match(migration, /OWNER TO happy_founder_tenant_discovery_owner/i);
+assert.match(migration, /LIMIT 101/i);
+assert.match(migration, /private\.happy_current_authenticated_user_id\(\)/i);
 assert.match(migration, /om\.role='FOUNDER'/i);
 assert.match(migration, /om\.status='ACTIVE'[\s\S]*?o\.status='ACTIVE'[\s\S]*?wm\.status='ACTIVE'[\s\S]*?w\.status='ACTIVE'/i);
 assert.match(migration, /REVOKE ALL ON FUNCTION public\.list_authenticated_founder_tenants\(\)\s+FROM PUBLIC, anon, service_role/i);
