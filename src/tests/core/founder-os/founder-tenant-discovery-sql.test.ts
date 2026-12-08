@@ -7,14 +7,14 @@ function assert(condition: boolean, message: string): asserts condition {
 
 const sql = readFileSync(resolve(
   process.cwd(),
-  "supabase/drafts/20261204_authenticated_founder_tenant_discovery_candidate.sql",
+  "supabase/migrations/20261208180000_0024_authenticated_tenant_bootstrap.sql",
 ), "utf8");
 
 assert(/function public\.list_authenticated_founder_tenants\(\)/i.test(sql),
   "Discovery must expose a zero-argument RPC; callers cannot supply a principal.");
-assert(/auth\.uid\(\)/i.test(sql),
-  "The authenticated Supabase JWT must be the sole principal source.");
-assert(/upper\(btrim\(om\.role\)\) = 'FOUNDER'/i.test(sql),
+assert(/private\.happy_current_authenticated_user_id\(\)/i.test(sql),
+  "The authenticated Supabase JWT must be the sole principal source through the canonical helper.");
+assert(/om\.role='FOUNDER'/i.test(sql),
   "Only the exact normalized FOUNDER organization role may be discovered.");
 assert(/om\.status = 'ACTIVE'/i.test(sql) && /wm\.status = 'ACTIVE'/i.test(sql),
   "Both active organization and workspace memberships are required.");
