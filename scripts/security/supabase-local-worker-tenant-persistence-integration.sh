@@ -203,14 +203,15 @@ PY
 )"
 
 # Mission-task claim must fail closed and transactionally roll back status/lease changes.
-set +e
-psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 \
+if psql "$WORKER_DB_URL" -X -v ON_ERROR_STOP=1 \
   -v principal_id="$principal_id" -v org_id="$org_id" -v workspace_id="$workspace_id" \
   -v user_id="$user_id" -v mission_id="$mission_id" -v task_id="$task_id" \
   -v owner_id="$owner_id" -c "SELECT * FROM private.happy_worker_claim_mission_task('$principal_id','$org_id','$workspace_id','$user_id','$mission_id','$task_id','$owner_id',60000)" \
-  >"$tmp_dir/mission-denied.out" 2>"$tmp_dir/mission-denied.err"
-mission_denied_status=$?
-set -e
+  >"$tmp_dir/mission-denied.out" 2>"$tmp_dir/mission-denied.err"; then
+  mission_denied_status=0
+else
+  mission_denied_status=$?
+fi
 if [[ "$mission_denied_status" -eq 0 ]] || ! grep -q "WORKER_EXECUTION_CAPABILITY_DENIED" "$tmp_dir/mission-denied.err"; then
   echo "Mission claim did not reject unsupported AI capability." >&2
   cat "$tmp_dir/mission-denied.err" >&2
