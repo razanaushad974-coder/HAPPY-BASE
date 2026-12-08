@@ -102,3 +102,10 @@ Read-only post-apply catalog verification confirmed:
 Post-migration Supabase issue checks still report eight authenticated-callable user-facing SECURITY DEFINER RPC warnings and five multiple-permissive-policy performance warnings on CONTROL/VERIFY worker-owner paths. These pre-existing findings remain open for separate review; the project is not described as warning-free. The new migration did not add public/API execution privileges to worker-only RPCs.
 
 **Activation remains blocked:** no dedicated PostgreSQL worker LOGIN or secret, no operator-approved principal/tenant grant, no direct/pooler `session_user` proof, no ECR image, ECS task definition/service, or worker task has been provisioned. No live AI provider call has been made. Production remains untouched.
+
+
+## Worker container source and build validation — 2026-12-08
+
+The PR branch now includes a staging-only environment parser and executable entrypoint (`src/core/mission/aws-ecs-worker-environment.ts`, `src/core/mission/aws-ecs-entrypoint.ts`), a non-root multi-stage `Dockerfile.worker`, and `Dockerfile.worker.dockerignore`. The entrypoint pins `CONTROL`, `VERIFY`, `AI`, and internal `PERSIST` capabilities in code, requires the dedicated `happy_worker_dispatch` database identity, enforces staging-only mode and PostgreSQL port 5432 (direct/session-mode route), and requires ECS task-role credentials, a TLS CA certificate, and the Gemini secret. Static AWS credentials and arbitrary capability overrides are rejected.
+
+Container validation workflow #48069656647 completed successfully: the image built without publishing, and the image inspection confirmed runtime user `node` and the expected TypeScript entrypoint. No ECR push, ECS task definition, ECS service, or worker task was created. The Node 22 base image digest still requires pinning before production use.
