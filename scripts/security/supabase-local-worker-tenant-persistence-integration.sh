@@ -61,13 +61,13 @@ INSERT INTO private.happy_worker_principal_registry(
 ) VALUES (
   :'principal_id','happy_worker_dispatch','https://worker.test',
   'happy-worker-dispatch','happy-worker-staging','staging',
-  ARRAY['DATABASE']::text[],true,clock_timestamp()
+  ARRAY['PERSIST']::text[],true,clock_timestamp()
 );
 INSERT INTO private.happy_worker_tenant_grants(
   worker_principal_id,organization_id,workspace_id,user_id,capabilities,enabled
 ) VALUES (
   :'principal_id',:'org_id',:'workspace_id',:'user_id',
-  ARRAY['DATABASE']::text[],true
+  ARRAY['PERSIST']::text[],true
 );
 SQL
 
@@ -263,13 +263,13 @@ outbox_dispatched="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
   exit 1
 }
 
-# Restore the DATABASE capability for the independent tenant-persistence RPC tests.
+# Restore the PERSIST capability for the independent tenant-persistence RPC tests.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
 UPDATE private.happy_worker_principal_registry
-   SET capabilities=ARRAY['DATABASE']::text[]
+   SET capabilities=ARRAY['PERSIST']::text[]
  WHERE worker_principal_id=:'principal_id';
 UPDATE private.happy_worker_tenant_grants
-   SET capabilities=ARRAY['DATABASE']::text[]
+   SET capabilities=ARRAY['PERSIST']::text[]
  WHERE worker_principal_id=:'principal_id';
 SQL
 
@@ -429,10 +429,10 @@ UPDATE private.happy_worker_principal_registry
    SET enabled = true, capabilities = ARRAY['CONTROL']::text[]
  WHERE worker_principal_id = :'principal_id';
 SQL
-expect_denied "missing DATABASE capability" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
+expect_denied "missing PERSIST capability" -c "SELECT private.happy_worker_get_tenant_record('$org_id','$workspace_id','$user_id','PROJECT','$record_id')"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v principal_id="$principal_id" <<'SQL'
 UPDATE private.happy_worker_principal_registry
-   SET capabilities = ARRAY['DATABASE']::text[]
+   SET capabilities = ARRAY['PERSIST']::text[]
  WHERE worker_principal_id = :'principal_id';
 SQL
 expect_denied "direct table read" -c "SELECT count(*) FROM public.happy_tenant_records"
