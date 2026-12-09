@@ -7,6 +7,19 @@
 **Activation date:** 2026-12-08  
 **Production:** untouched
 
+## Latest verified state — 2026-12-09 (supersedes prior AWS/worker statements below)
+
+- PR #18 remains **open, Draft, unmerged** at head `70725fa19ce53b603c797f284396d2f3b0b6a1dd`. GitHub Actions run #48239950095 completed successfully: lint, TypeScript, security/contract tests, and production build all passed.
+- The staging worker image **has been published** to ECR repository `happy-staging-worker` in `ap-southeast-2`. Verified digest: `sha256:1c31ad0947357f8cc2630e1ff5bf77dabccc4a9a75f8f5be7c30df7522cbd09f`; image size 194,387,335 bytes. This supersedes earlier statements that the image was not published.
+- ECS cluster `happy-staging-worker` is ACTIVE, but read-only verification found **zero ECS services, zero task definitions, zero running tasks, and zero pending tasks**. No worker has been deployed or started.
+- Dedicated security group `sg-020d8b5b34c74159c` has no ingress and no egress rules (default deny). The VPC has no NAT Gateway; its main route table has an Internet Gateway default route. The worker SG currently prevents network egress, intentionally.
+- `HAPPYStagingWorkerTaskRole` has no attached or inline IAM policies. `HAPPYStagingTaskExecutionRole` has a narrowly scoped inline `secretsmanager:GetSecretValue` policy for `happy/staging/worker/*`. A Secrets Manager inventory check was denied by an AWS Organizations service control policy, so secret existence was **not** verified in this audit.
+- The Supabase staging catalog was rechecked read-only: both `happy_worker_dispatch` and `happy_tenant_scope_rpc_owner` remain `NOLOGIN`. The dedicated worker LOGIN, password, principal registry row, and tenant grant still do not exist. No Auth user or canonical organization/workspace/membership has been provisioned.
+- The worker environment loader requires staging identity fields, ECS task-role credentials, `HAPPY_DB_HOST/PORT/NAME/USER/PASSWORD/TLS_CA_CERTIFICATE`, and `GEMINI_API_KEY`; it pins the database user to `happy_worker_dispatch`, database to `postgres`, port to 5432, and rejects static AWS credentials. Do not create a task definition until every required value is securely provisioned and verified.
+- The staging Supabase project is in Tokyo (`ap-northeast-1`), while AWS worker resources are in Sydney (`ap-southeast-2`). Any network design must account for cross-region connectivity, TLS, and transfer cost. No NAT, proxy, broad egress, or other recurring-cost network resource was created.
+- The current Secrets Manager inventory remains unknown because of the explicit SCP deny. Do not infer that no secrets exist from this failed inventory call.
+- Production, main branch, and PR merge remain untouched. The approved recurring-cost ceiling remains ₹1,000/month; no new charge-bearing worker service or network path has been activated.
+
 ## Latest verified state — 2026-12-08 (supersedes earlier snapshots below)
 
 - Hosted staging migration history now contains **30 entries**: 22 ordered canonical migrations, three earlier additive migrations, and ordered migrations 0023–0027.
