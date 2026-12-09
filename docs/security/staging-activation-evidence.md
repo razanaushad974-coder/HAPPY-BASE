@@ -1,3 +1,17 @@
+## Execution-request membership revocation hardening — 2026-12-09
+
+A further read-only inspection found that `resolve_authenticated_execution_request(text)` bound a lookup to `executor_user_id = auth.uid()` but did not re-check the executor's current organization and workspace membership. This could leave a revoked member able to retrieve their own historical request payload.
+
+- Added source migration `20261209120000_0028_execution_request_membership_recheck.sql` and a SQL contract test on the isolated staging PR branch.
+- Applied the additive migration to isolated Supabase staging as `execution_request_membership_recheck`.
+- The resolver now calls `happy_lock_active_tenant_scope(r.organization_id, r.workspace_id)`, which checks active organization, workspace, organization membership, and workspace membership under share locks.
+- Granted EXECUTE on that scope-lock helper only to the resolver's existing dedicated NOLOGIN function-owner role `happy_execution_request_create_rpc_owner`; no grant was made to PUBLIC, anon, or service_role.
+- Post-migration catalog verification: resolver remains SECURITY DEFINER with fixed `search_path=pg_catalog`; owner remains `happy_execution_request_create_rpc_owner`; authenticated EXECUTE is true; anon and service_role EXECUTE are false; resolver owner can call the scope-lock helper.
+- GitHub Actions for commit `873057942d6881e0c4481f57383687ed479b4141` were observed in progress at verification time (HAPPY CI run #102, worker container validation #148, ECR publish workflow #8, and HAPPY CI push run #101). Do not record these as passing until completed.
+- No positive JWT test is possible yet because staging still has no real Auth user or tenant memberships. This migration's static/catalog checks do not replace real revoked-member and active-member JWT integration tests.
+
+This is an additive isolated-staging security hardening only. Production, main branch, PR merge, worker activation, and AWS recurring-cost resources remain untouched.
+
 ## Network and secret readiness recheck — 2026-12-09
 
 A further read-only AWS inspection completed successfully in account `388439401318`, region `ap-southeast-2`:
