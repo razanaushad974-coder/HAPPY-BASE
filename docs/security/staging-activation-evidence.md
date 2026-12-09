@@ -1,3 +1,15 @@
+## Read-only SECURITY DEFINER function review — 2026-12-09
+
+A fresh catalog/function-definition audit was run against hosted isolated staging (PostgreSQL 17.12); no database writes or ACL changes were made.
+
+- The public schema contains 18 SECURITY DEFINER functions in the inspected catalog. Twelve are executable by `authenticated`; the other six worker dispatch/reconciliation functions are owned/granted to the database administrator only and are not executable by `anon`, `authenticated`, or `service_role`.
+- All 12 authenticated-callable functions have explicit ACLs granting EXECUTE to `authenticated` and their dedicated NOLOGIN function-owner role; catalog privilege checks returned false for `anon` and `service_role`. All inspected public SECURITY DEFINER functions pin `search_path=pg_catalog`.
+- The shared private `happy_current_authenticated_user_id()` helper returns `auth.uid()` and is not directly executable by API roles. `happy_lock_active_tenant_scope()` is likewise not directly executable by API roles; its body checks the authenticated UID, active organization, active workspace, active organization membership, and active workspace membership while taking share locks.
+- Tenant-record create/read/list/update/delete RPCs bind records to the authenticated UID and call the locked tenant-scope check. Execution-request creation checks caller identity, active tenant scope, same-user mission/task ownership and task-to-mission binding, and creates a pending high-risk founder-approval request. Approval requires a different active founder/admin/owner with active organization and workspace membership. First-tenant bootstrap requires a real authenticated UID and refuses to bypass any prior revoked/incomplete membership.
+- Worker-only claim/heartbeat/outcome/reconciliation RPCs are not API-callable; their ACLs are restricted to the database administrator in the current staging catalog. This is not evidence that the worker can log in: `happy_worker_dispatch` remains NOLOGIN.
+- **Residual authorization review item:** `resolve_authenticated_execution_request(text)` binds lookup to `executor_user_id=auth.uid()`, but its definition does not re-check current active organization/workspace membership. Consider whether revoked members should retain read access to their own historical execution request payloads; decide and test before activation. No change was made without a product/security decision.
+- This is a static catalog/body review only. It does not replace positive and negative tests with real Supabase Auth JWTs, real tenant memberships, or a dedicated worker LOGIN. The 12 Security Advisor warnings therefore remain open, and staging is not declared warning-free.
+
 # HAPPY isolated staging activation evidence
 
 **Environment:** isolated staging only  
