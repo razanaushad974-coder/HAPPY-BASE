@@ -1,3 +1,13 @@
+## Final worker activation gate recheck — 2026-12-09
+
+After the CI and ECR image publication completed, a fresh read-only AWS check confirmed:
+- ECS cluster `happy-staging-worker` is ACTIVE but has 0 running tasks, 0 pending tasks and 0 active services.
+- No active task definition exists for the worker family.
+- No worker secret exists under `happy/staging/worker/`.
+- Dedicated worker security group `sg-020d8b5b34c74159c` still has zero ingress and zero egress rules.
+
+Therefore the immutable image is safely stored in ECR but cannot and must not be launched yet. Worker identity, secrets, destination-restricted network path, and a real founder-authenticated tenant scope remain activation gates. No production changes or additional recurring-cost AWS resources were made.
+
 ## Latest CI and immutable worker image verification — 2026-12-09
 
 - HAPPY CI run #102 for commit `873057942d6881e0c4481f57383687ed479b4141` completed successfully: lint, TypeScript, security/contract tests (including the membership-recheck SQL contract test), and production build all passed.
