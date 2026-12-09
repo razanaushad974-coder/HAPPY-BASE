@@ -1,3 +1,13 @@
+## Latest CI and immutable worker image verification — 2026-12-09
+
+- HAPPY CI run #102 for commit `873057942d6881e0c4481f57383687ed479b4141` completed successfully: lint, TypeScript, security/contract tests (including the membership-recheck SQL contract test), and production build all passed.
+- Worker container validation run #150 for commit `8de204a6ae0759439e3d82792249be4dac8538dc` completed successfully.
+- Isolated staging ECR publication run #9 completed successfully for commit `8de204a6ae0759439e3d82792249be4dac8538dc`.
+- Read-only ECR `DescribeImages` verified active immutable image tag `8de204a6ae0759439e3d82792249be4dac8538dc`, digest `sha256:0ee4c0ac382aed5f1c88f542e40f47c6ae26afc6b9e6f3f3b6b34533989f6738`, size 194,387,794 bytes, pushed 2026-12-09T07:26:35Z.
+- A second HAPPY CI run #105, which includes the same SQL contract test via the package-script update, had passed lint, TypeScript and security/contract tests; production build was still running at this evidence update.
+
+The ECR image is built and stored only. It has not been started as an ECS task; no worker service or task definition has been activated.
+
 ## Post-hardening migration ledger verification — 2026-12-09
 
 After applying `execution_request_membership_recheck`, both the Supabase migration API and a direct read-only query of `supabase_migrations.schema_migrations` returned **31 distinct hosted migration versions**, with latest hosted version `20261209072501`. The source migration chain still requires the documented reconciliation process before any CLI `db push`; this additive hosted migration does not authorize a bulk push.
