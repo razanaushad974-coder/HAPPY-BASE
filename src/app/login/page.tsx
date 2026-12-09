@@ -51,8 +51,11 @@ export default function LoginPage() {
       });
 
       if (authError) {
-        if (authError.status === 429 || authError.code === "over_email_send_rate_limit") {
-          setError("Too many sign-in email requests. Please wait for the countdown before trying again.");
+        if (authError.code === "over_email_send_rate_limit") {
+          setError("Supabase's built-in email service has reached its hourly sending limit. Do not keep retrying. Wait up to 1 hour, or configure custom SMTP for this staging project.");
+          setCooldownUntil(Date.now() + 60 * 60_000);
+        } else if (authError.status === 429) {
+          setError("Supabase is temporarily rate-limiting sign-in emails. Wait for the cooldown before trying once more.");
           setCooldownUntil(Date.now() + 60_000);
         } else {
           setError("Sign-in link could not be sent. Check the email and try again.");
