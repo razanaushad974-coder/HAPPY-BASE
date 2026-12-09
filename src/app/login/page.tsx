@@ -14,10 +14,6 @@ export default function LoginPage() {
   const [signInOrigin, setSignInOrigin] = useState("");
 
   useEffect(() => {
-    setSignInOrigin(window.location.origin);
-  }, []);
-
-  useEffect(() => {
     if (!cooldownUntil) return;
 
     const updateRemaining = () => {
@@ -35,6 +31,7 @@ export default function LoginPage() {
     event.preventDefault();
     if (pending || cooldownRemaining > 0) return;
 
+    setSignInOrigin(window.location.origin);
     setPending(true);
     setSent(false);
     setError("");
@@ -119,7 +116,7 @@ export default function LoginPage() {
           </p>
         )}
         <p className="mt-8 text-center text-xs leading-5 text-slate-500">
-          Sign-in environment: {signInOrigin || "checking…"}
+          Sign-in environment: {signInOrigin || "shown when you submit"}
         </p>
         <p className="mt-2 text-center text-xs leading-5 text-slate-500">
           Server-verified authentication. Workspace data remains unavailable until tenant access is connected.
