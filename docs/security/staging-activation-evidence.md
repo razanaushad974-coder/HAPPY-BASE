@@ -1,3 +1,16 @@
+## Network and secret readiness recheck — 2026-12-09
+
+A further read-only AWS inspection completed successfully in account `388439401318`, region `ap-southeast-2`:
+
+- The staging VPC has **zero VPC endpoints**. Its main route table has only the local route and an Internet Gateway default route; there is no NAT route.
+- The dedicated worker security group remains strict default-deny: zero ingress and zero egress permissions.
+- `SecretsManager.ListSecrets` succeeded and returned zero entries matching the HAPPY staging worker secret prefix.
+- No active ECS task definition exists for the worker family.
+- The execution role exists, but no secret values exist for it to retrieve. The task role remains without worker runtime permissions.
+- Consequently, there is currently no usable network path from an ECS task to the Tokyo Supabase PostgreSQL endpoint or Gemini HTTPS API. Adding broad Internet egress would violate the approved security boundary; adding a NAT Gateway would exceed the approved ₹1,000/month ceiling. No network or charge-bearing resource was created.
+
+This confirms the ECS task must remain stopped. A destination-restricted egress architecture and secure secrets provisioning must be designed and costed before deployment.
+
 ## Read-only SECURITY DEFINER function review — 2026-12-09
 
 A fresh catalog/function-definition audit was run against hosted isolated staging (PostgreSQL 17.12); no database writes or ACL changes were made.
