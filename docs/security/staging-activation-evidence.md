@@ -1,3 +1,9 @@
+## Post-hardening migration ledger verification — 2026-12-09
+
+After applying `execution_request_membership_recheck`, both the Supabase migration API and a direct read-only query of `supabase_migrations.schema_migrations` returned **31 distinct hosted migration versions**, with latest hosted version `20261209072501`. The source migration chain still requires the documented reconciliation process before any CLI `db push`; this additive hosted migration does not authorize a bulk push.
+
+The GitHub branch now includes the migration, its SQL contract test, and registration of that test in `npm run test:security`. On the first CI pass after the SQL change, lint and TypeScript completed successfully and the security/contract suite was still running. The follow-up run for the package-script registration was queued at the time of this evidence update. Worker container validation and staging image publication were also still running; no completion is claimed here.
+
 ## Execution-request membership revocation hardening — 2026-12-09
 
 A further read-only inspection found that `resolve_authenticated_execution_request(text)` bound a lookup to `executor_user_id = auth.uid()` but did not re-check the executor's current organization and workspace membership. This could leave a revoked member able to retrieve their own historical request payload.
