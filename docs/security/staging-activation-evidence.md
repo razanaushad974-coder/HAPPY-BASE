@@ -9,7 +9,7 @@
 
 ## Latest verified state — 2026-12-09 (supersedes prior AWS/worker statements below)
 
-- PR #18 remains **open, Draft, unmerged** at head `c10ca2cfb28f66d24d560641679de41aeec158cf`. The code head immediately before this documentation-only commit (`70725fa19ce53b603c797f284396d2f3b0b6a1dd`) passed GitHub Actions run #48239950095 (lint, TypeScript, security/contract tests, production build). CI run #48241312500 for the documentation-only head was queued/in progress at the time of this update; its final result must be checked before claiming the current head passed.
+- PR #18 remains **open, Draft, unmerged** at head `6175113f4c827380977fbd551bfdaf397aca63f5`. GitHub Actions run #48241346381 for this exact head completed successfully: lint, TypeScript, security/contract tests, and production build all passed.
 - The staging worker image **has been published** to ECR repository `happy-staging-worker` in `ap-southeast-2`. Verified digest: `sha256:1c31ad0947357f8cc2630e1ff5bf77dabccc4a9a75f8f5be7c30df7522cbd09f`; image size 194,387,335 bytes. This supersedes earlier statements that the image was not published.
 - ECS cluster `happy-staging-worker` is ACTIVE, but read-only verification found **zero ECS services, zero task definitions, zero running tasks, and zero pending tasks**. No worker has been deployed or started.
 - Dedicated security group `sg-020d8b5b34c74159c` has no ingress and no egress rules (default deny). The VPC has no NAT Gateway; its main route table has an Internet Gateway default route. The worker SG currently prevents network egress, intentionally.
