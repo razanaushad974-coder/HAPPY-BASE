@@ -1,3 +1,39 @@
+# Current verified staging state — 2026-12-10 (supersedes older snapshots below)
+
+This is the current evidence snapshot for isolated staging only. It supersedes earlier statements in this file that migration 0030 was only a candidate, and any older CI/image/migration counts.
+
+## Source and CI
+
+- Staging branch: `agent/happy-multi-provider-ai-20261208`; verified branch HEAD: `eb18b82cc51448ee79326212c72b19ab1003589b`.
+- HAPPY CI run #138 (`48583843909`) completed **SUCCESS**: lint, TypeScript, security/contract tests, and production build passed.
+- Staging worker image workflow #18 (`48583843669`) completed **SUCCESS**: immutable commit image built and pushed to ECR. This is image publication only, not worker deployment.
+- ECR repository: `happy-staging-worker`, region `ap-southeast-2`; tag `eb18b82cc51448ee79326212c72b19ab1003589b`; digest `sha256:3cca4d4708be976c4e0099be4533ae4dd678a2046df4f82e89c9d6b77a33f27`.
+- No PR merge, main-branch change, or production deployment is included in this evidence.
+
+## Hosted Supabase staging
+
+- Project: `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`), region `ap-northeast-1`, PostgreSQL 17.12.
+- Read-only migration ledger verification returned **33 entries**. Latest recorded migration is `20261210154610 / protect_system_records_from_generic_mutation_0030`. Migration 0030 is applied to hosted isolated staging; it is not merely a source candidate.
+- Read-only row-count verification returned: organizations **0**, workspaces **0**, organization memberships **0**, workspace memberships **0**, worker principal registry **0**, worker tenant grants **0**, and dedicated `happy_worker_dispatch` LOGIN roles **0**.
+- No founder tenant or membership, worker LOGIN, worker principal, or tenant grant was created by this verification.
+- A real founder-authenticated onboarding session and tenant scope are still required. Do not create synthetic tenant IDs or bootstrap using an administrator SQL identity.
+
+## Worker activation decision
+
+**BLOCKED — worker is not operational.** Do not register or start an ECS task until a real authenticated founder tenant exists, the dedicated LOGIN/principal/grants are provisioned through the reviewed staging-only sequence, the actual database `session_user` and `current_user` are verified, required secrets and least-privilege task permissions are configured, a restricted and cost-compliant network path is proven, and hosted tenant-isolation/approval/lease-fencing/crash-recovery acceptance tests pass.
+
+Previously recorded AWS staging evidence remains the last known infrastructure audit: no worker service/task definition was activated, the worker security group was default-deny, and required worker secrets and task-role permissions were absent. Re-run a read-only AWS inventory before any activation decision; do not treat the older AWS snapshot as a fresh Dec 10 audit.
+
+## External email/DNS prerequisite
+
+Resend domain verification for `auth.hpshuddhmasale.online` remains blocked pending publication of the four exact DNS records supplied to the founder in the active conversation. Do not repeatedly retry Supabase email during its rate-limit cooldown. No API key or SMTP secret should be placed in Git or chat.
+
+## Safety boundary
+
+All work in this snapshot is isolated staging. **Production remains untouched.** The approved AWS recurring-cost ceiling remains ₹1,000/month; do not add NAT or broad egress that violates that ceiling/security boundary.
+
+---
+
 ## Final worker activation gate recheck — 2026-12-09
 
 After the CI and ECR image publication completed, a fresh read-only AWS check confirmed:
