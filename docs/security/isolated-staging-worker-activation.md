@@ -10,7 +10,7 @@
 - Hosted Supabase staging migration ledger has 33 entries; migration `protect_system_records_from_generic_mutation_0030` is recorded as applied. Its two generic update/delete RPCs were read back: owner `happy_tenant_scope_rpc_owner`, SECURITY DEFINER, fixed `search_path=pg_catalog`, authenticated EXECUTE only (not anon/service_role), and reserved system-record types rejected.
 - Latest read-only row counts: organizations 0; workspaces 0; organization memberships 0; workspace memberships 0; worker principal registry 0; worker tenant grants 0; dedicated `happy_worker_dispatch` LOGIN roles 0.
 - A real founder-authenticated session and canonical tenant onboarding are still absent. Do not synthesize a tenant or run bootstrap under an administrator identity.
-- Last known AWS evidence showed no active worker task definition/service, no worker secret, no task-role runtime policy, and a default-deny worker security group. Re-run read-only AWS checks before any future activation; do not treat historical infrastructure inventory as a fresh check.
+- Fresh read-only AWS inventory on 2026-12-10 (account `388439401318`, region `ap-southeast-2`) confirmed ECS cluster `happy-staging-worker` is ACTIVE with 0 running tasks, 0 pending tasks, and 0 active services; `ListServices` returned 0 services; `ListTaskDefinitions` returned 0 active task definitions; Secrets Manager returned 0 secrets. This audit did not mutate AWS resources. The earlier security-group and task-role details remain historical evidence and must be rechecked before activation.
 - Resend verification for `auth.hpshuddhmasale.online` is still waiting on four DNS records in Name.com. No SMTP/API secret is committed to Git or chat.
 
 ## Remaining hard gates
@@ -30,7 +30,11 @@
 
 **Status: prepared, not activated.** This runbook is an operator procedure. No hosted Supabase project, AWS account, worker login, secret, or production resource is changed by this document.
 
-## Hard authorization gate
+## Historical generic authorization template — superseded
+
+The exact staging-only authorization was already supplied by the founder on 2026-12-08. The old template below is retained only as historical documentation; it is not a request for the founder to repeat approval. It does not authorize production changes or costs above the ₹1,000/month ceiling.
+
+### Historical template (do not require again)
 
 Do not provision AWS resources, create hosted database roles, apply SQL to hosted Supabase, deploy an ECS task/service, or change production unless the owner first supplies this exact authorization in the active conversation:
 
