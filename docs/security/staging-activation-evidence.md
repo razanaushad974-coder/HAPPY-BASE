@@ -16,6 +16,7 @@ This is the current evidence snapshot for isolated staging only. It supersedes e
 - Read-only migration ledger verification returned **33 entries**. Latest recorded migration is `20261210154610 / protect_system_records_from_generic_mutation_0030`. Migration 0030 is applied to hosted isolated staging; it is not merely a source candidate.
 - Read-only row-count verification returned: organizations **0**, workspaces **0**, organization memberships **0**, workspace memberships **0**, worker principal registry **0**, worker tenant grants **0**, and dedicated `happy_worker_dispatch` LOGIN roles **0**.
 - No founder tenant or membership, worker LOGIN, worker principal, or tenant grant was created by this verification.
+- Catalog read-back of `happy_update_tenant_record` and `happy_delete_tenant_record` confirmed both remain owned by `happy_tenant_scope_rpc_owner`, `SECURITY DEFINER`, fixed `search_path=pg_catalog`, executable by `authenticated`, and not executable by `anon` or `service_role`. Both reject generic update/delete for `VERIFICATION`, `VERIFICATION_REQUEST`, `EVIDENCE`, `APPROVAL`, and `AUDIT_EVENT` with `SYSTEM_RECORD_MUTATION_REQUIRES_TRUSTED_WORKFLOW`.
 - A real founder-authenticated onboarding session and tenant scope are still required. Do not create synthetic tenant IDs or bootstrap using an administrator SQL identity.
 
 ## Worker activation decision
