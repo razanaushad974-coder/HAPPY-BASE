@@ -216,3 +216,45 @@ Latest container validation workflow #48078019761 completed successfully: the im
 ## Canonical tenant bootstrap status — read-only check 2026-12-08
 
 The staging catalog check found **zero** rows in `private.organizations`, `private.workspaces`, `private.organization_memberships`, and `private.workspace_memberships`, in addition to zero worker principals and zero worker tenant grants. There is currently no canonical tenant/user scope to authorize. Do not fabricate UUIDs or seed a worker grant. The normal authenticated HAPPY onboarding/bootstrap flow must first create the canonical organization/workspace and memberships; only then can an operator approve a worker principal and narrowly scoped tenant grant.
+
+
+## Definitive staging readiness recheck — 2026-12-10
+
+This section supersedes earlier 2026-12-09 workflow and ECR statements where they conflict. It records the latest verified state; it does not authorize or claim worker activation.
+
+### Source CI and image
+- Source commit: `4927bdd37279c1f12c61d3c27684fe53f3627832`.
+- HAPPY CI run `48551873607`: completed **SUCCESS**.
+- Worker image workflow `48551861145`: completed **SUCCESS**.
+- Container validation `48551873995`: completed **SUCCESS**.
+- ECR repository `happy-staging-worker`, region `ap-southeast-2`.
+- Immutable image tag `4927bdd37279c1f12c61d3c27684fe53f3627832`; digest `sha256:7362d7002f6c6bffbaf46115f6cba56ab9f1a7c4af359e97a5bd7e2362d89fce`.
+- ECR scan for that exact digest: **COMPLETE**, zero findings, no severity counts.
+
+### Hosted Supabase staging
+Read-only verification of `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) found 31 migration-history entries. Activation prerequisites remain:
+- `happy_worker_dispatch` LOGIN role: 0.
+- Worker principal registry rows: 0.
+- Worker tenant-grant rows: 0.
+- Canonical organizations: 0.
+- Canonical workspaces: 0.
+No LOGIN, registry row, tenant grant, founder tenant, or membership was created during this recheck. A management SQL session is not evidence of the dedicated worker's real `session_user`.
+
+### AWS ECS, IAM, secrets, and network
+Read-only checks in account `388439401318`, region `ap-southeast-2`:
+- ECS cluster `happy-staging-worker` exists and is ACTIVE; no active worker task definition, service, or running task.
+- Dedicated worker security group `sg-020d8b5b34c74159c` has zero egress rules (default-deny).
+- `HAPPYStagingWorkerTaskRole` has no attached or inline policies.
+- `HAPPYStagingTaskExecutionRole` has ECS task execution managed policy and a Secrets Manager read policy scoped to `happy/staging/worker/*`.
+- No matching worker secret currently exists.
+- VPC has an Internet Gateway route but no verified restricted worker egress path. Do not replace default-deny with unrestricted egress.
+
+### Activation remains blocked
+The clean CI and scanned image are necessary but insufficient. Do not create a task definition or start ECS until:
+1. Founder completes authenticated staging onboarding; canonical organization, workspace, and memberships are independently verified.
+2. A restricted dedicated PostgreSQL LOGIN, principal registry entry, and exact tenant grants are provisioned through reviewed staging-only procedures; the real DB connection proves `session_user` and `current_user`.
+3. Required secrets are provisioned in Secrets Manager and least-privilege task execution access is verified.
+4. Worker task-role permissions and destination-restricted network egress are reviewed and tested.
+5. Hosted tenant isolation, approval, lease fencing, crash recovery, idempotency, reconciliation, and graceful shutdown acceptance tests pass.
+
+No production change, merge to `main`, or production deployment was made. The worker remains **NOT ACTIVATED**.
