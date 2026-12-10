@@ -41,6 +41,49 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [message, setMessage] = useState("Founder membership has not been verified for a workspace.");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [bootstrapLoading, setBootstrapLoading] = useState(false);
+  const [organizationName, setOrganizationName] = useState("HAPPY PERSON PRIVATE LIMITED");
+  const [workspaceName, setWorkspaceName] = useState("Founder Workspace");
+
+  async function bootstrapTenant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBootstrapLoading(true);
+    setError(false);
+    setMessage("Creating or verifying your first organization and workspace using your signed-in founder session…");
+    try {
+      const response = await fetch("/api/workspace/tenant-bootstrap", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationName, workspaceName }),
+      });
+      const payload = await response.json() as {
+        status?: string;
+        tenant?: { organizationId?: string; workspaceId?: string };
+      };
+      if (!response.ok || !payload.tenant?.organizationId || !payload.tenant.workspaceId) {
+        const messages: Record<string, string> = {
+          UNAUTHENTICATED: "Your founder session is not active. Sign in again and retry.",
+          TENANT_BOOTSTRAP_NOT_ALLOWED: "This account already has an incomplete or restricted tenant state. No new tenant was created; contact the project owner for review.",
+          TENANT_BOOTSTRAP_NAME_INVALID: "Enter valid organization and workspace names (2–120 characters).",
+          TENANT_BOOTSTRAP_NOT_YET_CONNECTED: "The authenticated tenant bootstrap service is not available yet.",
+        };
+        setError(true);
+        setMessage(messages[payload.status ?? ""] ?? "First-workspace setup could not be verified. No dashboard access was granted.");
+        return;
+      }
+      setOrganizationId(payload.tenant.organizationId);
+      setWorkspaceId(payload.tenant.workspaceId);
+      setMessage(payload.status === "TENANT_BOOTSTRAPPED" ? "Founder organization and workspace created securely. Refreshing access discovery…" : "Existing founder workspace verified. Refreshing access discovery…");
+      window.location.reload();
+    } catch {
+      setError(true);
+      setMessage("Could not reach the authenticated tenant setup service. No dashboard access was granted.");
+    } finally {
+      setBootstrapLoading(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -127,6 +170,26 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         <p className="text-[10px] font-bold tracking-[0.24em] text-cyan-200">FOUNDER DASHBOARD</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Aapka HAPPY control center, boss.</h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-400">Founder-only access is checked server-side against your verified Supabase identity and active organization/workspace membership. This screen does not fabricate mission counts, provider health or execution status.</p>
+
+        {!tenantOptions.length ? (
+          <section className="mt-8 rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.035] p-5 sm:p-7">
+            <p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">FIRST-TIME SETUP</p>
+            <h2 className="mt-2 text-lg font-semibold">Create your founder workspace</h2>
+            <p className="mt-2 max-w-3xl text-xs leading-6 text-slate-400">This uses your active Supabase sign-in session. HAPPY derives your user identity server-side, creates only your first canonical organization/workspace, and verifies membership before showing founder data. It does not accept user or tenant IDs from the browser.</p>
+            <form onSubmit={bootstrapTenant} className="mt-4 grid gap-3 md:grid-cols-2">
+              <label className="text-xs font-medium text-slate-300">Organization name
+                <input required minLength={2} maxLength={120} value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none focus:border-cyan-300/50" />
+              </label>
+              <label className="text-xs font-medium text-slate-300">Workspace name
+                <input required minLength={2} maxLength={120} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none focus:border-cyan-300/50" />
+              </label>
+              <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+                <button disabled={bootstrapLoading} className="h-11 rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-5 text-sm font-semibold text-cyan-100 disabled:opacity-50">{bootstrapLoading ? "Setting up…" : "Set up my founder workspace"}</button>
+                <p role="status" aria-live="polite" className={`text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
+              </div>
+            </form>
+          </section>
+        ) : null}
 
         <section className="mt-8 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
