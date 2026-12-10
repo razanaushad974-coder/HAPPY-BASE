@@ -258,3 +258,12 @@ The clean CI and scanned image are necessary but insufficient. Do not create a t
 5. Hosted tenant isolation, approval, lease fencing, crash recovery, idempotency, reconciliation, and graceful shutdown acceptance tests pass.
 
 No production change, merge to `main`, or production deployment was made. The worker remains **NOT ACTIVATED**.
+
+
+## Generic system-record mutation hardening candidate — 2026-12-10
+
+A read-only inspection of the 12 authenticated-callable SECURITY DEFINER RPC definitions found that migration 0029 blocked generic creation of VERIFICATION, VERIFICATION_REQUEST, EVIDENCE, APPROVAL, and AUDIT_EVENT records, while the existing generic update/delete RPCs only blocked the first three types. The latter gap could permit mutation or deletion of approval/audit records through generic CRUD.
+
+An additive source migration candidate, `20261210110000_0030_protect_system_records_from_generic_mutation.sql`, now applies the same five-type reserved-record denylist to generic update and delete, preserves the authenticated-only RPC ACL, and keeps trusted dedicated workflows as the write path. The SQL contract test was expanded and added to `npm run test:security`.
+
+**Candidate only:** migration 0030 has not been applied to hosted staging. The new CI run has not yet been observed; do not treat this change as validated until CI passes and the migration is reviewed/replayed in a disposable PostgreSQL 17 environment. Do not apply it to hosted staging until that validation and migration-history reconciliation are complete. Production remains untouched.
