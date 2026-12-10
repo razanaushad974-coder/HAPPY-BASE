@@ -1,3 +1,31 @@
+# Current operator status — 2026-12-10 (supersedes older pre-authorization notes below)
+
+**Status: staging worker prepared but NOT activated.** The founder explicitly authorized isolated staging provisioning on 2026-12-08. That authorization does not extend to production, broad network egress, or recurring-cost resources above the ₹1,000/month ceiling. Therefore the older generic authorization paragraph below is historical; the staging-only authorization is already on record.
+
+## Current verified checkpoints
+
+- Source branch `agent/happy-multi-provider-ai-20261208`; latest source commit at the code/image verification point: `eb18b82cc51448ee79326212c72b19ab1003589b`. Evidence-document updates follow that source commit and do not change application code.
+- HAPPY CI run #138 (`48583843909`) passed lint, TypeScript, security/contract tests, and production build.
+- Worker image workflow #18 (`48583843669`) passed and published immutable ECR image tag `eb18b82cc51448ee79326212c72b19ab1003589b`, digest `sha256:3cca4d4708be976c4e0099be4533ae4dd678a2046df4f82e89c9d6b77a33f27`. Image publication is not ECS deployment.
+- Hosted Supabase staging migration ledger has 33 entries; migration `protect_system_records_from_generic_mutation_0030` is recorded as applied. Its two generic update/delete RPCs were read back: owner `happy_tenant_scope_rpc_owner`, SECURITY DEFINER, fixed `search_path=pg_catalog`, authenticated EXECUTE only (not anon/service_role), and reserved system-record types rejected.
+- Latest read-only row counts: organizations 0; workspaces 0; organization memberships 0; workspace memberships 0; worker principal registry 0; worker tenant grants 0; dedicated `happy_worker_dispatch` LOGIN roles 0.
+- A real founder-authenticated session and canonical tenant onboarding are still absent. Do not synthesize a tenant or run bootstrap under an administrator identity.
+- Last known AWS evidence showed no active worker task definition/service, no worker secret, no task-role runtime policy, and a default-deny worker security group. Re-run read-only AWS checks before any future activation; do not treat historical infrastructure inventory as a fresh check.
+- Resend verification for `auth.hpshuddhmasale.online` is still waiting on four DNS records in Name.com. No SMTP/API secret is committed to Git or chat.
+
+## Remaining hard gates
+
+1. Publish the four previously supplied Name.com DNS records and verify the Resend domain.
+2. Complete real founder sign-in and staging tenant onboarding.
+3. Provision the dedicated PostgreSQL LOGIN, worker principal, and exact tenant grants only after the tenant exists; verify actual connection `session_user` and `current_user`.
+4. Securely provision required secrets and least-privilege task role permissions.
+5. Design and verify destination-restricted database/provider connectivity within the ₹1,000/month ceiling; no NAT Gateway or unrestricted egress.
+6. Pass hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, reconciliation, and shutdown tests before ECS activation.
+
+**Production remains untouched. Do not start ECS until every gate above has evidence.**
+
+---
+
 # Isolated staging activation runbook — HAPPY worker
 
 **Status: prepared, not activated.** This runbook is an operator procedure. No hosted Supabase project, AWS account, worker login, secret, or production resource is changed by this document.
