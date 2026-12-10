@@ -36,11 +36,7 @@ The exact staging-only authorization was already supplied by the founder on 2026
 
 ### Historical template (do not require again)
 
-Do not provision AWS resources, create hosted database roles, apply SQL to hosted Supabase, deploy an ECS task/service, or change production unless the owner first supplies this exact authorization in the active conversation:
-
-`I AUTHORIZE HAPPY ISOLATED STAGING ONLY — AWS PROVISIONING + HOSTED STAGING SUPABASE SQL/GRANTS + ECS WORKER DEPLOYMENT. PRODUCTION UNTOUCHED.`
-
-This approval is limited to isolated staging. It is not permission to merge or deploy production.
+The recorded 2026-12-08 authorization is limited to isolated staging provisioning, hosted staging SQL/grants, and staging ECS deployment after all security gates pass. It does not authorize production changes, merging to the production branch, unrestricted network egress, or recurring AWS costs above ₹1,000/month.
 
 ## Preconditions
 
