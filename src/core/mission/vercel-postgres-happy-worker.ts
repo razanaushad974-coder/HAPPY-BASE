@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
+import type { ExecutionEngine } from "../execution/engine";
+import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import type { TenantScope } from "../state/types";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
@@ -27,10 +29,14 @@ import { MissionOrchestrator } from "./orchestrator";
 export function createVercelPostgresHappyWorker(input: {
   readonly runtime: VercelPostgresWorkerRuntimeConfig;
   readonly tenantPersistence: AsyncTenantPersistenceAdapter;
-  readonly provider: IdempotentDispatchProvider;
+  readonly executionEngine?: ExecutionEngine;
+  readonly provider?: IdempotentDispatchProvider;
   readonly reconciliationProvider?: ProviderStatusReader;
   readonly leaseMilliseconds?: number;
 }) {
+  if (!!input.executionEngine === !!input.provider) {
+    throw new TypeError("Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider.");
+  }
   const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
   if (!Number.isSafeInteger(leaseMilliseconds) ||
       leaseMilliseconds < 5_000 || leaseMilliseconds > 300_000) {
@@ -39,32 +45,59 @@ export function createVercelPostgresHappyWorker(input: {
 
   const dependencies = createVercelPostgresWorkerRuntimeDependencies(input.runtime);
   const orchestrator = new MissionOrchestrator(dependencies);
+  const resolveProvider = (workerScope: WorkerTenantScope) => {
+    if (input.executionEngine) {
+      const provider = new ExecutionEngineDispatchProvider(
+        input.executionEngine,
+        dependencies.createExecutionInvocationLedger(workerScope),
+      );
+      return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };
+    }
+    return { provider: input.provider!, reconciliationProvider: input.reconciliationProvider };
+  };
 
   return Object.freeze({
-    /** Scans only this exact tenant and processes at most one ready task. */
-    runOneReadyTask(tenant: { readonly scope: TenantScope; readonly workerScope: WorkerTenantScope }) {
+    /** Reads the session_user-derived, active CONTROL tenant grants via the guarded broker. */
+    async listAuthorizedTenantScopes() {
+      const composition = await orchestrator.prepareWorkerRuntimeOperation("list_authorized_tenant_scopes");
+      if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+      if (!composition.broker.listAuthorizedTenantScopes) {
+        return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
+      }
+      return composition.broker.listAuthorizedTenantScopes();
+    },
+
+    /** Finds and runs one dependency-ready task; database claim remains authoritative. */
+    runOneReadyTask(workerScope: WorkerTenantScope) {
+      const scope: TenantScope = {
+        organizationId: workerScope.organizationId,
+        workspaceId: workerScope.workspaceId,
+        userId: workerScope.userId,
+      };
+      const dispatch = resolveProvider(workerScope);
       return orchestrator.runNextReadyMissionTaskDispatch({
         persistence: input.tenantPersistence,
-        scope: tenant.scope,
-        tenantScope: tenant.workerScope,
+        scope,
+        tenantScope: workerScope,
         ownerId: randomUUID(),
         leaseMilliseconds,
-        provider: input.provider,
-        ...(input.reconciliationProvider
-          ? { reconciliationProvider: input.reconciliationProvider }
+        provider: dispatch.provider,
+        ...(dispatch.reconciliationProvider
+          ? { reconciliationProvider: dispatch.reconciliationProvider }
           : {}),
       });
     },
 
     /** Claims at most one already-enqueued outbox item for this tenant. */
     runOnePendingDispatch(workerScope: WorkerTenantScope) {
+      const dispatch = resolveProvider(workerScope);
       return orchestrator.runNextWorkerDispatch({
         tenantScope: workerScope,
         ownerId: randomUUID(),
         leaseMilliseconds,
-        provider: input.provider,
-        ...(input.reconciliationProvider
-          ? { reconciliationProvider: input.reconciliationProvider }
+        provider: dispatch.provider,
+        ...(dispatch.reconciliationProvider
+          ? { reconciliationProvider: dispatch.reconciliationProvider }
           : {}),
       });
     },

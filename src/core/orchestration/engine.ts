@@ -6,12 +6,16 @@ import {
     resolveContext,
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
+import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
+import { AsyncEvidenceService } from "../evidence/async-service";
+import { AsyncVerificationService } from "../verification/async-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
 import { MissionOrchestrator } from "../mission/orchestrator";
 import type { WorkerRuntimeCompositionDependencies } from "../mission/worker-runtime-composition";
 import { MissionEngine } from "../mission/mission-engine";
 import { TaskGraphEngine } from "../mission/task-graph";
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
+import type { TrustedCriterionEvaluator } from "../verification/types";
 
 import {
     ExecutionAdapterRegistry,
@@ -76,6 +80,8 @@ import {
 import {
     createHappyStateStore,
 } from "../state/factory";
+import { AsyncCompatibleStateStore } from "../state/async-compatible-state-store";
+import { AsyncHappyStateStore } from "../state/async-happy-state-store";
 
 import type {
     HappyPipelineRequest,
@@ -99,6 +105,7 @@ export class HappyOrchestrationEngine {
         private readonly approvalVerifier?: PipelineApprovalVerifier,
         private readonly tenantPersistence?: AsyncTenantPersistenceAdapter,
         workerRuntimeDependencies: WorkerRuntimeCompositionDependencies | null = null,
+        private readonly trustedCriterionEvaluator?: TrustedCriterionEvaluator,
     ) {
         this.reasoning = new ReasoningOrchestrator();
         this.mission = new MissionOrchestrator(workerRuntimeDependencies);
@@ -228,6 +235,8 @@ export class HappyOrchestrationEngine {
             request.userId !== undefined &&
             trustedContext?.authenticatedActorUserId === request.userId;
 
+        // Reject an unverified or mismatched principal before command, memory,
+        // planning, or any legacy JSON persistence can observe request data.
         if (this.tenantPersistence && !durablePrincipalMatchesRequest) {
             addStage({
                 stage: "PERSIST",
@@ -251,8 +260,24 @@ export class HappyOrchestrationEngine {
             };
         }
 
-        const state =
-            createHappyStateStore(
+        // Bind durable state to the authenticated requester before constructing
+        // repositories. Durable mode never uses the JSON state store.
+        const durableTenantScope =
+            this.tenantPersistence && durablePrincipalMatchesRequest && request.userId !== undefined
+                ? {
+                    organizationId: trustedContext.organizationId,
+                    workspaceId: trustedContext.workspaceId,
+                    userId: trustedContext.authenticatedActorUserId,
+                }
+                : undefined;
+
+        const asyncState = durableTenantScope && this.tenantPersistence
+            ? new AsyncHappyStateStore(this.tenantPersistence, durableTenantScope)
+            : undefined;
+
+        const state = asyncState && durableTenantScope && this.tenantPersistence
+            ? new AsyncCompatibleStateStore(this.tenantPersistence, durableTenantScope)
+            : createHappyStateStore(
                 this.persistence,
                 request.organizationId,
                 request.workspaceId,
@@ -288,8 +313,9 @@ export class HappyOrchestrationEngine {
         // MEMORY
         // ==================================================
 
-        const persistentMemory =
-            new PersistentMemoryService(
+        const persistentMemory = durableTenantScope && this.tenantPersistence
+            ? new AsyncPersistentMemoryService(durableTenantScope, this.tenantPersistence)
+            : new PersistentMemoryService(
                 request.organizationId,
                 request.workspaceId,
                 request.userId,
@@ -493,42 +519,6 @@ contextSummary:
             );
 
         const requesterUserId = request.userId;
-
-        // Durable pipeline mode binds persistence to the verified current actor.
-        // A caller-supplied request.userId is never accepted as the database principal.
-        const durableTenantScope =
-            this.tenantPersistence &&
-            durablePrincipalMatchesRequest &&
-            requesterUserId !== undefined
-                ? {
-                    organizationId: trustedContext.organizationId,
-                    workspaceId: trustedContext.workspaceId,
-                    userId: trustedContext.authenticatedActorUserId,
-                }
-                : undefined;
-
-        if (this.tenantPersistence && !durableTenantScope) {
-            addStage({
-                stage: "PERSIST",
-                status: "NOT_YET_CONNECTED",
-                summary: "Durable mode requires a verified actor matching the request principal and exact tenant scope.",
-            });
-            return {
-                requestId: request.id,
-                status: "NOT_YET_CONNECTED",
-                currentStage: "PERSIST",
-                trace: {
-                    requestId: request.id,
-                    stages,
-                    currentStage: "PERSIST",
-                    status: "NOT_YET_CONNECTED",
-                    startedAt,
-                    completedAt: new Date().toISOString(),
-                },
-                evidenceIds: [],
-                persisted: false,
-            };
-        }
 
         let verifiedApproval = false;
 
@@ -778,12 +768,16 @@ contextSummary:
 
         const graphEngine = new TaskGraphEngine();
         const missionEngine = new MissionEngine();
-        const evidenceRepository =
-            new InMemoryEvidenceRepository();
-        const evidenceService =
-            new EvidenceService(evidenceRepository);
-        const verificationEngine =
-            new VerificationEngine(evidenceService);
+        const evidenceRepository = new InMemoryEvidenceRepository();
+        const evidenceService = asyncState
+            ? new AsyncEvidenceService(asyncState)
+            : new EvidenceService(evidenceRepository);
+        const asyncVerificationService = asyncState
+            ? new AsyncVerificationService(asyncState, this.trustedCriterionEvaluator)
+            : undefined;
+        const verificationEngine = asyncState
+            ? undefined
+            : new VerificationEngine(evidenceService as EvidenceService, this.trustedCriterionEvaluator);
 
         let currentMission = missionSnapshot.mission;
         let currentTasks = missionSnapshot.graph.tasks;
@@ -911,6 +905,10 @@ contextSummary:
                 const persistedExecutionResult = {
                     ...executionRequest,
                     ...executionResult,
+                    // The tenant record is keyed by the execution request ID.
+                    // Keep that identity stable and retain the adapter result ID separately.
+                    id: executionRequest.id,
+                    executionResultId: executionResult.id,
                     targetReference: executionRequest.targetReference,
                 };
                 if (durableTenantScope && this.tenantPersistence && durableExecutionVersion !== undefined) {
@@ -1007,14 +1005,17 @@ contextSummary:
                 };
                 verificationRequestId = verificationRequest.id;
 
-                await state.verification().create(
-                    verificationRequest.id,
-                    verificationRequest,
-                    request.userId,
-                );
+                if (asyncVerificationService) {
+                    await asyncVerificationService.registerRequest(verificationRequest);
+                } else {
+                    await state.verification().create(
+                        verificationRequest.id,
+                        verificationRequest,
+                        request.userId,
+                    );
+                }
 
-                const executionEvidence =
-                    evidenceService.capture({
+                const executionEvidence = await evidenceService.capture({
                         verificationRequestId:
                             verificationRequest.id,
                         executionRequestId:
@@ -1037,22 +1038,30 @@ contextSummary:
                         isPrimary: true,
                     });
 
-                await state.evidence().create(
-                    executionEvidence.id,
-                    executionEvidence,
-                    request.userId,
-                );
+                if (!asyncState) {
+                    await state.evidence().create(
+                        executionEvidence.id,
+                        executionEvidence,
+                        request.userId,
+                    );
+                }
 
-                const verificationResult =
-                    verificationEngine.verify(
+                const verificationResult = asyncVerificationService
+                    ? await asyncVerificationService.verify(
+                        verificationRequest.id,
+                        [executionEvidence.id],
+                    )
+                    : verificationEngine!.verify(
                         verificationRequest,
                         [executionEvidence.id],
                     );
 
-                await state.verification().update(
-                    verificationRequest.id,
-                    verificationResult,
-                );
+                if (!asyncVerificationService) {
+                    await state.verification().update(
+                        verificationRequest.id,
+                        verificationResult,
+                    );
+                }
                 allEvidenceIds.push(
                     ...verificationResult.evidenceIds,
                 );

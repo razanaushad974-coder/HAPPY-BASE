@@ -8,6 +8,9 @@ import {
   PostgresWorkerDatabaseBroker,
 } from "./postgres-worker-database-broker";
 import { PostgresWorkerDatabaseSessionProvider } from "./postgres-worker-database-session";
+import { PostgresExecutionInvocationLedger } from "./postgres-execution-invocation-ledger";
+import type { WorkerTenantScope } from "./worker-database-broker";
+import type { ExecutionInvocationLedger } from "./execution-engine-dispatch-provider";
 import { PostgresWorkerPrincipalRegistry } from "./postgres-worker-principal-registry";
 import {
   TrustedWorkerIdentityProvider,
@@ -44,7 +47,9 @@ export interface VercelPostgresWorkerRuntimeConfig {
 export function createVercelPostgresWorkerRuntimeDependencies(
   config: VercelPostgresWorkerRuntimeConfig,
   fetcher?: WorkerJwksFetcher,
-): WorkerRuntimeCompositionDependencies {
+): WorkerRuntimeCompositionDependencies & {
+  readonly createExecutionInvocationLedger: (scope: WorkerTenantScope) => ExecutionInvocationLedger;
+} {
   const capabilities = config?.jwks?.capabilities;
   if (
     !config ||
@@ -101,5 +106,7 @@ export function createVercelPostgresWorkerRuntimeDependencies(
     identityProvider,
     principalRegistry: new PostgresWorkerPrincipalRegistry(sessions),
     databaseBroker: new PostgresWorkerDatabaseBroker(sessions),
+    createExecutionInvocationLedger: (scope: WorkerTenantScope) =>
+      new PostgresExecutionInvocationLedger(sessions, scope),
   });
 }

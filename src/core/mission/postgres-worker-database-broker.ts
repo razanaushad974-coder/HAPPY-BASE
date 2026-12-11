@@ -5,6 +5,7 @@ import type {
   WorkerDispatchOutbox,
   WorkerReconciliationEvidence,
   WorkerTaskLease,
+  WorkerTenantScope,
 } from "./worker-database-broker";
 
 export interface WorkerDatabaseSessionProvider {
@@ -24,6 +25,13 @@ interface WorkerScopeRow {
   organizationId: string;
   workspaceId: string;
   userId: string;
+}
+
+interface TenantScopeRow {
+  worker_principal_id: string;
+  organization_id: string;
+  workspace_id: string;
+  user_id: string;
 }
 
 interface LeaseRow {
@@ -98,6 +106,21 @@ function integer(value: number | string, field: string): number {
   return parsed;
 }
 
+function enumValue<const T extends readonly string[]>(
+  value: unknown,
+  allowed: T,
+): T[number] {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+  }
+  return value as T[number];
+}
+
+const OUTBOX_STATUSES = [
+  "PENDING", "DISPATCHED", "ACKNOWLEDGED", "AMBIGUOUS", "FAILED", "RECONCILIATION_REQUIRED",
+] as const;
+const EVIDENCE_STATUSES = ["SUCCEEDED", "FAILED", "PROCESSING", "NOT_FOUND", "UNKNOWN"] as const;
+
 function iso(value: string | Date, field: string): string {
   const parsed = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(parsed.getTime())) {
@@ -111,6 +134,38 @@ function one<Row>(rows: readonly Row[]): Row {
     throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_RPC_EMPTY_RESULT");
   }
   return rows[0];
+}
+
+/**
+ * Copies and recursively freezes JSON values returned by PostgreSQL. A shallow
+ * Object.freeze is insufficient for nested execution inputs and outbox payloads:
+ * a provider could otherwise mutate data after its digest/idempotency boundary.
+ */
+function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> {
+  let visited = 0;
+  const invalid = () => {
+    throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+  };
+  const copyJson = (item: unknown, depth: number): unknown => {
+    visited += 1;
+    if (visited > 20_000 || depth > 64) return invalid();
+    if (item === null || typeof item === "string" || typeof item === "boolean") return item;
+    if (typeof item === "number") return Number.isFinite(item) ? item : invalid();
+    if (Array.isArray(item)) {
+      return Object.freeze(item.map((entry) => copyJson(entry, depth + 1)));
+    }
+    if (typeof item !== "object") return invalid();
+    const prototype = Object.getPrototypeOf(item);
+    if (prototype !== Object.prototype && prototype !== null) return invalid();
+    const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, entry] of Object.entries(item)) {
+      copy[key] = copyJson(entry, depth + 1);
+    }
+    return Object.freeze(copy);
+  };
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+  return copyJson(value, 0) as Readonly<Record<string, unknown>>;
 }
 
 function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
@@ -137,8 +192,8 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
     taskId: row.taskId,
     capability: row.capability as ExecutionRequest["capability"],
     action: row.action,
-    input: Object.freeze({ ...(row.input as Record<string, unknown>) }),
-    ...(row.targetReference ? { targetReference: row.targetReference as ExecutionRequest["targetReference"] } : {}),
+    input: immutableJsonRecord(row.input),
+    ...(row.targetReference ? { targetReference: immutableJsonRecord(row.targetReference) as unknown as ExecutionRequest["targetReference"] } : {}),
     requiresApproval: true,
     approved: true,
     risk: "HIGH",
@@ -149,10 +204,10 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
 function mapLease(row: LeaseRow): WorkerTaskLease {
   return Object.freeze({
     leaseId: nonEmpty(row.lease_id, "lease_id"),
-    attempt: integer(row.attempt, "attempt"),
-    fencingToken: integer(row.fencing_token, "fencing_token"),
+    attempt: positiveInteger(integer(row.attempt, "attempt"), "attempt"),
+    fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
     expiresAt: iso(row.expires_at, "expires_at"),
-    taskVersion: integer(row.task_version, "task_version"),
+    taskVersion: positiveInteger(integer(row.task_version, "task_version"), "task_version"),
     executionRequest: mapApprovedExecutionRequest(row.execution_request),
   });
 }
@@ -170,16 +225,16 @@ function mapOutbox(row: OutboxRow): WorkerDispatchOutbox {
     missionId: nonEmpty(row.mission_id, "mission_id"),
     taskId: nonEmpty(row.task_id, "task_id"),
     leaseId: nonEmpty(row.lease_id, "lease_id"),
-    fencingToken: integer(row.fencing_token, "fencing_token"),
-    attempt: integer(row.attempt, "attempt"),
+    fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
+    attempt: positiveInteger(integer(row.attempt, "attempt"), "attempt"),
     executionRequestId: nonEmpty(row.execution_request_id, "execution_request_id"),
     idempotencyKey: nonEmpty(row.idempotency_key, "idempotency_key"),
     capability: nonEmpty(row.capability, "capability"),
     action: nonEmpty(row.action, "action"),
     payloadDigest: nonEmpty(row.payload_digest, "payload_digest"),
-    payload: Object.freeze({ ...row.payload }),
-    outcome: Object.freeze({ ...row.outcome }),
-    status: row.status,
+    payload: immutableJsonRecord(row.payload),
+    outcome: immutableJsonRecord(row.outcome),
+    status: enumValue(row.status, OUTBOX_STATUSES),
     createdAt: iso(row.created_at, "created_at"),
     updatedAt: iso(row.updated_at, "updated_at"),
   });
@@ -194,9 +249,9 @@ function mapEvidence(row: EvidenceRow): WorkerReconciliationEvidence {
     outboxId: nonEmpty(row.outbox_id, "outbox_id"),
     idempotencyKey: nonEmpty(row.idempotency_key, "idempotency_key"),
     providerId: nonEmpty(row.provider_id, "provider_id"),
-    observationStatus: row.observation_status,
+    observationStatus: enumValue(row.observation_status, EVIDENCE_STATUSES),
     observedAt: iso(row.observed_at, "observed_at"),
-    observation: Object.freeze({ ...row.observation }),
+    observation: immutableJsonRecord(row.observation),
   });
 }
 
@@ -208,6 +263,30 @@ function mapEvidence(row: EvidenceRow): WorkerReconciliationEvidence {
  */
 export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
   constructor(private readonly sessions: WorkerDatabaseSessionProvider) {}
+
+  async listAuthorizedTenantScopes(): Promise<readonly WorkerTenantScope[]> {
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<TenantScopeRow>(
+        "select * from private.happy_worker_list_authorized_tenant_scopes()",
+      );
+      if (result.rows.length > 2_000) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      const scopes = result.rows.map((row) => Object.freeze({
+        workerPrincipalId: nonEmpty(row.worker_principal_id, "worker_principal_id"),
+        organizationId: nonEmpty(row.organization_id, "organization_id"),
+        workspaceId: nonEmpty(row.workspace_id, "workspace_id"),
+        userId: nonEmpty(row.user_id, "user_id"),
+      }));
+      const seen = new Set(scopes.map((scope) =>
+        [scope.workerPrincipalId, scope.organizationId, scope.workspaceId, scope.userId].join("\\u0000"),
+      ));
+      if (seen.size !== scopes.length) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      return Object.freeze(scopes);
+    });
+  }
 
   async claimTask(input: Parameters<WorkerDatabaseBroker["claimTask"]>[0]): Promise<WorkerTaskLease> {
     const scope = scopeValues(input.tenantScope);

@@ -1,0 +1,167 @@
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
+
+export type DurableWorkerIteration =
+  | DurableDispatchPollResult
+  | WorkerRuntimeComposition
+  | ApprovedTaskEnqueueResult
+  | { readonly status: "NO_READY_TASK" }
+  | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" }
+  | { readonly status: "SCHEDULER_SCAN_LIMIT_REACHED"; readonly missionsScanned: number; readonly tasksScanned: number };
+
+export interface DurableWorkerLoopOptions {
+  /** One bounded worker iteration. It must use the dedicated worker runtime. */
+  readonly runOne: () => Promise<DurableWorkerIteration>;
+  readonly signal: AbortSignal;
+  readonly idleDelayMilliseconds?: number;
+  readonly initialFailureBackoffMilliseconds?: number;
+  readonly maximumFailureBackoffMilliseconds?: number;
+  readonly maximumConsecutiveFailures?: number;
+  /** Injectable for deterministic tests and host-specific shutdown behavior. */
+  readonly sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+}
+
+export type DurableWorkerLoopResult =
+  | {
+      readonly status: "STOPPED";
+      readonly reason: "ABORTED" | "IDENTITY_OR_DATABASE_NOT_CONNECTED" | "WORKER_IDENTITY_DENIED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
+    }
+  | {
+      readonly status: "STOPPED";
+      readonly reason: "SCHEDULER_SCAN_LIMIT_REACHED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
+      readonly missionsScanned: number;
+      readonly tasksScanned: number;
+    }
+  | {
+      readonly status: "STOPPED";
+      readonly reason: "FAILURE_LIMIT_REACHED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
+      readonly lastFailure: string;
+    };
+
+function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted || milliseconds <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, milliseconds);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+function positiveInteger(value: number, minimum: number, maximum: number): boolean {
+  return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+/**
+ * Host-agnostic durable worker loop for a dedicated worker process.
+ *
+ * Each call to runOne remains a single fenced database iteration. This loop
+ * supplies only bounded polling/backoff and AbortSignal shutdown; it does not
+ * create credentials, choose tenants, retry provider side effects, or bypass
+ * the outbox/idempotency/reconciliation contract.
+ */
+export async function runDurableWorkerLoop(
+  options: DurableWorkerLoopOptions,
+): Promise<DurableWorkerLoopResult> {
+  const idleDelay = options.idleDelayMilliseconds ?? 2_000;
+  const initialBackoff = options.initialFailureBackoffMilliseconds ?? 500;
+  const maximumBackoff = options.maximumFailureBackoffMilliseconds ?? 30_000;
+  const maximumFailures = options.maximumConsecutiveFailures ?? 8;
+  const sleep = options.sleep ?? defaultSleep;
+
+  if (
+    !options || typeof options.runOne !== "function" ||
+    !options.signal || typeof options.signal.aborted !== "boolean" ||
+    !positiveInteger(idleDelay, 0, 300_000) ||
+    !positiveInteger(initialBackoff, 1, 300_000) ||
+    !positiveInteger(maximumBackoff, initialBackoff, 300_000) ||
+    !positiveInteger(maximumFailures, 1, 100) ||
+    typeof sleep !== "function"
+  ) {
+    throw new TypeError("DURABLE_WORKER_LOOP_CONFIGURATION_INVALID");
+  }
+
+  let iterations = 0;
+  let consecutiveFailures = 0;
+  let lastFailure = "WORKER_ITERATION_FAILED";
+
+  while (!options.signal.aborted) {
+    let result: DurableWorkerIteration;
+    try {
+      result = await options.runOne();
+      iterations += 1;
+    } catch {
+      iterations += 1;
+      consecutiveFailures += 1;
+      lastFailure = "WORKER_ITERATION_THROWN";
+      if (consecutiveFailures >= maximumFailures) {
+        return { status: "STOPPED", reason: "FAILURE_LIMIT_REACHED", iterations, consecutiveFailures, lastFailure };
+      }
+      const delay = Math.min(maximumBackoff, initialBackoff * (2 ** (consecutiveFailures - 1)));
+      await sleep(delay, options.signal);
+      continue;
+    }
+
+    if (result.status === "NOT_CONNECTED") {
+      return { status: "STOPPED", reason: "IDENTITY_OR_DATABASE_NOT_CONNECTED", iterations, consecutiveFailures };
+    }
+    if (result.status === "SCHEDULER_SCAN_LIMIT_REACHED") {
+      return {
+        status: "STOPPED",
+        reason: "SCHEDULER_SCAN_LIMIT_REACHED",
+        iterations,
+        consecutiveFailures,
+        missionsScanned: result.missionsScanned,
+        tasksScanned: result.tasksScanned,
+      };
+    }
+    if (result.status === "DENIED") {
+      return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
+    }
+    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK") {
+      consecutiveFailures = 0;
+      await sleep(idleDelay, options.signal);
+      continue;
+    }
+    if (result.status === "PROCESSED") {
+      consecutiveFailures = 0;
+      continue;
+    }
+
+    if (
+      result.status === "CLAIM_FAILED" ||
+      result.status === "LEASE_RENEWAL_FAILED" ||
+      result.status === "OUTCOME_PERSISTENCE_FAILED"
+    ) {
+      consecutiveFailures += 1;
+      lastFailure = result.status;
+      if (consecutiveFailures >= maximumFailures) {
+        return { status: "STOPPED", reason: "FAILURE_LIMIT_REACHED", iterations, consecutiveFailures, lastFailure };
+      }
+      const delay = Math.min(maximumBackoff, initialBackoff * (2 ** (consecutiveFailures - 1)));
+      await sleep(delay, options.signal);
+      continue;
+    }
+
+    // COMPOSITION_AVAILABLE alone is not a dispatch result. Treat it as a
+    // configuration/programming error rather than spinning on a false success.
+    consecutiveFailures += 1;
+    lastFailure = "WORKER_ITERATION_RETURNED_COMPOSITION_ONLY";
+    if (consecutiveFailures >= maximumFailures) {
+      return { status: "STOPPED", reason: "FAILURE_LIMIT_REACHED", iterations, consecutiveFailures, lastFailure };
+    }
+    const delay = Math.min(maximumBackoff, initialBackoff * (2 ** (consecutiveFailures - 1)));
+    await sleep(delay, options.signal);
+  }
+
+  return { status: "STOPPED", reason: "ABORTED", iterations, consecutiveFailures };
+}

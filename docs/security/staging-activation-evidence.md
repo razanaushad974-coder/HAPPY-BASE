@@ -1,0 +1,130 @@
+# HAPPY isolated staging activation evidence
+
+**Environment:** isolated staging only  
+**Supabase project:** `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`)  
+**Region:** `ap-northeast-1`  
+**PostgreSQL:** 17.12  
+**Activation date:** 2026-12-08  
+**Production:** untouched
+
+## Latest verified state — 2026-12-08 (supersedes earlier snapshots below)
+
+- Hosted staging migration history now contains **29 entries**: 22 ordered canonical migrations, three earlier additive migrations, and ordered migrations 0023–0026.
+- Migrations 0024 (authenticated first-tenant bootstrap), 0025 (execution-capability allowlist), and 0026 (worker dispatch RPC grants) were applied successfully to this isolated project after clean local PostgreSQL 17 replay, disposable worker LOGIN/PERSIST integration, and real Supabase Auth JWT tenant-isolation tests passed.
+- `happy_worker_dispatch` exists as a restricted **NOLOGIN** role: NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, connection limit 4, bounded statement/lock/idle timeouts, and fixed `search_path=pg_catalog, private`.
+- The role has exactly **18 private EXECUTE grants** covering principal validation, scope discovery, CONTROL, VERIFY, and PERSIST RPCs. It has no direct table privileges, no access to internal capability/scope predicates, and no public SECURITY DEFINER execution surface. The worker role is not a member of an owner role.
+- The execution-task allowlist contains the ten executable task capabilities and excludes `PERSIST`; the registry capability vocabulary accepts `PERSIST` only for infrastructure tenant-record CRUD.
+- Authenticated bootstrap and founder-discovery RPCs are present and limited to `authenticated`; no Auth user, organization, workspace, or membership rows exist yet. Worker principal and tenant-grant rows also remain empty.
+- CI: clean 26-migration PostgreSQL 17 replay + worker LOGIN/PERSIST + JWT isolation **PASS** (run #48078019754); security/typecheck/build suite **PASS** (run #48078002922); PostgreSQL authorization/approval/registry/ledger integration **PASS** (run #48078003002); non-root worker image build/inspection **PASS** (run #48078019761). The image was not published.
+- Latest advisors: 10 authenticated-callable user-facing SECURITY DEFINER warnings, 5 multiple-permissive-policy warnings, 9 unindexed-FK INFO findings, and 10 unused-index INFO findings. Health advisor returned zero findings. These remain documented; the project is not warning-free.
+- No dedicated worker LOGIN/password, principal row, tenant grant, ECR push, ECS task/service, or live AI provider call has been created. AWS account changes are not available through the tools in this session. Production remains untouched and PR #17 remains draft/open.
+
+
+## Database migrations applied
+
+The hosted staging migration history was verified after application. All 22 ordered migrations from `docs/security/supabase-staging-migration-chain.md` applied successfully, followed by these additive migrations:
+
+1. `happy_worker_tenant_persistence_rpc` — five worker-only tenant persistence RPCs and their dedicated NOLOGIN function owner.
+2. `happy_worker_execution_capability_allowlist` — database-side capability enforcement in mission-task and outbox claim paths.
+3. `happy_tenant_records_rls_initplan` — RLS policy optimization using scalar subqueries for `auth.uid()`.
+
+Hosted migration history now contains 29 entries after migrations 0023–0026 were applied.
+
+## Verified database controls
+
+- Canonical organization, workspace, membership, mission/task, execution-request, outbox, invocation-ledger, and worker-registry structures exist.
+- RLS is enabled on the HAPPY tenant and worker registry tables.
+- Six HAPPY function-owner roles were inspected; all are NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, and NOBYPASSRLS.
+- Capability predicate owner is `happy_worker_registry_owner`; claim RPC owners are `happy_worker_scheduler_rpc_owner`.
+- Worker tenant persistence RPC owners are `happy_worker_tenant_persistence_rpc_owner`.
+- All inspected HAPPY SECURITY DEFINER functions have `search_path=pg_catalog`.
+- The internal capability predicate is not executable by `anon`, `authenticated`, or `service_role`.
+- No worker direct-table privileges were granted by these migrations.
+- The Supabase SQL management session reports its administrative identity; it does **not** prove a dedicated worker `session_user`.
+
+## Remaining staging activation gates
+
+- Dedicated worker PostgreSQL LOGIN has **not** been created or verified. No worker password has been generated or stored.
+- The actual connection route (direct or pooler) still needs a real connection test proving `session_user` equals the dedicated LOGIN.
+- Worker principal and tenant grant rows remain unseeded; no tenant or user IDs have been fabricated.
+- AWS ECS task role, Secrets Manager reference, network egress, ECR image, task definition, service, and worker deployment have not been provisioned.
+- No live AI provider call has been made. The AI worker remains stopped.
+
+## Supabase advisor findings
+
+The post-migration advisor run completed. The four RLS init-plan performance findings were removed by the additive policy migration. Remaining warnings include:
+- Ten authenticated-callable SECURITY DEFINER RPCs, including the two authenticated bootstrap/founder-discovery RPCs added in migration 0024. These are intentional user-facing, tenant/approval-checked RPCs and remain subject to separate API/RLS integration review.
+- Five multiple-permissive-policy findings on scheduler/ledger tables. These reflect separate CONTROL/VERIFY policy paths and must remain capability-scoped.
+- Nine unindexed-FK and ten unused-index INFO findings; review for workload impact before adding/removing indexes.
+
+Do not interpret these warnings as a clean bill of health. Re-run security, performance, and health advisors after any further policy or grant change.
+
+## Source chain note
+
+Migration `0008_async_tenant_persistence` contains historical design-only comments claiming no standalone Stage 0 baseline exists. Migration `0001_canonical_tenant_identity` in this ordered chain creates that baseline first. The comment is stale; the historical checksummed migration was not edited. This is a documentation inconsistency, not a reason to rewrite an applied migration.
+
+## Change boundary
+
+This activation is limited to the named isolated staging Supabase project. No production project, production database, main branch, PR merge, or production deployment was changed.
+
+
+## Historical application/database integration gaps found before migrations 0023–0026 (superseded)
+
+The following gaps were real at the time of discovery. The ordered migrations 0023–0026 and their passing PostgreSQL 17/JWT tests have since resolved the source/database RPC and capability mismatches. The remaining activation gates are the real LOGIN, principal/tenant grant, and AWS/runtime steps:
+
+1. RESOLVED: `private.happy_worker_list_authorized_tenant_scopes()` now exists in hosted staging and is callable only by the restricted worker dispatch role.
+2. RESOLVED for the NOLOGIN role: principal validation and exact worker RPC grants are present. A dedicated LOGIN and real session identity are still outstanding.
+3. RESOLVED for the NOLOGIN role: the exact 18-function RPC surface is granted and verified. No worker LOGIN or active registry row exists yet.
+4. RESOLVED: tenant persistence uses the separate `PERSIST` capability; `PERSIST` is excluded from the execution-task claim allowlist and the AI-only profile does not receive `DATABASE`.
+5. The worker principal registry and tenant-grant rows are empty. No organization/workspace/user IDs or operator grants have been fabricated.
+
+The remaining blockers are identity and infrastructure, not missing worker RPC definitions. Only after a dedicated LOGIN is securely provisioned, its real direct/session-mode connection proves `session_user` and `current_user`, and operator-approved principal/tenant rows exist may the worker be started.
+
+No dedicated LOGIN, principal row, tenant grant, ECS task, ECR image, or production resource has been provisioned as part of this review.
+
+
+## Follow-up source remediation — 2026-12-08 (validated and applied; historical pre-application note)
+
+The PR branch now contains an additive migration candidate, `0023_worker_persist_and_tenant_scope_discovery.sql`, with the following intended corrections:
+
+- Adds `PERSIST` to the internal worker-registry capability vocabulary and tenant-scope helper allowlist.
+- Moves all five worker tenant-record CRUD RPCs and their RLS policies from `DATABASE` to `PERSIST`.
+- Adds `private.happy_worker_list_authorized_tenant_scopes()`, deriving the principal from PostgreSQL `session_user`, listing only enabled CONTROL grants with active organization/workspace and membership rows, and retaining row locks.
+- Keeps `PERSIST` excluded from `happy_worker_execution_capability_allowed()`; the disposable integration harness now includes a PERSIST-only task-claim denial check and a real LOGIN scope-discovery check.
+- Adds `supabase/drafts/20261208_worker_persistence_rpc_grant_candidate.sql`, which grants only the five tenant CRUD RPCs to activated LOGINs with PERSIST; the integration harness applies the CONTROL/VERIFY/scope/PERSIST grant candidates instead of manually broadening the worker ACL.
+
+**Validation state:** superseded. Migration 0023 passed clean PostgreSQL 17 replay and disposable LOGIN/PERSIST integration, and was applied to hosted staging. Migrations 0024–0026 also passed replay/JWT/worker integration and were applied to hosted staging.
+
+The current hosted staging state is summarized at the top of this document: the NOLOGIN dispatch role and exact RPC grants exist, but no dedicated worker LOGIN, principal registration, tenant grant, worker secret, ECR image, ECS task, or worker service has been provisioned. Production remains untouched.
+
+
+## Migration 0023 hosted staging application — 2026-12-08
+
+After the 23-migration clean PostgreSQL 17 replay and disposable dedicated-LOGIN integration passed, migration `20261208170000_0023_worker_persist_and_tenant_scope_discovery.sql` was applied to the explicitly authorized isolated staging project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`, `ap-northeast-1`). Hosted migration history now contains **26 entries**: 22 canonical migrations, three previously applied additive staging migrations, and this new migration.
+
+Read-only post-apply catalog verification confirmed:
+
+- `private.happy_worker_list_authorized_tenant_scopes()` exists and is owned by `happy_worker_registry_owner`, with `search_path=pg_catalog`.
+- The scope-discovery RPC is not executable by `anon`, `authenticated`, or `service_role`.
+- The registry capability validator accepts `PERSIST`; `happy_require_worker_principal` and `happy_require_worker_tenant_scope` accept the internal capability.
+- All five tenant-record CRUD RPCs are owned by `happy_worker_tenant_persistence_rpc_owner`, have `search_path=pg_catalog`, check `PERSIST`, and no longer check `DATABASE`.
+- All four worker tenant-record RLS policies now require `PERSIST`.
+- `happy_worker_execution_capability_allowed()` does **not** include `PERSIST`.
+- The three inspected function-owner roles remain NOLOGIN, NOSUPERUSER, NOCREATEROLE, NOCREATEDB, NOREPLICATION, NOBYPASSRLS, and NOINHERIT.
+- `happy_worker_dispatch` does not exist; worker principal registry and tenant-grant tables each contain zero rows. No API role received worker RPC EXECUTE grants.
+
+Post-migration Supabase issue checks still report eight authenticated-callable user-facing SECURITY DEFINER RPC warnings and five multiple-permissive-policy performance warnings on CONTROL/VERIFY worker-owner paths. These pre-existing findings remain open for separate review; the project is not described as warning-free. The new migration did not add public/API execution privileges to worker-only RPCs.
+
+**Activation remains blocked:** no dedicated PostgreSQL worker LOGIN or secret, no operator-approved principal/tenant grant, no direct/pooler `session_user` proof, no ECR image, ECS task definition/service, or worker task has been provisioned. No live AI provider call has been made. Production remains untouched.
+
+
+## Worker container source and build validation — 2026-12-08
+
+The PR branch now includes a staging-only environment parser and executable entrypoint (`src/core/mission/aws-ecs-worker-environment.ts`, `src/core/mission/aws-ecs-entrypoint.ts`), a non-root multi-stage `Dockerfile.worker`, and `Dockerfile.worker.dockerignore`. The entrypoint pins `CONTROL`, `VERIFY`, `AI`, and internal `PERSIST` capabilities in code, requires the dedicated `happy_worker_dispatch` database identity, enforces staging-only mode and PostgreSQL port 5432 (direct/session-mode route), and requires ECS task-role credentials, a TLS CA certificate, and the Gemini secret. Static AWS credentials and arbitrary capability overrides are rejected.
+
+Latest container validation workflow #48078019761 completed successfully: the image built without publishing, and image inspection confirmed runtime user `node` and the expected TypeScript entrypoint. No ECR push, ECS task definition, ECS service, or worker task was created. The Node 22 base image digest still requires pinning before production use.
+
+
+## Canonical tenant bootstrap status — read-only check 2026-12-08
+
+The staging catalog check found **zero** rows in `private.organizations`, `private.workspaces`, `private.organization_memberships`, and `private.workspace_memberships`, in addition to zero worker principals and zero worker tenant grants. There is currently no canonical tenant/user scope to authorize. Do not fabricate UUIDs or seed a worker grant. The normal authenticated HAPPY onboarding/bootstrap flow must first create the canonical organization/workspace and memberships; only then can an operator approve a worker principal and narrowly scoped tenant grant.

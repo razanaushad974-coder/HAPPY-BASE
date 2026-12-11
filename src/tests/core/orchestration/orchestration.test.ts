@@ -669,9 +669,10 @@ async function main(): Promise<void> {
     // ==============================================
 
     const durableTenantStore = new InMemoryTenantPersistenceAdapter();
+    const durableStateFile = join(testDirectory, "durable-state.json");
     const mismatchStateFile = join(testDirectory, "principal-mismatch-state.json");
     const durableHappy = new HappyOrchestrator(
-        stateFile,
+        durableStateFile,
         undefined,
         durableTenantStore,
     );
@@ -701,6 +702,14 @@ async function main(): Promise<void> {
         durableScope,
         { entityType: "TASK" },
     );
+    const durableCommands = await durableTenantStore.list(
+        durableScope,
+        { entityType: "COMMAND" },
+    );
+    const durableMemory = await durableTenantStore.list(
+        durableScope,
+        { entityType: "MEMORY" },
+    );
 
     assert(
         durableResult.missionId !== undefined &&
@@ -715,6 +724,14 @@ async function main(): Promise<void> {
     assert(
         durableTasks.some((record) => record.version > 1),
         "Main orchestration pipeline did not persist task lifecycle transitions through the durable adapter.",
+    );
+    assert(
+        durableCommands.length === 1 && durableMemory.length === 1,
+        "Durable orchestration did not persist its command and memory through the tenant adapter.",
+    );
+    assert(
+        !existsSync(durableStateFile),
+        "Durable orchestration unexpectedly wrote to the legacy JSON state file.",
     );
 
     const missionCountBeforePrincipalMismatch = durableMissions.length;

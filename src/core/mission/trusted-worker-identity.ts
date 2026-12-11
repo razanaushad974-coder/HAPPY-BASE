@@ -7,11 +7,11 @@
  * source and a verifier that validates signature, JWKS/key rotation, issuer,
  * audience, expiry, not-before, and revocation before returning claims.
  */
-/** Exact execution capabilities plus the worker's control-plane permissions. */
+/** Execution and control-plane capabilities plus internal-only PERSIST authority. PERSIST is never an execution-task capability. */
 export type WorkerCapability =
   | "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI"
   | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION"
-  | "DEPLOY" | "CONTROL" | "VERIFY";
+  | "DEPLOY" | "CONTROL" | "VERIFY" | "PERSIST";
 
 export interface VerifiedWorkerCredentialClaims {
   issuer: string;
@@ -81,7 +81,7 @@ export function isVerifiedWorkerIdentity(value: unknown): value is VerifiedWorke
 
 const CAPABILITIES = new Set<WorkerCapability>([
   "CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI",
-  "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "CONTROL", "VERIFY",
+  "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "CONTROL", "VERIFY", "PERSIST", "PERSIST",
 ]);
 
 function isFiniteInteger(value: unknown): value is number {

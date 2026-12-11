@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 import {
   SupabaseDurableExecutionRequestCreator,
   SupabaseDurableExecutionRequestStore,
@@ -75,17 +76,13 @@ export async function POST(request: NextRequest) {
       return response(400, { status: "IDEMPOTENCY_KEY_REQUIRED" });
     }
 
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return response(413, { status: "REQUEST_TOO_LARGE" });
+    const parsed = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!parsed.ok) {
+      return response(parsed.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsed.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
     }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return response(400, { status: "INVALID_JSON" });
-    }
+    const body = parsed.value;
     if (!isRecord(body)) return response(400, { status: "INVALID_REQUEST" });
 
     const organizationId = requiredText(body.organizationId, 80);
@@ -103,7 +100,11 @@ export async function POST(request: NextRequest) {
     if (!organizationId || !workspaceId || !uuidPattern.test(organizationId) || !uuidPattern.test(workspaceId) ||
         !taskId || !missionId || !action ||
         !capability || !CAPABILITIES.includes(capability as typeof CAPABILITIES[number]) ||
-        !input || !validTargetReference(targetReference)) {
+        !input || !validTargetReference(targetReference) ||
+        Object.keys(body).some((key) => ![
+          "organizationId", "workspaceId", "taskId", "missionId", "action",
+          "capability", "input", "targetReference",
+        ].includes(key))) {
       return response(400, { status: "INVALID_REQUEST_ENVELOPE" });
     }
 

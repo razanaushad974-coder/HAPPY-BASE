@@ -11,6 +11,7 @@ on:
       - "scripts/security/postgres-file-grant-transaction-integration.sh"
       - "scripts/security/postgres-execution-request-approval-integration.sh"
       - "scripts/security/postgres-worker-principal-registry-integration.sh"
+      - "scripts/security/postgres-execution-invocation-ledger-integration.sh"
       - "supabase/drafts/**"
       - ".github/workflows/postgres-security-integration.yml"
       - "src/core/approval/**"
@@ -19,6 +20,7 @@ on:
     branches:
       - security/durable-file-mutation-grants
       - platform/full-happy-audit-and-integration
+      - agent/happy-completion-hardening-20261204
 
 permissions:
   contents: read
@@ -66,5 +68,10 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
       - name: Run dedicated PostgreSQL worker principal registry checks
         run: bash scripts/security/postgres-worker-principal-registry-integration.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
+
+      - name: Run PostgreSQL execution invocation ledger integration checks
+        run: bash scripts/security/postgres-execution-invocation-ledger-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test

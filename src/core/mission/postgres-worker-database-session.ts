@@ -57,8 +57,10 @@ export class PostgresWorkerDatabaseSessionProvider {
     this.statementTimeoutMs = options.statementTimeoutMs ?? 15_000;
     this.idleTransactionTimeoutMs = options.idleTransactionTimeoutMs ?? 30_000;
     if (!Number.isSafeInteger(this.statementTimeoutMs) || this.statementTimeoutMs < 1 ||
-        !Number.isSafeInteger(this.idleTransactionTimeoutMs) || this.idleTransactionTimeoutMs < 1) {
-      throw new RangeError("Worker PostgreSQL session timeouts must be positive integer milliseconds.");
+        this.statementTimeoutMs > 300_000 ||
+        !Number.isSafeInteger(this.idleTransactionTimeoutMs) || this.idleTransactionTimeoutMs < 1 ||
+        this.idleTransactionTimeoutMs > 300_000) {
+      throw new RangeError("Worker PostgreSQL session timeouts must be between 1 and 300,000 milliseconds.");
     }
   }
 

@@ -41,7 +41,8 @@ export type WorkerBrokerOperation =
   | "record_dispatch_outcome"
   | "append_reconciliation_evidence"
   | "list_reconciliation_evidence"
-  | "claim_next_dispatch";
+  | "claim_next_dispatch"
+  | "list_authorized_tenant_scopes";
 
 const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapability>> = {
   claim_task: "CONTROL",
@@ -50,6 +51,7 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
+  list_authorized_tenant_scopes: "CONTROL",
 };
 
 export type WorkerBrokerAuthorization =
@@ -97,7 +99,7 @@ export async function authorizeWorkerBrokerOperation(input: {
       capabilities.some((capability) =>
         typeof capability !== "string" ||
         !Object.values(OPERATION_CAPABILITY).includes(capability as WorkerCapability) &&
-        !["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY"].includes(capability)
+        !["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "PERSIST"].includes(capability)
       ) ||
       new Set(capabilities).size !== capabilities.length ||
       !registration.enabled ||
@@ -253,6 +255,9 @@ export interface WorkerDatabaseBroker {
     status: WorkerReconciliationEvidence["observationStatus"];
     observation: Readonly<Record<string, unknown>>;
   }): Promise<string>;
+
+  /** Lists only active CONTROL grants for the session_user-derived worker principal. */
+  listAuthorizedTenantScopes?(): Promise<readonly WorkerTenantScope[]>;
 
   listReconciliationEvidence(input: {
     tenantScope: WorkerTenantScope;

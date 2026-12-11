@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 import type {
   SupabaseExecutionRequestDecisionRpcClient,
 } from "@/core/tenant/supabase-private-tenant-stores";
@@ -37,20 +38,18 @@ export async function POST(
       return response(415, { status: "UNSUPPORTED_MEDIA_TYPE" });
     }
 
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > 8 * 1024) {
-      return response(413, { status: "REQUEST_TOO_LARGE" });
+    const parsed = await readBoundedJsonRequest(request, 8 * 1024);
+    if (!parsed.ok) {
+      return response(parsed.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsed.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
     }
-    let body: unknown;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return response(400, { status: "INVALID_JSON" });
-    }
+    const body = parsed.value;
     if (!isRecord(body) ||
         (body.decision !== "APPROVED" && body.decision !== "REJECTED") ||
         typeof body.reason !== "string" ||
-        !body.reason.trim() || body.reason.length > 1000) {
+        !body.reason.trim() || body.reason.length > 1000 ||
+        Object.keys(body).some((key) => !["decision", "reason"].includes(key))) {
       return response(400, { status: "INVALID_DECISION" });
     }
 
