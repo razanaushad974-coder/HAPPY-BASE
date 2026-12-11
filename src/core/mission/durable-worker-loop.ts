@@ -6,6 +6,8 @@ export type DurableWorkerIteration =
   | WorkerRuntimeComposition
   | ApprovedTaskEnqueueResult
   | { readonly status: "NO_READY_TASK" }
+  | { readonly status: "NO_ELIGIBLE_AI_TASK" }
+  | { readonly status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; readonly candidatesAttempted: number; readonly candidatesAvailable: number }
   | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" }
   | { readonly status: "SCHEDULER_SCAN_LIMIT_REACHED"; readonly missionsScanned: number; readonly tasksScanned: number };
 
@@ -127,7 +129,8 @@ export async function runDurableWorkerLoop(
     if (result.status === "DENIED") {
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
     }
-    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK") {
+    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK" ||
+        result.status === "NO_ELIGIBLE_AI_TASK" || result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED") {
       consecutiveFailures = 0;
       await sleep(idleDelay, options.signal);
       continue;
