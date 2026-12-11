@@ -17,7 +17,7 @@ export interface WorkerTenantScopeSource {
 export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
   runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
   /** Finds and runs one dependency-ready durable mission task after outbox recovery is checked. */
-  runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }>;
+  runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NO_ELIGIBLE_AI_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } | { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number }>;
 }
 
 export interface HappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
