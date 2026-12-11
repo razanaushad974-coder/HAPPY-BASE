@@ -102,7 +102,8 @@ The entrypoint rejects missing or unsafe configuration. Set these non-secret tas
 - `HAPPY_AWS_EXPECTED_ROLE_ID` = the exact unique role ID shown for `HAPPYStagingWorkerTaskRole` in IAM.
 - `HAPPY_WORKER_PRINCIPAL_SUBJECT` = the exact subject provisioned in the worker principal registry.
 - `HAPPY_WORKER_ENVIRONMENT=staging`.
-- `HAPPY_DB_HOST` = the approved Supabase direct or session-mode host; `HAPPY_DB_PORT=5432`, `HAPPY_DB_NAME=postgres`, `HAPPY_DB_USER=happy_worker_dispatch`.
+- `HAPPY_DB_HOST=aws-0-ap-northeast-1.pooler.supabase.com` (verified from the staging Connect dialog); `HAPPY_DB_PORT=5432`, `HAPPY_DB_NAME=postgres`, `HAPPY_DB_USER=happy_worker_staging_ai`.
+- On 2026-12-11, Windows DNS resolution returned a CNAME-backed pooler endpoint with three IPv4 A records and a 44-second TTL. Treat these addresses as dynamic; do not pin the observed IPs as a permanent Security Group allowlist. Re-resolve and revalidate destination policy before any network change.
 - `HAPPY_DB_TLS_CA_CERTIFICATE` = the PEM CA certificate used for PostgreSQL TLS verification.
 - Optional bounded tuning: `HAPPY_WORKER_LEASE_MS` (default 60000), `HAPPY_WORKER_IDLE_DELAY_MS` (default 2000), `HAPPY_WORKER_MAX_TENANT_SCOPES` (default 200).
 
