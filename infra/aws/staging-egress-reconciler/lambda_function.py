@@ -137,24 +137,32 @@ def reconcile(ec2, resolver=socket.getaddrinfo):
         raise ReconcileError("SECURITY_GROUP_RULE_HEADROOM_EXHAUSTED")
 
     added = 0
-    for key in sorted(missing):
-        ec2.authorize_security_group_egress(
-            GroupId=SECURITY_GROUP_ID,
-            IpPermissions=[_permissions(key)],
-            TagSpecifications=[{"ResourceType": "security-group-rule", "Tags": [
-                {"Key": "ManagedBy", "Value": MANAGED_BY},
-                {"Key": "Environment", "Value": "staging"},
-                {"Key": "Project", "Value": "HAPPY"},
-            ]}],
-        )
-        added += 1
-
     retained_ids = {
         rule["SecurityGroupRuleId"] for key, rule in existing.items() if key in desired
     }
     stale_ids = sorted(managed_ids - retained_ids)
-    for rule_id in stale_ids:
-        ec2.revoke_security_group_egress(GroupId=SECURITY_GROUP_ID, SecurityGroupRuleIds=[rule_id])
+    try:
+        for key in sorted(missing):
+            ec2.authorize_security_group_egress(
+                GroupId=SECURITY_GROUP_ID,
+                IpPermissions=[_permissions(key)],
+                TagSpecifications=[{"ResourceType": "security-group-rule", "Tags": [
+                    {"Key": "ManagedBy", "Value": MANAGED_BY},
+                    {"Key": "Environment", "Value": "staging"},
+                    {"Key": "Project", "Value": "HAPPY"},
+                ]}],
+            )
+            added += 1
+
+        for rule_id in stale_ids:
+            ec2.revoke_security_group_egress(GroupId=SECURITY_GROUP_ID, SecurityGroupRuleIds=[rule_id])
+    except Exception as exc:
+        # Remove every rule owned by this reconciler after a partial mutation.
+        try:
+            _revoke_managed(ec2, _list_rules(ec2))
+        except Exception as cleanup_exc:
+            raise ReconcileError("EC2_MUTATION_FAILED_AND_CLEANUP_FAILED") from cleanup_exc
+        raise ReconcileError("EC2_MUTATION_FAILED_CLEANED_UP") from exc
 
     return {"status": "reconciled", "desired_rule_count": len(desired),
             "added_rule_count": added, "removed_rule_count": len(stale_ids)}
