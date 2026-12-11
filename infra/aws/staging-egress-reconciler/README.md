@@ -10,7 +10,7 @@ Status: source-only; not deployed. This package is limited to the isolated stagi
 - Supabase pooler aws-0-ap-northeast-1.pooler.supabase.com:5432
 - Gemini, regional STS, ECR API/DKR, Secrets Manager, and CloudWatch Logs on TCP 443
 
-The Lambda accepts no event-supplied hosts, ports, CIDRs, or resource IDs. It resolves all fixed destinations before mutation, accepts only globally routable IPv4 answers, caps answer counts, verifies the target SG/account/VPC and S3 prefix-list identity, tags rules it owns, adds desired rules before removing stale rules, and removes only its own tagged rules on DNS failure. An unmanaged egress rule causes a hard stop. No ingress API is called.
+The Lambda accepts no event-supplied hosts, ports, CIDRs, or resource IDs. It resolves all fixed destinations before mutation, accepts only globally routable IPv4 answers, caps answer counts, verifies the target SG/account/VPC and S3 prefix-list identity, tags rules it owns, adds desired rules before removing stale rules, and removes only its own tagged rules on DNS failure. If an EC2 add/revoke operation partially fails, it attempts to remove all managed rules and raises a distinct error if cleanup also fails. An unmanaged egress rule causes a hard stop. No ingress API is called.
 
 ## Offline tests
 
@@ -29,7 +29,7 @@ The EC2 Service Authorization Reference says security-group-rule resource-level 
 ## Deployment gates
 
 1. Verify the regional S3 prefix-list ID/name and validate exact IAM permissions, including both resource types for tagged rule creation.
-2. Run unit tests and disposable-SG integration tests for DNS rotation, empty/private/IPv6/oversized answers, throttling, rule quota exhaustion, stale-rule removal, and retry after partial additive failure.
+2. Run the 16 offline unit/mock tests and disposable-SG integration tests for DNS rotation, empty/private/IPv6/oversized answers, throttling, rule quota exhaustion, stale-rule removal, and retry after partial additive failure.
 3. Use a dedicated Lambda role, 30-second timeout, 128 MB memory, and EventBridge schedule no more frequent than every five minutes. Restrict invocation to the schedule; never log secrets.
 4. Verify recurring cost stays within the approved ₹1,000/month staging cap.
 5. Only then deploy and prove changes affect only the dedicated staging SG. This source package does not authorize ECS task activation.
