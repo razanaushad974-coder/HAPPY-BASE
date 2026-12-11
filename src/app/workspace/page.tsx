@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const areas = [
   { id: "missions", number: "01", title: "Missions & tasks", description: "Plan work, track task dependencies, and review execution outcomes.", state: "RUNTIME NOT CONNECTED" },
   { id: "projects", number: "02", title: "Projects & files", description: "Keep project context, files, and workspace activity in one place.", state: "TENANT STORAGE NOT CONNECTED" },
-  { id: "memory", number: "03", title: "Memory & context", description: "Explicitly save, search, and forget tenant-scoped memories through the authenticated persistence API.", state: "DATABASE RPC VERIFICATION REQUIRED" },
+  { id: "memory", number: "03", title: "Memory & context", description: "Explicitly save, search, and forget tenant-scoped memories through the authenticated persistence API.", state: "AUTHENTICATED MEMORY API CONNECTED" },
   { id: "automations", number: "04", title: "Automations & integrations", description: "Connect approved tools and run repeatable workflows.", state: "CONNECTORS NOT CONFIGURED" },
   { id: "evidence", number: "05", title: "Evidence & verification", description: "Inspect what ran, what changed, and how an outcome was verified.", state: "LIVE EVIDENCE STORE NOT CONNECTED" },
 ] as const;
@@ -49,11 +49,11 @@ export default async function WorkspacePage() {
           <section id="overview" className="overflow-hidden rounded-3xl border border-white/[0.09] bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.12),_transparent_42%),linear-gradient(135deg,rgba(255,255,255,0.045),rgba(255,255,255,0.015))] p-6 sm:p-9">
             <div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-bold tracking-[0.24em] text-cyan-200">HAPPY WORKSPACE OS</span><StatusPill>FOUNDATION MODE</StatusPill></div>
             <h1 className="mt-5 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">One place to understand, plan, and move work forward.</h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300">Your sign-in identity is verified by Supabase. The workspace shell is ready, but tenant membership, durable workspace data, and the hosted execution runtime have not yet been connected. HAPPY will keep execution unavailable until those checks are complete.</p>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300">Your Supabase sign-in identity is verified. Select or verify your active organization and workspace in Secure Workspace Access below. Tenant-scoped durable memory is available after membership verification. Command execution remains locked until approval controls, worker identity, and the full execution lifecycle pass hosted acceptance tests.</p>
             <div className="mt-7 grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-emerald-300/15 bg-emerald-300/[0.06] p-4"><p className="text-[10px] font-bold tracking-[0.16em] text-emerald-200">AUTHENTICATION</p><p className="mt-2 text-lg font-semibold">Verified</p><p className="mt-1 text-xs text-slate-400">Server-verified user session</p></div>
-              <div className="rounded-2xl border border-amber-300/15 bg-amber-300/[0.05] p-4"><p className="text-[10px] font-bold tracking-[0.16em] text-amber-200">TENANT CONTEXT</p><p className="mt-2 text-lg font-semibold">Not connected</p><p className="mt-1 text-xs text-slate-400">Active org/workspace membership</p></div>
-              <div className="rounded-2xl border border-amber-300/15 bg-amber-300/[0.05] p-4"><p className="text-[10px] font-bold tracking-[0.16em] text-amber-200">EXECUTION RUNTIME</p><p className="mt-2 text-lg font-semibold">Not connected</p><p className="mt-1 text-xs text-slate-400">No task dispatch from this screen</p></div>
+              <div className="rounded-2xl border border-amber-300/15 bg-amber-300/[0.05] p-4"><p className="text-[10px] font-bold tracking-[0.16em] text-amber-200">TENANT CONTEXT</p><p className="mt-2 text-lg font-semibold">Verify below</p><p className="mt-1 text-xs text-slate-400">Supabase-backed active membership</p></div>
+              <div className="rounded-2xl border border-amber-300/15 bg-amber-300/[0.05] p-4"><p className="text-[10px] font-bold tracking-[0.16em] text-amber-200">EXECUTION RUNTIME</p><p className="mt-2 text-lg font-semibold">Locked</p><p className="mt-1 text-xs text-slate-400">Worker runtime not activated</p></div>
             </div>
           </section>
           <section className="mt-8">
