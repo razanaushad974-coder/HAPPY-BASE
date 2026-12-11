@@ -4,7 +4,6 @@ import ipaddress
 import json
 import socket
 from typing import Any
-import boto3
 
 REGION = "ap-southeast-2"
 ACCOUNT_ID = "388439401318"
@@ -154,6 +153,7 @@ def reconcile(ec2, resolver=socket.getaddrinfo):
             "added_rule_count": added, "removed_rule_count": len(stale_ids)}
 
 def lambda_handler(event, context):
+    import boto3  # Available in the AWS Lambda Python runtime; kept lazy for offline tests.
     if isinstance(event, dict) and event.get("detail") not in (None, {}):
         raise ReconcileError("CUSTOM_EVENT_DETAIL_NOT_ALLOWED")
     identity = boto3.client("sts", region_name=REGION).get_caller_identity()
