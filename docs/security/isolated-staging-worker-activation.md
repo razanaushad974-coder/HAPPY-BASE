@@ -5,11 +5,28 @@
 ## Latest source and preview
 
 - Source branch: `agent/happy-multi-provider-ai-20261208`.
-- Latest reviewed source commit: `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737`.
+- Latest reviewed source commit: `718ea5c334c2a53632e2e6b00f540fe60bcc12e2`.
+- Latest READY Workspace preview remains built from the earlier verified source commit `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737`; the newer source head has not been independently redeployed or smoke-tested.
 - HAPPY CI runs #194/#195 passed; AWS worker container validation #198 passed.
 - Isolated staging worker image was built and published to ECR with immutable tag `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737`, digest `sha256:063f1465c3dd00b395fab9384cf6953b3c2c3862bd9a2ae938e4a5efb9c49bc7`.
 - Vercel preview deployment is READY: `https://happy-base-oa289nusf-razanaushad974-3236s-projects.vercel.app/workspace`.
 - PR #18 remains Draft and unmerged. No production deployment or merge to `main` was performed.
+
+
+
+## Consolidated read-only evidence — 2026-12-11 (supersedes contradictory historical status notes)
+
+This section is the current operator snapshot for the source head above. Older dated notes below are retained as history and must not override these current observations.
+
+- **Database identity:** `happy_worker_staging_ai` and `happy_worker_dispatch` both exist as `NOLOGIN`. The dedicated role inherits the reviewed 18 function EXECUTE grants from the restricted dispatch role with `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`. It has no direct tenant-record CRUD privileges. The actual worker connection identity is still unproven because no LOGIN is enabled and no live worker DB session exists.
+- **Tenant authorization:** worker principal registry = 0 rows; worker tenant-grant registry = 0 rows; dispatch outbox = 0 rows; mission leases = 0 rows. One existing tenant smoke-test record remains. The SQL audit ran as `postgres`, not as the worker.
+- **AWS runtime:** ECS cluster is ACTIVE, but task definitions = 0, services = 0, running tasks = 0, pending tasks = 0. ECR contains immutable image tag `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737` with digest `sha256:063f1465c3dd00b395fab9384cf6953b3c2c3862bd9a2ae938e4a5efb9c49bc7`. The worker security group has no ingress or egress rules. No worker secret exists under `happy/staging/worker/*`.
+- **IAM and network:** the task role `HAPPYStagingWorkerTaskRole` has no attached or inline policies. The task execution role has the standard ECS execution policy and scoped Secrets Manager read access. The VPC has an S3 Gateway endpoint, but no NAT Gateway or interface endpoints. The S3 endpoint's default broad policy is not treated as worker-network proof.
+- **Egress reconciler:** source and 16 offline tests are present; the reconciler is not deployed. A platform safety gate blocked its AWS deployment, and no Lambda, IAM role, EventBridge schedule, or security-group rule was created by that attempt.
+- **Execution-engine scope:** the current ECS entrypoint composes `createAiOnlyExecutionEngine()`. Even after safe activation, that worker is an AI-only execution slice; it is not evidence that browser automation, general app control, builders, or every Workspace command is operational. Those capabilities need separate execution adapters, policy gates, evidence, and acceptance tests.
+- **CI for this documentation PR:** HAPPY CI completed successfully for the latest evidence-refresh commit `0afde5c6e94c415c8562c648c83bd6a71c1f6b36`; Lint, TypeScript, security/contract tests, and production build all passed (run `48816358158`). This validates the repository checks for the docs change, not live AWS worker operation.
+- **Worker activation decision:** remain fail-closed. Do not enable the database LOGIN, create principal/tenant grants, create an ECS task definition/service, or start a task until destination-restricted egress, secret injection, trusted AWS workload identity, and a real TLS session proving both `session_user` and `current_user` equal `happy_worker_staging_ai` are demonstrated. Then run hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, and provider acceptance tests.
+- **Scope protection:** staging only. Production, `main`, and `happypersonpvtltd.lovable.app` remain untouched.
 
 ## Latest hosted Supabase staging verification
 
@@ -19,7 +36,7 @@ Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`, `ap-northeast-1`) report
 - Both `happy_worker_dispatch` and `happy_worker_staging_ai` exist and remain `NOLOGIN`.
 - Membership from `happy_worker_staging_ai` to `happy_worker_dispatch` has `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`.
 - The dedicated LOGIN inherits the reviewed 18 RPC EXECUTE grants and has no direct tenant-record table CRUD grants (catalog verification recorded in the prior audit).
-- Latest read-only SQL audit: worker principal registry rows = 0; worker tenant grant rows = 0; worker roles present = 2; worker roles with LOGIN enabled = 0; approved membership rows = 1; existing tenant smoke-test record rows = 1.
+- Latest read-only SQL audit (2026-12-11): `happy_worker_staging_ai` and `happy_worker_dispatch` both remain `NOLOGIN`; membership is `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`; principal registry = 0; tenant grants = 0; dispatch outbox = 0; mission leases = 0; execution invocations = 0. Existing founder tenant smoke-test record remains separate (one row).
 - SQL audit session was the administrative `postgres` role, not the worker. It does not prove a live worker login or `session_user`/`current_user` identity.
 
 ## Latest AWS staging audit
@@ -29,7 +46,7 @@ Account `388439401318`, region `ap-southeast-2`, cluster `happy-staging-worker`,
 - ECS cluster is ACTIVE, but active services = 0, running tasks = 0, pending tasks = 0, and task definitions = 0.
 - ECR contains the immutable image above.
 - Worker SG has no ingress or egress rules (default deny).
-- No NAT Gateway, VPC endpoints, worker Lambda functions, or worker Secrets Manager secrets were found in the latest inventory.
+- No NAT Gateway, interface VPC endpoints, worker Lambda functions, or worker Secrets Manager secrets were found in the latest inventory. A regional S3 Gateway endpoint `vpce-003e8e6500c9c6466` is present and attached to the main route table; its endpoint policy remains broad/default and has not been relied on as proof of worker egress.
 - `HAPPYStagingWorkerTaskRole` exists (IAM RoleId `AROAVU4GK4NTJVRWWJVDX`) and intentionally has no attached or inline policies. Do not add broad permissions; any required STS identity permissions must be explicitly reviewed against the SigV4 verifier implementation.
 - `HAPPYStagingTaskExecutionRole` exists and has `AmazonECSTaskExecutionRolePolicy` plus the scoped inline `HAPPYStagingWorkerSecretsRead` policy for `happy/staging/worker/*`.
 - CloudWatch log group `/happy/staging/worker` exists with 30-day retention (verified in earlier audit).
