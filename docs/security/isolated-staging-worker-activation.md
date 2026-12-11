@@ -1,25 +1,25 @@
-# Current operator status — 2026-12-10 (supersedes older pre-authorization notes below)
+# Current operator status — 2026-12-11 (supersedes older pre-authorization notes below)
 
 **Status: staging worker prepared but NOT activated.** The founder explicitly authorized isolated staging provisioning on 2026-12-08. That authorization does not extend to production, broad network egress, or recurring-cost resources above the ₹1,000/month ceiling. Therefore the older generic authorization paragraph below is historical; the staging-only authorization is already on record.
 
 ## Current verified checkpoints
 
-- Source branch `agent/happy-multi-provider-ai-20261208`; latest source commit at the code/image verification point: `eb18b82cc51448ee79326212c72b19ab1003589b`. Evidence-document updates follow that source commit and do not change application code.
-- HAPPY CI run #138 (`48583843909`) passed lint, TypeScript, security/contract tests, and production build.
-- Worker image workflow #18 (`48583843669`) passed and published immutable ECR image tag `eb18b82cc51448ee79326212c72b19ab1003589b`, digest `sha256:3cca4d4708be976c4e0099be4533ae4dd678a2046df4f82e89c9d6b77a33f27`. Image publication is not ECS deployment.
-- Hosted Supabase staging migration ledger has 33 entries; migration `protect_system_records_from_generic_mutation_0030` is recorded as applied. Its two generic update/delete RPCs were read back: owner `happy_tenant_scope_rpc_owner`, SECURITY DEFINER, fixed `search_path=pg_catalog`, authenticated EXECUTE only (not anon/service_role), and reserved system-record types rejected.
-- Latest read-only row counts: organizations 0; workspaces 0; organization memberships 0; workspace memberships 0; worker principal registry 0; worker tenant grants 0; dedicated `happy_worker_dispatch` LOGIN roles 0.
-- A real founder-authenticated session and canonical tenant onboarding are still absent. Do not synthesize a tenant or run bootstrap under an administrator identity.
-- Fresh read-only AWS inventory on 2026-12-10 (account `388439401318`, region `ap-southeast-2`) confirmed ECS cluster `happy-staging-worker` is ACTIVE with 0 running tasks, 0 pending tasks, and 0 active services; `ListServices` returned 0 services; `ListTaskDefinitions` returned 0 active task definitions; Secrets Manager returned 0 secrets. This audit did not mutate AWS resources. The earlier security-group and task-role details remain historical evidence and must be rechecked before activation.
-- Resend verification for `auth.hpshuddhmasale.online` is still waiting on four DNS records in Name.com. No SMTP/API secret is committed to Git or chat.
+- Source branch `agent/happy-multi-provider-ai-20261208`; latest worker configuration correction changes the database LOGIN from the non-login dispatch role to the dedicated `happy_worker_staging_ai` role. CI must pass before this correction is considered verified.
+- The founder completed authenticated tenant bootstrap in the preview: one organization and one workspace, with active founder/owner memberships.
+- One founder-authenticated durable memory record completed save/reload through the tenant-scoped Workspace API.
+- Hosted staging migration 0030 is applied; worker claim RPCs enforce the DB-derived execution capability allowlist.
+- Worker principal registry and worker tenant grants remain empty. The dedicated LOGIN has not been provisioned.
+- AWS ECS cluster `happy-staging-worker` is ACTIVE; no ECS service/task definition/running task exists. Worker ECR image for commit `9c672c7` is published, but no ECS deployment has occurred.
+- Worker security group currently has no ingress/egress rules; no NAT Gateway or VPC endpoints exist; task role has no policies; no worker secrets or log groups exist. Worker must remain stopped until a reviewed, restricted network path and least-privilege identity/secrets are ready.
+- Production, `main`, and the separate company website remain untouched.
 
 ## Remaining hard gates
 
-1. Publish the four previously supplied Name.com DNS records and verify the Resend domain.
-2. Complete real founder sign-in and staging tenant onboarding.
-3. Provision the dedicated PostgreSQL LOGIN, worker principal, and exact tenant grants only after the tenant exists; verify actual connection `session_user` and `current_user`.
-4. Securely provision required secrets and least-privilege task role permissions.
-5. Design and verify destination-restricted database/provider connectivity within the ₹1,000/month ceiling; no NAT Gateway or unrestricted egress.
+1. Verify the corrected worker LOGIN code and CI; do not use `happy_worker_dispatch` as a LOGIN because it is deliberately NOLOGIN.
+2. Provision `happy_worker_staging_ai` securely, with only inherited worker RPC EXECUTE grants from `happy_worker_dispatch` (`INHERIT TRUE`, `SET FALSE`), then map that exact login to the worker principal and tenant grant.
+3. Prove a real TLS connection reports both `session_user` and `current_user` as `happy_worker_staging_ai`.
+4. Establish destination-restricted PostgreSQL and provider connectivity within the ₹1,000/month ceiling; no NAT Gateway or unrestricted egress.
+5. Configure least-privilege ECS task/execution roles and secret injection; deploy only after all preceding checks pass.
 6. Pass hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, reconciliation, and shutdown tests before ECS activation.
 
 **Production remains untouched. Do not start ECS until every gate above has evidence.**
@@ -71,7 +71,7 @@ Apply in a transaction where supported, capture migration hashes and results, an
 
 ## Worker identity and runtime
 
-1. Provision a dedicated non-human PostgreSQL LOGIN role for staging out of band. It must not be superuser, role creator, database creator, replication-enabled, or RLS-bypass. Do not reuse a Supabase service-role key.
+1. Provision the dedicated non-human PostgreSQL LOGIN `happy_worker_staging_ai` for staging out of band. It must not be superuser, role creator, database creator, replication-enabled, or RLS-bypass. Grant it only inherited EXECUTE privileges from `happy_worker_dispatch` (`INHERIT TRUE`, `SET FALSE`); do not allow `SET ROLE`. Do not reuse a Supabase service-role key.
 2. Register the exact OIDC issuer, subject, audience, environment, and least-privilege capabilities. Enable only after the database role and grant rows are reviewed.
 3. Use the official Vercel OIDC token reader and a real `pg.Pool` authenticated as that dedicated LOGIN. Set bounded connection, statement, and idle-transaction timeouts.
 4. Supply an idempotent provider adapter. Provider calls must use stable idempotency keys; ambiguous outcomes must enter reconciliation rather than being retried as new work.
@@ -196,7 +196,7 @@ This section supersedes earlier statements that no ECR image had been published.
 ### Hosted Supabase staging
 
 Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) was checked read-only. Latest observed migration-history count: 31. The worker activation prerequisites remain absent:
-- dedicated `happy_worker_dispatch` LOGIN role: 0;
+- dedicated `happy_worker_staging_ai` LOGIN role: 0; `happy_worker_dispatch` remains NOLOGIN and holds only the reviewed worker RPC grants.
 - worker principal registry rows: 0;
 - worker tenant-grant rows: 0;
 - canonical organization rows: 0;
