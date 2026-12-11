@@ -12,6 +12,27 @@ import { MissionEngine } from "./mission-engine";
 
 export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
 export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+export const MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL = 25;
+
+/** Rotate bounded candidate claims between worker iterations to avoid repeatedly blocking behind a non-AI task. */
+export function rotateSchedulerCandidates<T>(
+  candidates: readonly T[],
+  ownerId: string,
+  maximum = MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL,
+): readonly T[] {
+  if (typeof ownerId !== "string" || !ownerId.trim() ||
+      !Number.isSafeInteger(maximum) || maximum < 1 || maximum > MAX_SCHEDULER_TASKS_PER_TENANT_SCAN) {
+    throw new TypeError("INVALID_SCHEDULER_CANDIDATE_ROTATION");
+  }
+  if (candidates.length === 0) return [];
+  let hash = 2_166_136_261;
+  for (let index = 0; index < ownerId.length; index += 1) {
+    hash = Math.imul(hash ^ ownerId.charCodeAt(index), 16_777_619) >>> 0;
+  }
+  const start = hash % candidates.length;
+  const count = Math.min(candidates.length, maximum);
+  return Object.freeze(Array.from({ length: count }, (_, index) => candidates[(start + index) % candidates.length]));
+}
 
 export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
   return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
@@ -250,7 +271,9 @@ export class MissionOrchestrator {
     DurableDispatchPollResult |
     { status: "NO_READY_TASK" } |
     { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } |
-    { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }
+    { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } |
+    { status: "NO_ELIGIBLE_AI_TASK" } |
+    { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number }
   > {
     // Resolve trusted workload identity and the live principal registry
     // before reading tenant scheduling metadata. The claim path re-authorizes
@@ -309,19 +332,41 @@ export class MissionOrchestrator {
         left.task.id.localeCompare(right.task.id)
       );
 
-    const candidate = candidates[0];
-    if (!candidate) return { status: "NO_READY_TASK" };
+    if (candidates.length === 0) return { status: "NO_READY_TASK" };
 
-    return this.runMissionTaskDispatch({
-      tenantScope: input.tenantScope,
-      missionId: candidate.mission.id,
-      taskId: candidate.task.id,
-      ownerId: input.ownerId,
-      leaseMilliseconds: input.leaseMilliseconds,
-      provider: input.provider,
-      ...(input.reconciliationProvider ? { reconciliationProvider: input.reconciliationProvider } : {}),
-      ...(input.now ? { now: input.now } : {}),
-    });
+    // The durable DB claim is authoritative for execution capability. This
+    // worker is pinned to AI, so a non-AI candidate is rejected transactionally
+    // by the capability predicate. Continue to another bounded candidate
+    // rather than letting the first non-AI task starve eligible AI work.
+    let capabilityDenied = 0;
+    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId);
+    for (const candidate of claimCandidates) {
+      const result = await this.runMissionTaskDispatch({
+        tenantScope: input.tenantScope,
+        missionId: candidate.mission.id,
+        taskId: candidate.task.id,
+        ownerId: input.ownerId,
+        leaseMilliseconds: input.leaseMilliseconds,
+        provider: input.provider,
+        ...(input.reconciliationProvider ? { reconciliationProvider: input.reconciliationProvider } : {}),
+        ...(input.now ? { now: input.now } : {}),
+      });
+      if (result.status === "CAPABILITY_DENIED") {
+        capabilityDenied += 1;
+        continue;
+      }
+      return result;
+    }
+
+    if (candidates.length > claimCandidates.length) {
+      return {
+        status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+        candidatesAttempted: claimCandidates.length,
+        candidatesAvailable: candidates.length,
+      };
+    }
+    if (capabilityDenied === claimCandidates.length) return { status: "NO_ELIGIBLE_AI_TASK" };
+    return { status: "NO_READY_TASK" };
   }
 
   /**
