@@ -72,3 +72,22 @@ Sources:
 - https://docs.aws.amazon.com/vpc/latest/userguide/working-with-aws-managed-prefix-lists.html
 - https://aws.amazon.com/lambda/pricing/
 - https://aws.amazon.com/eventbridge/pricing/
+
+
+## Latest hosted staging audit — 2026-12-11
+
+Supabase project `happy-worker-staging` is `ACTIVE_HEALTHY`, PostgreSQL 17.12. Migration history includes worker login role migration `0031`.
+
+Read-only catalog/count audit:
+- `happy_worker_dispatch` and `happy_worker_staging_ai` exist; neither has LOGIN enabled.
+- The approved membership is present with INHERIT=true, SET=false, ADMIN=false.
+- Worker principal registry rows: 0.
+- Worker tenant grant rows: 0.
+- Tenant records: 1 (the existing founder smoke-test memory); dispatch outbox rows: 0; mission lease rows: 0.
+- The SQL inspection session reports `current_user=postgres` and `session_user=postgres`; this is an admin audit, not proof of the worker connection identity.
+
+Supabase Security Advisor reports 12 authenticated-callable SECURITY DEFINER RPCs and leaked-password protection disabled. Catalog inspection confirms these 12 RPCs have fixed `search_path=pg_catalog`, deny `anon` execution, and deny `service_role` execution. The authenticated RPCs are part of the current tenant-scoped application interface; do not blanket-revoke them based only on the linter warning. Review their function bodies and tenant predicates before changing any grants. Leaked-password protection remains an Auth dashboard configuration item and was not changed.
+
+Performance Advisor reports nine unindexed foreign keys and several low-usage/overlapping indexes. These are optimization findings, not grounds for speculative DDL on the staging database. Review query plans and workload before adding/removing indexes.
+
+No database DDL, role mutation, secret creation, or worker registration was performed during this audit.
