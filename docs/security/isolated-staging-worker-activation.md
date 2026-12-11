@@ -8,7 +8,8 @@
 - The founder completed authenticated tenant bootstrap in the preview: one organization and one workspace, with active founder/owner memberships.
 - One founder-authenticated durable memory record completed save/reload through the tenant-scoped Workspace API.
 - Hosted staging migration 0030 is applied; worker claim RPCs enforce the DB-derived execution capability allowlist.
-- Worker principal registry and worker tenant grants remain empty. The dedicated LOGIN has not been provisioned.
+- Hosted staging migration `worker_login_role_0031` is applied. Both `happy_worker_dispatch` and `happy_worker_staging_ai` exist with NOLOGIN and restrictive role attributes. The LOGIN role inherits the exact dispatch RPC grants with `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`; read-only verification confirms no direct SELECT/INSERT/UPDATE/DELETE privilege on `public.happy_tenant_records`.
+- Worker principal registry and worker tenant grants remain empty. The dedicated role exists but is deliberately NOLOGIN until a secure password/secret injection path and network path are ready.
 - AWS ECS cluster `happy-staging-worker` is ACTIVE; no ECS service/task definition/running task exists. Worker ECR image for commit `9c672c7` is published, but no ECS deployment has occurred.
 - Worker security group currently has no ingress/egress rules; no NAT Gateway or VPC endpoints exist; task role has no policies; no worker secrets or log groups exist. Worker must remain stopped until a reviewed, restricted network path and least-privilege identity/secrets are ready.
 - Production, `main`, and the separate company website remain untouched.
@@ -16,7 +17,7 @@
 ## Remaining hard gates
 
 1. Verify the corrected worker LOGIN code and CI; do not use `happy_worker_dispatch` as a LOGIN because it is deliberately NOLOGIN.
-2. Provision `happy_worker_staging_ai` securely, with only inherited worker RPC EXECUTE grants from `happy_worker_dispatch` (`INHERIT TRUE`, `SET FALSE`), then map that exact login to the worker principal and tenant grant.
+2. Install a unique LOGIN password for the existing `happy_worker_staging_ai` role through a secure secret path (never through source or chat), enable LOGIN only after secret injection is verified, then map that exact login to the worker principal and tenant grant.
 3. Prove a real TLS connection reports both `session_user` and `current_user` as `happy_worker_staging_ai`.
 4. Establish destination-restricted PostgreSQL and provider connectivity within the ₹1,000/month ceiling; no NAT Gateway or unrestricted egress.
 5. Configure least-privilege ECS task/execution roles and secret injection; deploy only after all preceding checks pass.
