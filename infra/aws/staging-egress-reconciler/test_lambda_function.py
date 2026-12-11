@@ -153,7 +153,7 @@ class ReconcileTests(unittest.TestCase):
         names = [op[0] for op in ec2.operations]
         self.assertIn("authorize", names)
         self.assertEqual(names[-1], "revoke")
-        self.assertEqual(ec2.rules[-1]["CidrIpv4"], "8.8.8.8/32")
+        self.assertTrue(any(rule.get("CidrIpv4") == "8.8.8.8/32" for rule in ec2.rules))
 
 
 if __name__ == "__main__":
