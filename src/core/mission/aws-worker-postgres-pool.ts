@@ -58,6 +58,7 @@ function validateConfig(config: AwsWorkerPostgresPoolConfig): void {
     !Number.isSafeInteger(config.port) || config.port < 1 || config.port > 65_535 ||
     typeof config.database !== "string" || !config.database.trim() ||
     typeof config.user !== "string" || !/^happy_worker_[a-z0-9_]{1,48}$/.test(config.user) ||
+    config.user === "happy_worker_dispatch" ||
     config.user !== config.expectedLoginRole ||
     typeof config.password !== "string" || config.password.length < 1 ||
     typeof config.tlsCaCertificate !== "string" ||
