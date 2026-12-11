@@ -1,24 +1,24 @@
 # Current operator status — 2026-12-11 (supersedes older pre-authorization notes below)
 
-**Status: staging worker prepared but NOT activated.** The founder explicitly authorized isolated staging provisioning on 2026-12-08. That authorization does not extend to production, broad network egress, or recurring-cost resources above the ₹1,000/month ceiling. Therefore the older generic authorization paragraph below is historical; the staging-only authorization is already on record.
+**Status: staging worker image and database role are prepared; runtime NOT activated.** The founder explicitly authorized isolated staging provisioning on 2026-12-08. That authorization does not extend to production, broad network egress, or recurring-cost resources above the ₹1,000/month ceiling. Therefore the older generic authorization paragraph below is historical; the staging-only authorization is already on record.
 
 ## Current verified checkpoints
 
-- Source branch `agent/happy-multi-provider-ai-20261208`; latest worker configuration correction changes the database LOGIN from the non-login dispatch role to the dedicated `happy_worker_staging_ai` role. CI must pass before this correction is considered verified.
+- Source branch `agent/happy-multi-provider-ai-20261208`; latest source commit `921dd7f055a83ad37629147fb3bc6c7bf7ad1eed` has passing HAPPY CI run #174 (lint, TypeScript, security/contract tests, production build) and passing AWS worker container validation. The worker image currently published in ECR is the compatible runtime build from `ea45daa7221b54afb6372b93277a0bc1e6d97f92`; `921dd7f` additionally fixes the migration filename and runtime integration test.
 - The founder completed authenticated tenant bootstrap in the preview: one organization and one workspace, with active founder/owner memberships.
 - One founder-authenticated durable memory record completed save/reload through the tenant-scoped Workspace API.
 - Hosted staging migration 0030 is applied; worker claim RPCs enforce the DB-derived execution capability allowlist.
 - Hosted staging migration `worker_login_role_0031` is applied. Both `happy_worker_dispatch` and `happy_worker_staging_ai` exist with NOLOGIN and restrictive role attributes. The LOGIN role inherits the exact dispatch RPC grants with `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`; read-only verification confirms no direct SELECT/INSERT/UPDATE/DELETE privilege on `public.happy_tenant_records`.
 - Worker principal registry and worker tenant grants remain empty. The dedicated role exists but is deliberately NOLOGIN until a secure password/secret injection path and network path are ready.
-- AWS ECS cluster `happy-staging-worker` is ACTIVE; no ECS service/task definition/running task exists. Worker ECR image for commit `9c672c7` is published, but no ECS deployment has occurred.
-- Worker security group currently has no ingress/egress rules; no NAT Gateway or VPC endpoints exist; task role has no policies; no worker secrets or log groups exist. Worker must remain stopped until a reviewed, restricted network path and least-privilege identity/secrets are ready.
+- AWS ECS cluster `happy-staging-worker` is ACTIVE; no ECS service, task definition, or running task exists. ECR has an immutable worker image for `ea45daa` (digest `sha256:4664f69880ffc05cc7fbe873f81f992d712649f5f55ccb87a7dda63f84a96d3d`); no ECS deployment has occurred.
+- Worker security group currently has no ingress/egress rules; no NAT Gateway or VPC endpoints exist. ECS task execution role has the standard ECS image/log execution policy and a narrowly scoped Secrets Manager read policy for `happy/staging/worker/*`; the worker task role intentionally has no permissions. CloudWatch log group `/happy/staging/worker` exists with 30-day retention. No worker secrets, task definition, service, or task exists. Worker must remain stopped until a reviewed, restricted network path and required secrets are ready.
 - Production, `main`, and the separate company website remain untouched.
 
 ## Remaining hard gates
 
-1. Verify the corrected worker LOGIN code and CI; do not use `happy_worker_dispatch` as a LOGIN because it is deliberately NOLOGIN.
-2. Install a unique LOGIN password for the existing `happy_worker_staging_ai` role through a secure secret path (never through source or chat), enable LOGIN only after secret injection is verified, then map that exact login to the worker principal and tenant grant.
-3. Prove a real TLS connection reports both `session_user` and `current_user` as `happy_worker_staging_ai`.
+1. Keep the passing `921dd7f` CI/container evidence attached to the draft PR; do not use `happy_worker_dispatch` as a LOGIN because it is deliberately NOLOGIN.
+2. Obtain the exact Supabase Connect-dialog **session pooler hostname** (do not guess the pooler index), then configure a restricted egress rule only after its destination IP behavior is verified. Install a unique LOGIN password for `happy_worker_staging_ai` through Secrets Manager (never source/chat), enable LOGIN only after secret injection is verified, then map that exact login to the worker principal and tenant grant.
+3. Use the verified Supabase shared session pooler (IPv4, port 5432) or another explicitly approved endpoint; prove a real TLS connection reports both `session_user` and `current_user` as `happy_worker_staging_ai`. Supabase documentation states the exact shared-pooler host includes a cluster index and cannot be inferred from region, so copy it from the project Connect dialog.
 4. Establish destination-restricted PostgreSQL and provider connectivity within the ₹1,000/month ceiling; no NAT Gateway or unrestricted egress.
 5. Configure least-privilege ECS task/execution roles and secret injection; deploy only after all preceding checks pass.
 6. Pass hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, reconciliation, and shutdown tests before ECS activation.
