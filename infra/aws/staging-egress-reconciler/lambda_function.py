@@ -40,7 +40,10 @@ def _resolve_public_ipv4(host: str, port: int, resolver=socket.getaddrinfo) -> s
             address = ipaddress.ip_address(answer[4][0])
         except (ValueError, IndexError, TypeError) as exc:
             raise ReconcileError(f"INVALID_DNS_ANSWER:{host}") from exc
-        if address.version != 4 or not address.is_global:
+        if address.version != 4:
+            # IPv6 answers are ignored because the staging SG is IPv4-only.
+            continue
+        if not address.is_global:
             raise ReconcileError(f"NON_PUBLIC_DNS_ANSWER:{host}")
         addresses.add(str(address))
     if not addresses or len(addresses) > MAX_DNS_ADDRESSES_PER_HOST:
