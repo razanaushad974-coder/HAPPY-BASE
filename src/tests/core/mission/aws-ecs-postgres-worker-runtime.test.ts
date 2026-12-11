@@ -18,10 +18,10 @@ const config = {
     host: "db.example.invalid",
     port: 5432,
     database: "postgres",
-    user: "happy_worker_dispatch",
+    user: "happy_worker_staging_ai",
     password: "runtime-secret",
     tlsCaCertificate: "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----",
-    expectedLoginRole: "happy_worker_dispatch",
+    expectedLoginRole: "happy_worker_staging_ai",
   },
 };
 
@@ -80,7 +80,7 @@ async function main(): Promise<void> {
         async query(sql: string) {
           if (sql.includes("session_user::text")) {
             return {
-              rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }],
+              rows: [{ session_user: "happy_worker_staging_ai", current_user: "happy_worker_staging_ai" }],
               rowCount: 1,
             };
           }
