@@ -100,6 +100,18 @@ def public_resolver(host, port, **_kwargs):
     ip = "8.8.8.8" if port == 443 else "1.1.1.1"
     return [(None, None, None, None, (ip, port))]
 
+
+class FailingAuthorizeFakeEc2(FakeEc2):
+    def __init__(self):
+        super().__init__()
+        self.authorize_calls = 0
+    def authorize_security_group_egress(self, **kwargs):
+        self.authorize_calls += 1
+        if self.authorize_calls == 2:
+            self.operations.append(("authorize_failed", kwargs))
+            raise RuntimeError("simulated EC2 throttling")
+        return super().authorize_security_group_egress(**kwargs)
+
 class ReconcileTests(unittest.TestCase):
     def test_adds_only_tagged_egress_rules(self):
         ec2 = FakeEc2()
@@ -139,6 +151,14 @@ class ReconcileTests(unittest.TestCase):
             target.reconcile(ec2, fail)
         self.assertEqual([r["SecurityGroupRuleId"] for r in ec2.rules], ["sgr-ingress"])
         self.assertEqual([op[0] for op in ec2.operations], ["revoke"])
+
+
+    def test_partial_ec2_mutation_failure_cleans_up_managed_rules(self):
+        ec2 = FailingAuthorizeFakeEc2()
+        with self.assertRaisesRegex(target.ReconcileError, "EC2_MUTATION_FAILED_CLEANED_UP"):
+            target.reconcile(ec2, public_resolver)
+        self.assertFalse(any(target._is_managed(rule) for rule in ec2.rules))
+        self.assertEqual(ec2.operations[-1][0], "revoke")
 
     def test_dns_rotation_adds_before_removing_stale_rule(self):
         stale = {
