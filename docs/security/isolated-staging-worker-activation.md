@@ -1,14 +1,61 @@
+# Current operator status — 2026-12-11 (fresh audit; supersedes prior status blocks)
+
+**Status: source/image/preview and hosted database foundation prepared; ECS worker deliberately NOT activated.** The founder's 2026-12-08 authorization covers isolated staging provisioning only, with a hard AWS recurring-cost ceiling of ₹1,000/month. It does not authorize production changes, broad egress, or exceeding that ceiling.
+
+## Latest source and preview
+
+- Source branch: `agent/happy-multi-provider-ai-20261208`.
+- Latest reviewed source commit: `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737`.
+- HAPPY CI runs #194/#195 passed; AWS worker container validation #198 passed.
+- Isolated staging worker image was built and published to ECR with immutable tag `7bb0bbe30cf5db7c5c8f0f77bb8064a976476737`, digest `sha256:063f1465c3dd00b395fab9384cf6953b3c2c3862bd9a2ae938e4a5efb9c49bc7`.
+- Vercel preview deployment is READY: `https://happy-base-oa289nusf-razanaushad974-3236s-projects.vercel.app/workspace`.
+- PR #18 remains Draft and unmerged. No production deployment or merge to `main` was performed.
+
+## Latest hosted Supabase staging verification
+
+Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`, `ap-northeast-1`) reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
+
+- Migration `20261211101627_worker_login_role_0031` is present in hosted migration history.
+- Both `happy_worker_dispatch` and `happy_worker_staging_ai` exist and remain `NOLOGIN`.
+- Membership from `happy_worker_staging_ai` to `happy_worker_dispatch` has `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`.
+- The dedicated LOGIN inherits the reviewed 18 RPC EXECUTE grants and has no direct tenant-record table CRUD grants (catalog verification recorded in the prior audit).
+- Latest read-only SQL audit: worker principal registry rows = 0; worker tenant grant rows = 0; worker roles present = 2; worker roles with LOGIN enabled = 0; approved membership rows = 1; existing tenant smoke-test record rows = 1.
+- SQL audit session was the administrative `postgres` role, not the worker. It does not prove a live worker login or `session_user`/`current_user` identity.
+
+## Latest AWS staging audit
+
+Account `388439401318`, region `ap-southeast-2`, cluster `happy-staging-worker`, VPC `vpc-03cb6ee00972fe9b6`, worker SG `sg-020d8b5b34c74159c`.
+
+- ECS cluster is ACTIVE, but active services = 0, running tasks = 0, pending tasks = 0, and task definitions = 0.
+- ECR contains the immutable image above.
+- Worker SG has no ingress or egress rules (default deny).
+- No NAT Gateway, VPC endpoints, worker Lambda functions, or worker Secrets Manager secrets were found in the latest inventory.
+- `HAPPYStagingWorkerTaskRole` exists (IAM RoleId `AROAVU4GK4NTJVRWWJVDX`) and intentionally has no attached or inline policies. Do not add broad permissions; any required STS identity permissions must be explicitly reviewed against the SigV4 verifier implementation.
+- `HAPPYStagingTaskExecutionRole` exists and has `AmazonECSTaskExecutionRolePolicy` plus the scoped inline `HAPPYStagingWorkerSecretsRead` policy for `happy/staging/worker/*`.
+- CloudWatch log group `/happy/staging/worker` exists with 30-day retention (verified in earlier audit).
+
+## Network and activation hard gates
+
+- Exact Supabase shared session-pooler host: `aws-0-ap-northeast-1.pooler.supabase.com`, port 5432. Founder DNS lookup returned a CNAME and three IPv4 A records with a 44-second TTL. These are dynamic and must **not** be pinned permanently in a security group.
+- Do not create a NAT Gateway or unrestricted egress. Any DNS-aware updater/proxy design must cover Supabase PostgreSQL, Gemini, STS, ECR API/DKR, CloudWatch Logs, Secrets Manager, and image/layer S3 access; it must fail closed and be cost-validated before provisioning.
+- No worker secrets exist yet. Never place DB passwords, TLS CA material, or provider API keys in Git, chat, task-definition plaintext, or logs.
+- Keep the database LOGIN disabled until a secure secret-injection path and network route are verified. Then register the exact AWS role-derived worker principal and canonical tenant grant only after a real TLS connection proves both `session_user` and `current_user` equal `happy_worker_staging_ai`.
+- The AI-only engine and bounded candidate scheduler are not proof that all execution capabilities are supported. Preserve DB-side capability enforcement and run the full hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, reconciliation, and shutdown suite before activating ECS.
+- Workspace Missions/runtime, Projects/files, connectors, and live evidence still require end-to-end product verification.
+
+**Production, `main`, and the separate company website `happypersonpvtltd.lovable.app` remain untouched. Do not activate ECS until every hard gate above has evidence.**
+
 # Isolated staging activation runbook — HAPPY worker
 
 **Status: prepared, not activated.** This runbook is an operator procedure. No hosted Supabase project, AWS account, worker login, secret, or production resource is changed by this document.
 
-## Hard authorization gate
+## Historical generic authorization template — superseded
 
-Do not provision AWS resources, create hosted database roles, apply SQL to hosted Supabase, deploy an ECS task/service, or change production unless the owner first supplies this exact authorization in the active conversation:
+The exact staging-only authorization was already supplied by the founder on 2026-12-08. The old template below is retained only as historical documentation; it is not a request for the founder to repeat approval. It does not authorize production changes or costs above the ₹1,000/month ceiling.
 
-`I AUTHORIZE HAPPY ISOLATED STAGING ONLY — AWS PROVISIONING + HOSTED STAGING SUPABASE SQL/GRANTS + ECS WORKER DEPLOYMENT. PRODUCTION UNTOUCHED.`
+### Historical template (do not require again)
 
-This approval is limited to isolated staging. It is not permission to merge or deploy production.
+The recorded 2026-12-08 authorization is limited to isolated staging provisioning, hosted staging SQL/grants, and staging ECS deployment after all security gates pass. It does not authorize production changes, merging to the production branch, unrestricted network egress, or recurring AWS costs above ₹1,000/month.
 
 ## Preconditions
 
@@ -43,7 +90,7 @@ Apply in a transaction where supported, capture migration hashes and results, an
 
 ## Worker identity and runtime
 
-1. Provision a dedicated non-human PostgreSQL LOGIN role for staging out of band. It must not be superuser, role creator, database creator, replication-enabled, or RLS-bypass. Do not reuse a Supabase service-role key.
+1. Provision the dedicated non-human PostgreSQL LOGIN `happy_worker_staging_ai` for staging out of band. It must not be superuser, role creator, database creator, replication-enabled, or RLS-bypass. Grant it only inherited EXECUTE privileges from `happy_worker_dispatch` (`INHERIT TRUE`, `SET FALSE`); do not allow `SET ROLE`. Do not reuse a Supabase service-role key.
 2. Register the exact OIDC issuer, subject, audience, environment, and least-privilege capabilities. Enable only after the database role and grant rows are reviewed.
 3. Use the official Vercel OIDC token reader and a real `pg.Pool` authenticated as that dedicated LOGIN. Set bounded connection, statement, and idle-transaction timeouts.
 4. Supply an idempotent provider adapter. Provider calls must use stable idempotency keys; ambiguous outcomes must enter reconciliation rather than being retried as new work.
@@ -142,3 +189,111 @@ The historical read-only audit entries above are superseded by the current evide
 The staging worker is still **not activated**. There is no dedicated worker PostgreSQL LOGIN, no principal or tenant-grant row, no proven pooler/direct `session_user`, no ECR image, no ECS task definition/service, and no live AI provider call.
 
 Migration 0023 is now applied and its function owners, search paths, PERSIST-only CRUD policies, CONTROL scope discovery, and API-role denials were verified read-only. The PERSIST-specific LOGIN grant candidate remains unapplied because no dedicated worker LOGIN exists. Before ECS startup, provision a dedicated LOGIN through a secure secret path, apply only the exact capability-scoped grant candidates, and verify real direct/pooler `session_user` identity.
+
+
+## Current isolated-staging verification — 2026-12-10
+
+This section supersedes earlier statements that no ECR image had been published. It records a fresh read-only verification of the staging branch, hosted staging database, and AWS staging account. It does not authorize or claim worker activation.
+
+### Source and CI
+
+- Staging source branch: `agent/happy-multi-provider-ai-20261208`.
+- Latest security hardening commit: `4927bdd37279c1f12c61d3c27684fe53f3627832` (`security(staging): apply Debian security updates in worker image`).
+- HAPPY CI run `48551873607`: **SUCCESS**; lint, TypeScript, security/contract tests, and production build all passed.
+- Worker image workflow run `48551861145`: **SUCCESS**; immutable commit image build and ECR push completed.
+- Container validation run `48551873995`: **SUCCESS**.
+- Draft PR #18 remains open and unmerged. It targets `agent/happy-completion-hardening-20261204`, not `main`; it contains 81 commits and 29 changed files. Do not merge or retarget it to production as part of staging activation.
+
+### ECR image verification
+
+- Repository: `happy-staging-worker` in `ap-southeast-2`.
+- Immutable image tag: `4927bdd37279c1f12c61d3c27684fe53f3627832`.
+- Image digest: `sha256:7362d7002f6c6bffbaf46115f6cba56ab9f1a7c4af359e97a5bd7e2362d89fce`.
+- ECR image scan status: **COMPLETE**; returned zero findings and no severity counts.
+- This scan result applies to this exact digest only. Re-scan any replacement digest before deployment.
+
+### Hosted Supabase staging
+
+Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) was checked read-only. Latest observed migration-history count: 31. The worker activation prerequisites remain absent:
+- dedicated `happy_worker_staging_ai` LOGIN role: 0; `happy_worker_dispatch` remains NOLOGIN and holds only the reviewed worker RPC grants.
+- worker principal registry rows: 0;
+- worker tenant-grant rows: 0;
+- canonical organization rows: 0;
+- canonical workspace rows: 0.
+
+No worker login, principal, tenant grant, founder tenant, or membership was created by this verification. The dashboard/admin SQL connection is not proof of the dedicated worker's `session_user`; verify it through the actual intended direct/pooler connection before enabling the worker.
+
+### AWS staging runtime and network
+
+Account `388439401318`, region `ap-southeast-2`:
+- ECS cluster `happy-staging-worker` exists and is ACTIVE, but has zero active services, zero running tasks, and zero task definitions in the worker family.
+- No ECS service or task has been deployed.
+- Worker security group `sg-020d8b5b34c74159c` has **no egress rules** (intentional default-deny). The VPC's main route table has an Internet Gateway route, and the available subnets are default public subnets. Do not weaken the security group to unrestricted outbound access; design and verify the approved restricted egress path first.
+- `HAPPYStagingWorkerTaskRole` currently has no attached or inline IAM policies.
+- `HAPPYStagingTaskExecutionRole` has the standard ECS task execution managed policy and an inline Secrets Manager read policy restricted to `happy/staging/worker/*`.
+- No matching HAPPY staging worker secret exists in Secrets Manager.
+
+### Activation decision
+
+The image and CI gates are now green, but deployment remains **BLOCKED**. Do not register a task definition or start an ECS task until all of the following are satisfied and evidenced:
+1. An authenticated founder completes staging sign-in/onboarding and a real canonical organization/workspace/membership is verified. Do not infer or fabricate founder identity or tenant rows.
+2. The dedicated restricted PostgreSQL LOGIN, registry principal, and exact capability-scoped tenant grants are provisioned through the reviewed staging migration/grant sequence; verify the worker's real `session_user` and `current_user`.
+3. A secret is provisioned through the approved secret manager without exposing its value in Git or chat, and the task execution role can read only the required secret ARN(s).
+4. A least-privilege worker task role and restricted network egress to the verified database and required provider endpoints are reviewed. The current worker task role has no policies and the current worker security group blocks all egress.
+5. Hosted tenant-isolation, approval, lease-fencing, crash-recovery, idempotency, reconciliation, and shutdown acceptance tests pass.
+
+No production deployment, merge to `main`, or production configuration change was made. The staging worker is **not operational**.
+
+
+## Latest read-only security audit — 2026-12-10
+
+Supabase project issue checks completed for security, performance, and health. The current warning set is:
+
+- One Auth warning: leaked-password protection is disabled.
+- Twelve authenticated-executable SECURITY DEFINER function warnings. The definitions were read back for all twelve. All twelve set `search_path=pg_catalog`. The reviewed functions bind tenant operations to `private.happy_current_authenticated_user_id()` and active tenant scope; execution-request creation persists `WAITING_APPROVAL` with HIGH risk and FOUNDER approval required; approval rejects self-approval and checks active requester/approver memberships and founder role; first-tenant bootstrap derives identity from the authenticated session and refuses revoked/incomplete existing memberships; generic tenant CRUD rejects reserved VERIFICATION, VERIFICATION_REQUEST, EVIDENCE, APPROVAL, and AUDIT_EVENT entity types. This review is not a substitute for hosted authenticated-JWT negative/positive tests.
+- Five multiple-permissive-policy performance warnings on three worker tables. Read-only `pg_policies` inspection confirmed intentional capability-separated CONTROL/VERIFY policy pairs on `private.happy_execution_invocations`, `public.happy_execution_dispatch_outbox`, and `public.happy_tenant_records` (MISSION/TASK rows only for the latter).
+- No policies or grants were changed. Do not weaken RLS or collapse capability boundaries. Policy consolidation requires equivalent-behavior tests first.
+
+The issue check returned complete security, performance, and health categories; no critical findings were returned at the requested warning threshold. The known warning set remains open. References:
+- https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection
+- https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
+- https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies
+
+## Current Resend domain verification
+
+The connected Resend account was checked live. Both `auth.hpshuddhmasale.online` and `auth.hppvtltd.com` report verification status `failed`. For `auth.hpshuddhmasale.online`, DKIM TXT, SPF MX, and SPF TXT records report failed; the `rsend.auth` CNAME reports `not_started`. The four DNS records were previously supplied for publication in Name.com. No API key was created, no SMTP configuration was changed, and no test email was sent. Do not create duplicate records or change nameservers/root MX records.
+
+## Additional hard gate
+
+Enable leaked-password protection after confirming the intended staging Auth password policy. Do not revoke authenticated SECURITY DEFINER grants without a per-function API contract review. Production remains untouched.
+
+
+## AWS staging network delta — 2026-12-11
+
+A fresh AWS read-only audit reconfirmed: ECS cluster `happy-staging-worker` is ACTIVE but has zero services, zero running tasks, zero pending tasks, and zero task definitions. Worker security group `sg-020d8b5b34c74159c` remains default-deny with no ingress or egress. There are no NAT gateways, worker Lambda functions, or worker Secrets Manager secrets. `HAPPYStagingWorkerTaskRole` still has no attached or inline policies.
+
+One low-cost staging prerequisite was safely completed: a free S3 Gateway VPC Endpoint was created and verified.
+
+- Endpoint: `vpce-003e8e6500c9c6466`
+- Service: `com.amazonaws.ap-southeast-2.s3`
+- State: `available`
+- Route table: `rtb-0c4e7d2d7d33e9143`
+- AWS-managed S3 prefix list route: `pl-6ca54005`
+
+This provides a private S3 route for future ECR image-layer/artifact downloads without a NAT Gateway. It does **not** open the worker SG, establish Supabase or Gemini connectivity, create credentials, or activate ECS. The endpoint currently has the default full-access endpoint policy; effective access remains constrained by IAM and SG rules. Do not claim worker networking is ready.
+
+The database LOGIN `happy_worker_staging_ai` remains NOLOGIN; worker principal and tenant-grant registries remain empty; no worker secret exists. Do not create a task definition or start ECS until the dedicated login/secret path, dynamic destination-restricted egress, real `session_user`/`current_user` verification, and hosted acceptance tests are complete. No production resources, `main`, or the separate company website were changed.
+
+
+## Follow-up live AWS verification — 2026-12-11 (after S3 endpoint)
+
+A subsequent read-only AWS API audit verified the endpoint and worker activation boundary:
+
+- S3 Gateway endpoint `vpce-003e8e6500c9c6466` is `available`; its route-table attachment is present.
+- Endpoint policy remains AWS default full access (`Principal: *`, `Action: *`, `Resource: *`). This does not create a usable worker path by itself because the worker SG still has zero ingress and zero egress rules. Restricting the endpoint policy requires validating the exact ECR layer bucket and the principal used by Fargate image pulls; do not guess either.
+- `HAPPYStagingTaskExecutionRole` has the AWS-managed `AmazonECSTaskExecutionRolePolicy` and inline `HAPPYStagingWorkerSecretsRead`. Its role ARN is `arn:aws:iam::388439401318:role/HAPPYStagingTaskExecutionRole`.
+- `HAPPYStagingWorkerTaskRole` has no attached or inline policies. No runtime AWS permissions were added.
+- Worker security group `sg-020d8b5b34c74159c` remains default-deny.
+- ECS `ListServices` returned zero services; `ListTaskDefinitions` returned zero active task definitions.
+
+Decision: do not provision the DNS updater, add SG rules, create worker secrets, enable the PostgreSQL LOGIN, register worker principal/grants, or start ECS until the complete DNS-update failure model, endpoint allowlist, IAM principal requirements, secure secret-injection method, and hosted database identity test are reviewed together. This is a deliberate security stop, not a completed worker deployment. No production resources were changed.

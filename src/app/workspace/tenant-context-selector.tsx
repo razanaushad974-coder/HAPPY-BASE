@@ -19,7 +19,7 @@ type ApiResponse = {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export default function TenantContextSelector() {
+export default function TenantContextSelector({ onVerified }: { onVerified?: (tenant: VerifiedTenant | null) => void }) {
   const [organizationId, setOrganizationId] = useState("");
   const [workspaceId, setWorkspaceId] = useState("");
   const [organizationName, setOrganizationName] = useState("");
@@ -31,7 +31,7 @@ export default function TenantContextSelector() {
 
   async function bootstrap(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setVerified(null);
+    setVerified(null); onVerified?.(null);
     setError(false);
 
     const organization = organizationName.trim();
@@ -74,7 +74,7 @@ export default function TenantContextSelector() {
 
       setOrganizationId(payload.tenant.organizationId);
       setWorkspaceId(payload.tenant.workspaceId);
-      setVerified(payload.tenant);
+      setVerified(payload.tenant); onVerified?.(payload.tenant);
       setMessage(payload.created
         ? "Your first organization and workspace were created and membership was verified."
         : "Your existing active organization and workspace were found and membership was verified.");
@@ -88,7 +88,7 @@ export default function TenantContextSelector() {
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setVerified(null);
+    setVerified(null); onVerified?.(null);
     setError(false);
 
     const organization = organizationId.trim();
@@ -124,7 +124,7 @@ export default function TenantContextSelector() {
         return;
       }
 
-      setVerified(payload.tenant);
+      setVerified(payload.tenant); onVerified?.(payload.tenant);
       setMessage("Active organization and workspace membership verified. This verification is not persisted across page reloads.");
     } catch {
       setError(true);
@@ -156,7 +156,7 @@ export default function TenantContextSelector() {
               maxLength={120}
               autoComplete="organization"
               value={organizationName}
-              onChange={(event) => { setOrganizationName(event.target.value); setVerified(null); }}
+              onChange={(event) => { setOrganizationName(event.target.value); setVerified(null); onVerified?.(null); }}
               placeholder="Your organization"
               className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-300/50"
             />
@@ -167,7 +167,7 @@ export default function TenantContextSelector() {
               maxLength={120}
               autoComplete="off"
               value={workspaceName}
-              onChange={(event) => { setWorkspaceName(event.target.value); setVerified(null); }}
+              onChange={(event) => { setWorkspaceName(event.target.value); setVerified(null); onVerified?.(null); }}
               placeholder="Founder workspace"
               className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-300/50"
             />
@@ -198,7 +198,7 @@ export default function TenantContextSelector() {
               spellCheck={false}
               inputMode="text"
               value={organizationId}
-              onChange={(event) => { setOrganizationId(event.target.value); setVerified(null); }}
+              onChange={(event) => { setOrganizationId(event.target.value); setVerified(null); onVerified?.(null); }}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
               className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-300/50"
             />
@@ -211,7 +211,7 @@ export default function TenantContextSelector() {
               spellCheck={false}
               inputMode="text"
               value={workspaceId}
-              onChange={(event) => { setWorkspaceId(event.target.value); setVerified(null); }}
+              onChange={(event) => { setWorkspaceId(event.target.value); setVerified(null); onVerified?.(null); }}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
               className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-300/50"
             />

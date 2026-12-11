@@ -89,7 +89,9 @@ export function loadAwsEcsWorkerEnvironment(
   const port = boundedInteger(environment, "HAPPY_DB_PORT", 5432, 5432, 5432);
   const database = required(environment, "HAPPY_DB_NAME");
   const user = required(environment, "HAPPY_DB_USER");
-  if (database !== "postgres" || user !== "happy_worker_dispatch") {
+  // This is the actual LOGIN identity. happy_worker_dispatch is deliberately NOLOGIN
+  // and is only the inherited function-grant role; it must never be used to connect.
+  if (database !== "postgres" || user !== "happy_worker_staging_ai") {
     throw new TypeError("HAPPY_WORKER_DEDICATED_DATABASE_LOGIN_REQUIRED");
   }
   const password = required(environment, "HAPPY_DB_PASSWORD");
@@ -120,7 +122,7 @@ export function loadAwsEcsWorkerEnvironment(
         user,
         password,
         tlsCaCertificate,
-        expectedLoginRole: "happy_worker_dispatch",
+        expectedLoginRole: user,
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 10_000,
         maxConnections: 4,

@@ -17,7 +17,7 @@ export interface WorkerTenantScopeSource {
 export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
   runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
   /** Finds and runs one dependency-ready durable mission task after outbox recovery is checked. */
-  runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number }>;
+  runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NO_ELIGIBLE_AI_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } | { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number }>;
 }
 
 export interface HappyWorkerProcessOptions extends Omit<DurableWorkerLoopOptions, "runOne"> {
@@ -107,7 +107,7 @@ export function runHappyWorkerProcess(
       const startIndex = nextTenantScopeIndex % scopes.length;
       for (let offset = 0; offset < scopes.length; offset += 1) {
         const index = (startIndex + offset) % scopes.length;
-        let result: DurableWorkerIteration | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } =
+        let result: DurableWorkerIteration | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NO_ELIGIBLE_AI_TASK" } | { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } =
           await options.worker.runOnePendingDispatch(scopes[index]);
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
         // Recover existing durable outbox work first. Only when the queue is

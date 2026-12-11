@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { createClient } from "@/lib/supabase/client";
 
@@ -9,9 +9,29 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownRemaining, setCooldownRemaining] = useState(0);
+  const [signInOrigin, setSignInOrigin] = useState("");
+
+  useEffect(() => {
+    if (!cooldownUntil) return;
+
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownRemaining(remaining);
+      if (remaining === 0) setCooldownUntil(0);
+    };
+
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(interval);
+  }, [cooldownUntil]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || cooldownRemaining > 0) return;
+
+    setSignInOrigin(window.location.origin);
     setPending(true);
     setSent(false);
     setError("");
@@ -28,7 +48,15 @@ export default function LoginPage() {
       });
 
       if (authError) {
-        setError("Sign-in link could not be sent. Check the email and try again.");
+        if (authError.code === "over_email_send_rate_limit") {
+          setError("Supabase's built-in email service has reached its hourly sending limit. Do not keep retrying. Wait up to 1 hour, or configure custom SMTP for this staging project.");
+          setCooldownUntil(Date.now() + 60 * 60_000);
+        } else if (authError.status === 429) {
+          setError("Supabase is temporarily rate-limiting sign-in emails. Wait for the cooldown before trying once more.");
+          setCooldownUntil(Date.now() + 60_000);
+        } else {
+          setError("Sign-in link could not be sent. Check the email and try again.");
+        }
       } else {
         setSent(true);
       }
@@ -67,10 +95,14 @@ export default function LoginPage() {
           />
           <button
             type="submit"
-            disabled={pending || !email.trim()}
+            disabled={pending || !email.trim() || cooldownRemaining > 0}
             className="h-12 w-full rounded-xl bg-cyan-300 px-4 font-semibold text-slate-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {pending ? "Sending link…" : "Continue with email"}
+            {pending
+              ? "Sending link…"
+              : cooldownRemaining > 0
+                ? `Try again in ${cooldownRemaining}s`
+                : "Continue with email"}
           </button>
         </form>
         {sent && (
@@ -84,6 +116,9 @@ export default function LoginPage() {
           </p>
         )}
         <p className="mt-8 text-center text-xs leading-5 text-slate-500">
+          Sign-in environment: {signInOrigin || "shown when you submit"}
+        </p>
+        <p className="mt-2 text-center text-xs leading-5 text-slate-500">
           Server-verified authentication. Workspace data remains unavailable until tenant access is connected.
         </p>
       </section>

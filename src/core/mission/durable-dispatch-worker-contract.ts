@@ -50,7 +50,7 @@ export type PersistedDispatchOutcome =
 
 export type ApprovedTaskEnqueueResult =
   | { status: "ENQUEUED"; outbox: WorkerDispatchOutbox; outboxId: string; executionRequestId: string; idempotencyKey: string }
-  | { status: "CLAIM_FAILED" | "APPROVED_REQUEST_INVALID" | "ENQUEUE_RESULT_UNKNOWN"; missionId: string; taskId: string };
+  | { status: "CLAIM_FAILED" | "CAPABILITY_DENIED" | "APPROVED_REQUEST_INVALID" | "ENQUEUE_RESULT_UNKNOWN"; missionId: string; taskId: string };
 
 /** One bounded task claim and immutable outbox enqueue. Never polls or retries. */
 export async function claimAndEnqueueApprovedTask(input: {
@@ -68,7 +68,14 @@ export async function claimAndEnqueueApprovedTask(input: {
       tenantScope: input.tenantScope, missionId, taskId,
       ownerId: input.ownerId, leaseMilliseconds: input.leaseMilliseconds,
     });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const code = error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+    if (message.includes("WORKER_EXECUTION_CAPABILITY_DENIED") || code === "WORKER_EXECUTION_CAPABILITY_DENIED") {
+      return { status: "CAPABILITY_DENIED", missionId, taskId };
+    }
     return { status: "CLAIM_FAILED", missionId, taskId };
   }
 

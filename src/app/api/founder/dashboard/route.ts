@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hasFounderDashboardAccess } from "@/core/founder-os/access-policy";
 import { buildFounderWorkspaceMetrics, type FounderReadModelRow } from "@/core/founder-os/workspace-read-model";
 import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
+import { AIProviderRegistry } from "@/core/ai/provider-registry";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -120,6 +121,7 @@ export async function POST(request: NextRequest) {
     }
 
     const metrics = buildFounderWorkspaceMetrics(data as FounderReadModelRow[]);
+    const aiProviders = new AIProviderRegistry();
 
     return response(200, {
       status: "FOUNDER_SCOPE_VERIFIED",
@@ -139,6 +141,10 @@ export async function POST(request: NextRequest) {
         verificationReadModel: "CONNECTED",
         approvalReadModel: "CONNECTED",
         billingTelemetry: "NOT_YET_CONNECTED",
+        aiGeminiCredential: aiProviders.isConnected("GEMINI") ? "CONFIGURED" : "NOT_CONFIGURED",
+        aiGroqCredential: aiProviders.isConnected("GROQ") ? "CONFIGURED" : "NOT_CONFIGURED",
+        aiOpenAICredential: aiProviders.isConnected("OPENAI") ? "CONFIGURED" : "NOT_CONFIGURED",
+        aiAnthropicCredential: aiProviders.isConnected("ANTHROPIC") ? "CONFIGURED" : "NOT_CONFIGURED",
       },
       metrics,
       metricsStatus: "AUTHORITATIVE_TENANT_READ_MODEL_VERIFIED",

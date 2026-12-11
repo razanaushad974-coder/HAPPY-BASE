@@ -83,6 +83,24 @@ async function run(): Promise<void> {
   const workerIdentity = await resolveWorkerIdentity();
   assert(workerIdentity.status === "VERIFIED", "test workload identity was not verified");
 
+  const capabilityDenied = await claimAndEnqueueApprovedTask({
+    broker: {
+      async claimTask() { throw new Error("WORKER_EXECUTION_CAPABILITY_DENIED"); },
+    } as unknown as Pick<WorkerDatabaseBroker, "claimTask" | "heartbeatLease" | "enqueueDispatch">,
+    tenantScope: {
+      workerPrincipalId: "worker-principal-1",
+      organizationId: "org-1",
+      workspaceId: "workspace-1",
+      userId: "user-1",
+    },
+    missionId: "mission-non-ai",
+    taskId: "task-non-ai",
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 60_000,
+  });
+  assert(capabilityDenied.status === "CAPABILITY_DENIED",
+    "AI-only worker must surface a distinct capability-denied result so scheduler can try another candidate");
+
   let providerCalls = 0;
   const getProviderCallCount = () => providerCalls;
   let persisted: PersistedDispatchOutcome | undefined;
