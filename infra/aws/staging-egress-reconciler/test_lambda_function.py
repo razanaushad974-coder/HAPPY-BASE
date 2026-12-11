@@ -10,9 +10,12 @@ class ResolverTests(unittest.TestCase):
     def test_private_ipv4_rejected(self):
         with self.assertRaisesRegex(target.ReconcileError, "NON_PUBLIC"):
             target._resolve_public_ipv4("x.test", 443, lambda *_a, **_k: answer("10.0.0.1"))
-    def test_ipv6_rejected(self):
-        with self.assertRaisesRegex(target.ReconcileError, "NON_PUBLIC"):
+    def test_ipv6_only_answer_rejected_as_no_ipv4(self):
+        with self.assertRaisesRegex(target.ReconcileError, "ANSWER_COUNT"):
             target._resolve_public_ipv4("x.test", 443, lambda *_a, **_k: answer("2606:4700:4700::1111"))
+    def test_dual_stack_keeps_public_ipv4_and_ignores_ipv6(self):
+        values = answer("8.8.8.8") + answer("2606:4700:4700::1111")
+        self.assertEqual(target._resolve_public_ipv4("x.test", 443, lambda *_a, **_k: values), {"8.8.8.8"})
     def test_empty_answers_rejected(self):
         with self.assertRaisesRegex(target.ReconcileError, "ANSWER_COUNT"):
             target._resolve_public_ipv4("x.test", 443, lambda *_a, **_k: [])
