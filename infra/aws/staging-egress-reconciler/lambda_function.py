@@ -64,6 +64,10 @@ def _rule_key(rule: dict[str, Any]):
         return ("prefix-list", port, port, rule["PrefixListId"])
     return None
 
+def _egress_rule_count(rules: list[dict[str, Any]]) -> int:
+    return sum(1 for rule in rules if rule.get("IsEgress"))
+
+
 def _is_managed(rule: dict[str, Any]) -> bool:
     tags = {tag.get("Key"): tag.get("Value") for tag in rule.get("Tags", [])}
     return tags.get("ManagedBy") == MANAGED_BY and rule.get("Description") == RULE_DESCRIPTION
@@ -129,7 +133,7 @@ def reconcile(ec2, resolver=socket.getaddrinfo):
     }
     managed_ids = {rule["SecurityGroupRuleId"] for rule in current if _is_managed(rule)}
     missing = desired - set(existing)
-    if len(current) + len(missing) > MAX_SECURITY_GROUP_RULES:
+    if _egress_rule_count(current) + len(missing) > MAX_SECURITY_GROUP_RULES:
         raise ReconcileError("SECURITY_GROUP_RULE_HEADROOM_EXHAUSTED")
 
     added = 0
