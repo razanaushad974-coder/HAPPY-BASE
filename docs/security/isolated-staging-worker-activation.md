@@ -36,7 +36,7 @@ Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`, `ap-northeast-1`) report
 - Both `happy_worker_dispatch` and `happy_worker_staging_ai` exist and remain `NOLOGIN`.
 - Membership from `happy_worker_staging_ai` to `happy_worker_dispatch` has `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`.
 - The dedicated LOGIN inherits the reviewed 18 RPC EXECUTE grants and has no direct tenant-record table CRUD grants (catalog verification recorded in the prior audit).
-- Latest read-only SQL audit: worker principal registry rows = 0; worker tenant grant rows = 0; worker roles present = 2; worker roles with LOGIN enabled = 0; approved membership rows = 1; existing tenant smoke-test record rows = 1.
+- Latest read-only SQL audit (2026-12-11): `happy_worker_staging_ai` and `happy_worker_dispatch` both remain `NOLOGIN`; membership is `INHERIT TRUE`, `SET FALSE`, `ADMIN FALSE`; principal registry = 0; tenant grants = 0; dispatch outbox = 0; mission leases = 0; execution invocations = 0. Existing founder tenant smoke-test record remains separate (one row).
 - SQL audit session was the administrative `postgres` role, not the worker. It does not prove a live worker login or `session_user`/`current_user` identity.
 
 ## Latest AWS staging audit
