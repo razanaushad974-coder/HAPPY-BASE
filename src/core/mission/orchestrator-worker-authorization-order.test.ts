@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
-import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity, schedulerScanReachedCapacity } from "./orchestrator";
+import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity, schedulerScanReachedCapacity, rotateSchedulerCandidates } from "./orchestrator";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 
 async function main(): Promise<void> {
@@ -9,6 +9,12 @@ async function main(): Promise<void> {
   assert.equal(schedulerScanReachedCapacity(199, 999), false);
   assert.equal(schedulerScanReachedCapacity(200, 10), true);
   assert.equal(schedulerScanReachedCapacity(10, 1_000), true);
+  const candidateIds = ["task-a", "task-b", "task-c", "task-d", "task-e"];
+  const rotatedCandidates = rotateSchedulerCandidates(candidateIds, "worker-instance-42", 3);
+  assert.equal(rotatedCandidates.length, 3);
+  assert.equal(new Set(rotatedCandidates).size, 3, "candidate rotation must not duplicate a task");
+  assert.deepEqual(rotatedCandidates, rotateSchedulerCandidates(candidateIds, "worker-instance-42", 3), "candidate rotation must be stable for one worker iteration");
+  assert.throws(() => rotateSchedulerCandidates(candidateIds, "", 3), /INVALID_SCHEDULER_CANDIDATE_ROTATION/);
 
   const tenantScope = { organizationId: "org-1", workspaceId: "workspace-1", userId: "user-1" };
   const mission = {
