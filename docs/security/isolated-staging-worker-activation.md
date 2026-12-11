@@ -266,3 +266,20 @@ The connected Resend account was checked live. Both `auth.hpshuddhmasale.online`
 ## Additional hard gate
 
 Enable leaked-password protection after confirming the intended staging Auth password policy. Do not revoke authenticated SECURITY DEFINER grants without a per-function API contract review. Production remains untouched.
+
+
+## AWS staging network delta — 2026-12-11
+
+A fresh AWS read-only audit reconfirmed: ECS cluster `happy-staging-worker` is ACTIVE but has zero services, zero running tasks, zero pending tasks, and zero task definitions. Worker security group `sg-020d8b5b34c74159c` remains default-deny with no ingress or egress. There are no NAT gateways, worker Lambda functions, or worker Secrets Manager secrets. `HAPPYStagingWorkerTaskRole` still has no attached or inline policies.
+
+One low-cost staging prerequisite was safely completed: a free S3 Gateway VPC Endpoint was created and verified.
+
+- Endpoint: `vpce-003e8e6500c9c6466`
+- Service: `com.amazonaws.ap-southeast-2.s3`
+- State: `available`
+- Route table: `rtb-0c4e7d2d7d33e9143`
+- AWS-managed S3 prefix list route: `pl-6ca54005`
+
+This provides a private S3 route for future ECR image-layer/artifact downloads without a NAT Gateway. It does **not** open the worker SG, establish Supabase or Gemini connectivity, create credentials, or activate ECS. The endpoint currently has the default full-access endpoint policy; effective access remains constrained by IAM and SG rules. Do not claim worker networking is ready.
+
+The database LOGIN `happy_worker_staging_ai` remains NOLOGIN; worker principal and tenant-grant registries remain empty; no worker secret exists. Do not create a task definition or start ECS until the dedicated login/secret path, dynamic destination-restricted egress, real `session_user`/`current_user` verification, and hosted acceptance tests are complete. No production resources, `main`, or the separate company website were changed.
