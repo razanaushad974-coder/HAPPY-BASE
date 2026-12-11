@@ -9,10 +9,10 @@ const config = {
   host: "db.example.invalid",
   port: 5432,
   database: "postgres",
-  user: "happy_worker_dispatch",
+  user: "happy_worker_staging_ai",
   password: "runtime-secret",
   tlsCaCertificate: "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----",
-  expectedLoginRole: "happy_worker_dispatch",
+  expectedLoginRole: "happy_worker_staging_ai",
 };
 
 async function main(): Promise<void> {
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
     async connect() {
       return {
         async query() {
-          return { rows: [{ session_user: "happy_worker_dispatch", current_user: "happy_worker_dispatch" }], rowCount: 1 };
+          return { rows: [{ session_user: "happy_worker_staging_ai", current_user: "happy_worker_staging_ai" }], rowCount: 1 };
         },
         release() { releases += 1; },
       } as unknown as PgClientLike;
@@ -81,6 +81,14 @@ async function main(): Promise<void> {
     sharedRoleRejected = true;
   }
   if (!sharedRoleRejected) throw new Error("Pool accepted a shared service role.");
+
+  let noLoginRoleRejected = false;
+  try {
+    await createVerifiedAwsWorkerPostgresPool(GoodPool, { ...config, user: "happy_worker_dispatch", expectedLoginRole: "happy_worker_dispatch" });
+  } catch {
+    noLoginRoleRejected = true;
+  }
+  if (!noLoginRoleRejected) throw new Error("Pool accepted the restricted NOLOGIN dispatch role as a LOGIN.");
 
   console.log("AWS worker PostgreSQL pool: PASS");
 }
