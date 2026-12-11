@@ -38,6 +38,9 @@ class RuleTests(unittest.TestCase):
     def test_ipv4_rule_key(self):
         rule = {"IsEgress": True, "IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "CidrIpv4": "8.8.8.8/32"}
         self.assertEqual(target._rule_key(rule), ("ipv4", 443, 443, "8.8.8.8/32"))
+    def test_ingress_rules_do_not_consume_egress_quota(self):
+        rules = [{"IsEgress": False}, {"IsEgress": True}, {"IsEgress": True}]
+        self.assertEqual(target._egress_rule_count(rules), 2)
     def test_ingress_and_all_protocol_rules_ignored(self):
         self.assertIsNone(target._rule_key({"IsEgress": False, "IpProtocol": "tcp"}))
         self.assertIsNone(target._rule_key({"IsEgress": True, "IpProtocol": "-1"}))
