@@ -283,3 +283,17 @@ One low-cost staging prerequisite was safely completed: a free S3 Gateway VPC En
 This provides a private S3 route for future ECR image-layer/artifact downloads without a NAT Gateway. It does **not** open the worker SG, establish Supabase or Gemini connectivity, create credentials, or activate ECS. The endpoint currently has the default full-access endpoint policy; effective access remains constrained by IAM and SG rules. Do not claim worker networking is ready.
 
 The database LOGIN `happy_worker_staging_ai` remains NOLOGIN; worker principal and tenant-grant registries remain empty; no worker secret exists. Do not create a task definition or start ECS until the dedicated login/secret path, dynamic destination-restricted egress, real `session_user`/`current_user` verification, and hosted acceptance tests are complete. No production resources, `main`, or the separate company website were changed.
+
+
+## Follow-up live AWS verification — 2026-12-11 (after S3 endpoint)
+
+A subsequent read-only AWS API audit verified the endpoint and worker activation boundary:
+
+- S3 Gateway endpoint `vpce-003e8e6500c9c6466` is `available`; its route-table attachment is present.
+- Endpoint policy remains AWS default full access (`Principal: *`, `Action: *`, `Resource: *`). This does not create a usable worker path by itself because the worker SG still has zero ingress and zero egress rules. Restricting the endpoint policy requires validating the exact ECR layer bucket and the principal used by Fargate image pulls; do not guess either.
+- `HAPPYStagingTaskExecutionRole` has the AWS-managed `AmazonECSTaskExecutionRolePolicy` and inline `HAPPYStagingWorkerSecretsRead`. Its role ARN is `arn:aws:iam::388439401318:role/HAPPYStagingTaskExecutionRole`.
+- `HAPPYStagingWorkerTaskRole` has no attached or inline policies. No runtime AWS permissions were added.
+- Worker security group `sg-020d8b5b34c74159c` remains default-deny.
+- ECS `ListServices` returned zero services; `ListTaskDefinitions` returned zero active task definitions.
+
+Decision: do not provision the DNS updater, add SG rules, create worker secrets, enable the PostgreSQL LOGIN, register worker principal/grants, or start ECS until the complete DNS-update failure model, endpoint allowlist, IAM principal requirements, secure secret-injection method, and hosted database identity test are reviewed together. This is a deliberate security stop, not a completed worker deployment. No production resources were changed.
