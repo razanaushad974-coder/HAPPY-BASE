@@ -118,12 +118,18 @@ seed_pending '20000000-0000-0000-0000-000000000006' 'decision-expired' 'ACTIVE' 
 actual="$(invoke_decision '20000000-0000-0000-0000-000000000006' "$APPROVER" 'APPROVED')"
 expect_result f "$actual" 'expired grant decision denied'
 
-seed_pending '20000000-0000-0000-0000-000000000007' 'decision-self-approval' 'ACTIVE' 'ADMIN' '5 minutes' "$APPROVER"
+seed_pending '20000000-0000-0000-0000-000000000007' 'decision-self-approval'
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
-  UPDATE private.file_mutation_approval_grants
-     SET requester_user_id='$APPROVER'
-   WHERE grant_id='20000000-0000-0000-0000-000000000007';" >/dev/null 2>&1; then
-  echo "FAIL: grant binding allowed requester/approver identity collision" >&2
+  INSERT INTO private.file_mutation_approval_grants
+   (grant_id,request_id,task_id,mission_id,requester_user_id,executor_user_id,approver_user_id,
+    organization_id,workspace_id,target_entity_type,target_entity_id,operation,source_path,
+    destination_path,input_digest,required_role,status,expires_at,decided_at)
+  VALUES ('20000000-0000-0000-0000-000000000008','decision-self-approval',
+    'task-decision-self-approval','mission-decision-self-approval',
+    '$APPROVER','$EXECUTOR','$APPROVER','$ORG','$WS','FILE','file-self','MODIFY',
+    'source-self',NULL,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    'ADMIN','PENDING',clock_timestamp()+interval '5 minutes',NULL);" >/dev/null 2>&1; then
+  echo "FAIL: schema allowed requester/approver identity collision" >&2
   exit 1
 fi
 
