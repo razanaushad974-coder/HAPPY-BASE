@@ -1,4 +1,10 @@
+import { generateKeyPairSync, createSign } from "node:crypto";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
+import {
+  canonicalSemanticAttestationPayload,
+  TrustedSemanticAttestationAuthority,
+} from "../../../core/verification/semantic-attestation";
+import type { VerificationRequest } from "../../../core/verification/types";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import { createAsyncHappyStateStore } from "../../../core/state/async-factory";
@@ -198,6 +204,123 @@ async function main(): Promise<void> {
   if (!partialVerificationCompletionDenied ||
       stillVerifyingTask?.data.status !== "VERIFYING") {
     throw new Error("A PARTIAL verification result must not complete or mutate the task.");
+  }
+
+  // Exercise the positive trusted-verifier path, then prove that a fresh
+  // envelope cannot substitute evidence that differs from the persisted row.
+  const requestRecord = await persistence.get<VerificationRequest>(
+    scope, "VERIFICATION_REQUEST", verificationRequestId,
+  );
+  if (!requestRecord) throw new Error("Persisted verification request disappeared.");
+  const requiredCriterionIds = requestRecord.data.criteria
+    .filter((criterion) => criterion.required)
+    .map((criterion) => criterion.id);
+  if (requiredCriterionIds.length === 0) {
+    throw new Error("Trusted-attestation fixture requires at least one required criterion.");
+  }
+
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  const attestationPayload = {
+    schemaVersion: 1 as const,
+    verifierId: "durable-mission-test-verifier",
+    keyId: "durable-mission-test-key-1",
+    organizationId: scope.organizationId,
+    workspaceId: scope.workspaceId,
+    userId: scope.userId,
+    requestId: verificationRequestId,
+    missionId: snapshot.mission.id,
+    taskId: rootTaskId,
+    executionRequestId: requestRecord.data.executionRequestId ?? null,
+    evidenceIds: [capturedEvidence.id],
+    passedCriteria: requiredCriterionIds,
+    failedCriteria: [] as string[],
+    partialCriteria: [] as string[],
+    outcome: "PASSED" as const,
+    confidence: "HIGH" as const,
+    summary: "Synthetic trusted-attestation fixture for durable completion.",
+    verifiedAt: new Date().toISOString(),
+  };
+  const signer = createSign("RSA-SHA256");
+  signer.update(canonicalSemanticAttestationPayload(attestationPayload));
+  signer.end();
+  const signedAttestation = {
+    payload: attestationPayload,
+    signature: signer.sign(privateKey).toString("base64"),
+  };
+  const trustedAuthority = new TrustedSemanticAttestationAuthority([{
+    verifierId: attestationPayload.verifierId,
+    keyId: attestationPayload.keyId,
+    publicKeyPem: publicKey,
+  }]);
+  const passedResult = {
+    ...persistedVerification,
+    id: verificationRequestId,
+    requestId: verificationRequestId,
+    status: "PASSED" as const,
+    confidence: "HIGH" as const,
+    passedCriteria: requiredCriterionIds,
+    failedCriteria: [] as string[],
+    partialCriteria: [] as string[],
+    evidenceIds: [capturedEvidence.id],
+    summary: attestationPayload.summary,
+    failureReason: undefined,
+    verifiedAt: attestationPayload.verifiedAt,
+    attestation: signedAttestation,
+  };
+  await persistence.transaction(scope, async (tx) => {
+    const stored = await tx.get<typeof persistedVerification>(
+      scope, "VERIFICATION", verificationRequestId,
+    );
+    if (!stored) throw new Error("Persisted verification result disappeared before trusted update.");
+    await tx.update(scope, "VERIFICATION", verificationRequestId, stored.version, passedResult);
+  });
+
+  const trustedOrchestrator = new MissionOrchestrator(null, trustedAuthority);
+  let tamperedEnvelopeDenied = false;
+  try {
+    await trustedOrchestrator.transitionTaskDurable({
+      scope,
+      persistence,
+      missionId: snapshot.mission.id,
+      taskId: rootTaskId,
+      status: "COMPLETED",
+      verificationRequestId,
+      verificationEnvelope: {
+        request: requestRecord.data,
+        evidence: { ...capturedEvidence, title: "Tampered evidence title" },
+        result: passedResult,
+      },
+    });
+  } catch {
+    tamperedEnvelopeDenied = true;
+  }
+  const afterTamperedEnvelope = await persistence.get<{ status: string }>(
+    scope, "TASK", rootTaskId,
+  );
+  if (!tamperedEnvelopeDenied || afterTamperedEnvelope?.data.status !== "VERIFYING") {
+    throw new Error("A tampered fresh evidence envelope must not complete or mutate the task.");
+  }
+
+  const trustedCompletion = await trustedOrchestrator.transitionTaskDurable({
+    scope,
+    persistence,
+    missionId: snapshot.mission.id,
+    taskId: rootTaskId,
+    status: "COMPLETED",
+    verificationRequestId,
+    verificationEnvelope: {
+      request: requestRecord.data,
+      evidence: capturedEvidence,
+      result: passedResult,
+    },
+  });
+  const completedTask = trustedCompletion.graph.tasks.find((task) => task.id === rootTaskId);
+  if (completedTask?.status !== "COMPLETED") {
+    throw new Error("A fresh trusted signed attestation and matching durable evidence did not complete the task.");
   }
 
   let rollbackVerified = false;

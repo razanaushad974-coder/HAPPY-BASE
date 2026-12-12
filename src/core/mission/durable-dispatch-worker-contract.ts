@@ -74,7 +74,8 @@ export async function claimAndEnqueueApprovedTask(input: {
 
   const request = lease.executionRequest;
   if (!request || request.missionId !== missionId || request.taskId !== taskId ||
-      request.approved !== true || request.requiresApproval !== true || request.risk !== "HIGH") {
+      request.approved !== true || request.requiresApproval !== true ||
+      (request.risk !== "HIGH" && request.risk !== "CRITICAL")) {
     return { status: "APPROVED_REQUEST_INVALID", missionId, taskId };
   }
 
@@ -169,7 +170,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
     payload.action !== outbox.action ||
     payload.requiresApproval !== true ||
     payload.approved !== true ||
-    risk !== "HIGH" ||
+    (risk !== "HIGH" && risk !== "CRITICAL") ||
     !validRisk ||
     typeof payload.createdAt !== "string" ||
     !Number.isFinite(Date.parse(payload.createdAt)) ||

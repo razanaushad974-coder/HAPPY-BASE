@@ -24,6 +24,11 @@ async function main(): Promise<void> {
         timezone: "Asia/Kolkata",
     });
 
+    assert(
+        os.workspace.dashboard().health === "UNKNOWN",
+        "Workspace health must remain unknown before runtime evidence exists.",
+    );
+
     os.workspace.setCurrentMission({
         missionId: "mission-1",
         goal: "Build HAPPY",
@@ -208,8 +213,8 @@ async function main(): Promise<void> {
         os.commandCenter.snapshot();
 
     assert(
-        commandCenter.commandReady,
-        "Command center readiness failed.",
+        !commandCenter.commandReady,
+        "Command execution must remain unavailable without an executor.",
     );
 
     assert(

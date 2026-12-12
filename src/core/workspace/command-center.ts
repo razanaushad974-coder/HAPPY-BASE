@@ -30,7 +30,8 @@ export class CommandCenterService {
 
         return {
             dashboard,
-            commandReady: true,
+            // No command executor is injected into this service yet.
+            commandReady: false,
             voiceReady: false,
             approvalRequired,
         };

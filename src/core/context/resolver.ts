@@ -193,71 +193,48 @@ export function resolveContext(
     (value: string): boolean =>
       text.includes(value);
 
+  const firstPhrase = (...values: string[]): string | undefined =>
+    values.find(has);
+
   /*
    * Explicit references first.
    */
 
-  if (
-    has("that mission") ||
-    has("this mission")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
-        "MISSION",
-        context.activeMission,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
-      );
-    }
+  const missionReference = firstPhrase(
+    "that mission", "this mission", "ye mission", "yeh mission",
+    "woh mission", "wo mission", "इस मिशन", "उस मिशन",
+    "यह मिशन", "ये मिशन", "वह मिशन", "वो मिशन",
+  );
+  if (missionReference && !resolveExplicit(
+    missionReference, "MISSION", context.activeMission,
+  )) {
+    unresolvedReferences.push(missionReference);
   }
 
-  if (
-    has("that project") ||
-    has("this project")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that project")
-          ? "that project"
-          : "this project",
-        "PROJECT",
-        context.activeProject,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that project")
-          ? "that project"
-          : "this project",
-      );
-    }
+  const projectReference = firstPhrase(
+    "that project", "this project", "ye project", "yeh project",
+    "woh project", "wo project", "इस project", "उस project",
+    "यह project", "ये project", "वह project", "वो project",
+    "इस प्रोजेक्ट", "उस प्रोजेक्ट", "यह प्रोजेक्ट", "ये प्रोजेक्ट",
+    "वह प्रोजेक्ट", "वो प्रोजेक्ट",
+    "इस परियोजना", "उस परियोजना", "यह परियोजना", "वह परियोजना",
+  );
+  if (projectReference && !resolveExplicit(
+    projectReference, "PROJECT", context.activeProject,
+  )) {
+    unresolvedReferences.push(projectReference);
   }
 
-  if (
-    has("that task") ||
-    has("this task")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that task")
-          ? "that task"
-          : "this task",
-        "TASK",
-        context.activeTask,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that task")
-          ? "that task"
-          : "this task",
-      );
-    }
+  const taskReference = firstPhrase(
+    "that task", "this task", "ye task", "yeh task",
+    "woh task", "wo task", "इस task", "उस task",
+    "यह task", "ये task", "वह task", "वो task",
+    "इस काम", "उस काम", "यह काम", "वह काम",
+  );
+  if (taskReference && !resolveExplicit(
+    taskReference, "TASK", context.activeTask,
+  )) {
+    unresolvedReferences.push(taskReference);
   }
 
   /*
@@ -265,15 +242,11 @@ export function resolveContext(
    */
 
   const genericReferences = [
-    "isko",
-    "usko",
-    "ye wala",
-    "yeh wala",
-    "that one",
-    "this one",
-    "that",
-    "this",
-    "it",
+    "isko", "usko", "ise", "isse", "use",
+    "ye wala", "yeh wala", "wo wala", "woh wala",
+    "that one", "this one", "that", "this", "it",
+    "इसे", "इसको", "उसको", "ये वाला", "यह वाला",
+    "वो वाला", "वह वाला", "ये", "यह", "वो", "वह",
   ];
 
   /*
@@ -292,7 +265,7 @@ export function resolveContext(
    */
   const genericDetectionText =
     text.replace(
-      /\b(?:that|this)\s+(?:mission|project|task)\b/gi,
+      /(?:\b(?:that|this|ye|yeh|woh|wo)\s+(?:mission|project|task)\b)|(?:(?:इस|उस|यह|ये|वह|वो)\s+(?:मिशन|प्रोजेक्ट|परियोजना|टास्क|काम|project|task))/giu,
       " ",
     );
 
