@@ -49,6 +49,50 @@ export type DispatchAttemptMutationResult =
 const TERMINAL = new Set<DispatchAttemptStatus>([
   "COMPLETED", "AMBIGUOUS", "FAILED", "RECONCILIATION_REQUIRED",
 ]);
+const ALL_STATUSES = new Set<DispatchAttemptStatus>([
+  "CLAIMED", "PROVIDER_START_INTENT", ...TERMINAL,
+]);
+
+function isJsonValue(
+  value: unknown,
+  ancestors = new WeakSet<object>(),
+  depth = 0,
+  budget = { remaining: 20_000 },
+): boolean {
+  budget.remaining -= 1;
+  if (budget.remaining < 0 || depth > 64) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object") return false;
+  if (ancestors.has(value)) return false;
+
+  ancestors.add(value);
+  let valid = true;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.prototype.hasOwnProperty.call(value, index) ||
+          !isJsonValue(value[index], ancestors, depth + 1, budget)) {
+        valid = false;
+        break;
+      }
+    }
+    if (Object.keys(value).length !== value.length) valid = false;
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      valid = false;
+    } else {
+      for (const entry of Object.values(value)) {
+        if (!isJsonValue(entry, ancestors, depth + 1, budget)) {
+          valid = false;
+          break;
+        }
+      }
+    }
+  }
+  ancestors.delete(value);
+  return valid;
+}
 
 function validClaim(input: DispatchAttemptClaim): boolean {
   return typeof input.outboxId === "string" && input.outboxId.trim().length > 0 &&
@@ -67,34 +111,65 @@ function validAttempt(attempt: DispatchAttempt): boolean {
     typeof attempt.ownerId === "string" && attempt.ownerId.trim().length > 0 &&
     Number.isSafeInteger(attempt.claimedAtMs) && attempt.claimedAtMs >= 0 &&
     Number.isSafeInteger(attempt.expiresAtMs) && attempt.expiresAtMs > attempt.claimedAtMs &&
+    ALL_STATUSES.has(attempt.status) &&
     (attempt.providerStartIntentAtMs === null ||
       (Number.isSafeInteger(attempt.providerStartIntentAtMs) &&
-       attempt.providerStartIntentAtMs >= attempt.claimedAtMs)) &&
+       attempt.providerStartIntentAtMs >= attempt.claimedAtMs &&
+       attempt.providerStartIntentAtMs < attempt.expiresAtMs)) &&
     (attempt.providerStartIntentAtMs === null
       ? attempt.status === "CLAIMED"
       : attempt.status !== "CLAIMED") &&
-    (TERMINAL.has(attempt.status) ? attempt.outcome !== null : attempt.outcome === null);
+    (TERMINAL.has(attempt.status)
+      ? attempt.outcome !== null && typeof attempt.outcome === "object" &&
+        !Array.isArray(attempt.outcome) && isJsonValue(attempt.outcome)
+      : attempt.outcome === null);
 }
 
-function cloneAndFreezeJson<T>(value: T, seen = new WeakMap<object, object>()): T {
-  if (value === null || typeof value !== "object") return value;
-  const existing = seen.get(value);
-  if (existing) return existing as T;
-
-  const clone: object = Array.isArray(value)
-    ? []
-    : Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype) as object;
-  seen.set(value, clone);
-
-  if (Array.isArray(value)) {
-    const target = clone as unknown[];
-    for (const item of value) target.push(cloneAndFreezeJson(item, seen));
-  } else {
-    const target = clone as Record<string, unknown>;
-    for (const [key, item] of Object.entries(value)) {
-      target[key] = cloneAndFreezeJson(item, seen);
-    }
+function cloneAndFreezeJson<T>(
+  value: T,
+  ancestors = new WeakSet<object>(),
+  depth = 0,
+  budget = { remaining: 20_000 },
+): T {
+  budget.remaining -= 1;
+  if (budget.remaining < 0 || depth > 64) {
+    throw new TypeError("Dispatch attempt outcome exceeds JSON safety limits");
   }
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("Dispatch attempt outcome is not JSON-safe");
+    return value;
+  }
+  if (typeof value !== "object" || ancestors.has(value)) {
+    throw new TypeError("Dispatch attempt outcome is not acyclic JSON");
+  }
+
+  ancestors.add(value);
+  let clone: object;
+  if (Array.isArray(value)) {
+    const target: unknown[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.prototype.hasOwnProperty.call(value, index)) {
+        throw new TypeError("Dispatch attempt outcome contains a sparse array");
+      }
+      target.push(cloneAndFreezeJson(value[index], ancestors, depth + 1, budget));
+    }
+    if (Object.keys(value).length !== value.length) {
+      throw new TypeError("Dispatch attempt outcome contains non-JSON array properties");
+    }
+    clone = target;
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError("Dispatch attempt outcome contains a non-plain object");
+    }
+    const target: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, item] of Object.entries(value)) {
+      target[key] = cloneAndFreezeJson(item, ancestors, depth + 1, budget);
+    }
+    clone = target;
+  }
+  ancestors.delete(value);
   return Object.freeze(clone) as T;
 }
 
