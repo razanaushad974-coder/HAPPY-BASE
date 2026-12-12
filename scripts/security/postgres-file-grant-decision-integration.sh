@@ -79,7 +79,10 @@ invoke_consume() {
       'file-$request','MODIFY','source-$request',NULL,
       'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     );
-    COMMIT;" | grep -E '^(t|f)
+    COMMIT;" | grep -E '^(t|f)$' | tail -n 1
+}
+
+invoke_decision() {
   local grant="$1" actor="$2" decision="$3"
   psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
     BEGIN;
