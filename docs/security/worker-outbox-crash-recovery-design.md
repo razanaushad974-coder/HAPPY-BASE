@@ -98,3 +98,25 @@ The following is a source-level audit of the current worker candidate, not a cla
 Keep the provider invocation ledger as an independent idempotency boundary. Add the dispatch-attempt lease/epoch around the outbox claim and worker ownership lifecycle; do not weaken the invocation ledger's no-blind-replay rule. The provider-start intent must be durably committed before network I/O and bound to the outbox ID, payload digest, idempotency key, provider ID, dispatch epoch, and stable provider request ID. If the process crashes after that commit, recovery must query/reconcile the same provider request; a `NOT_FOUND` or unavailable status must not by itself authorize a new side effect.
 
 The first implementation must include two-session PostgreSQL 17 tests for concurrent expired-claim takeover and stale-epoch rejection. Tests must force a pause/crash boundary after provider-start intent commit and before provider response persistence. Until these tests pass against the exact SQL candidate, the scheduler remains design-only and worker activation stays blocked.
+
+
+## Runtime call-path audit — 2026-12-12
+
+The current TypeScript call path was also traced end-to-end:
+
+1. `runNextDurableDispatch` calls either `broker.claimNextDispatch` or (for a just-enqueued row) `broker.claimDispatch`.
+2. It decodes the immutable outbox payload, renews the **task** lease, then builds `ClaimedDispatch` with the task lease ID, process owner ID, and task fencing token.
+3. `dispatchWithTrustedWorkerIdentity` resolves and validates the AWS workload identity and capability, then calls the provider.
+4. During the provider promise, a timer periodically calls `heartbeatLease` for the task lease. A heartbeat failure is converted to an ambiguous result; the provider may already have accepted the request.
+5. `recordDispatchOutcome` persists the result using the task lease ID/owner/fencing token. If this write fails, the code explicitly returns `PROVIDER_RESULT_NOT_DURABLY_RECORDED; DO_NOT_REPLAY`.
+6. `ExecutionEngineDispatchProvider` separately calls `PostgresExecutionInvocationLedger.claim` before `ExecutionEngine.execute`, and `complete` after it. A persisted `IN_PROGRESS` invocation is intentionally not reclaimed; lookup reports it as processing/ambiguous rather than authorizing another execution.
+
+### Consequences for the implementation
+
+- The broker contract currently returns only `WorkerDispatchOutbox` from `claimNextDispatch`/`claimDispatch`; `ClaimedDispatch` contains only the task fencing token. The independent dispatch epoch must be returned as a distinct claim object/field and carried through every broker method. It must not be copied into or overwrite the immutable outbox's task `fencing_token`.
+- The current heartbeat timer renews the task lease, not a dispatch-attempt lease. Add a separate dispatch heartbeat that fails closed and whose owner+epoch is required by provider-start authorization and every subsequent state write.
+- The worker identity check is not a substitute for a live database dispatch claim. It proves workload identity/capability; the dispatch epoch proves current ownership of this particular outbox attempt. Both checks are required.
+- Do not change `ExecutionInvocationLedger.claim` to automatically reclaim `IN_PROGRESS`. Its durable claim is the protection against duplicate `ExecutionEngine.execute` after a crash. A dispatch takeover must first reconcile that ledger/provider request. If the ledger is still `IN_PROGRESS`, preserve the no-replay result unless a provider-specific, independently verified status contract proves a terminal result.
+- The SQL candidate file contains repeated historical definitions of the worker RPCs. The implementation must target the final effective definitions and the canonical migration chain, not blindly patch an earlier duplicate occurrence. Add a generator/check that detects duplicate effective RPC definitions or clearly establishes the authoritative generated source before introducing the new functions.
+
+These findings make the required first code change explicit: version the broker claim result and dispatch heartbeat/outcome APIs, then implement matching SECURITY DEFINER RPCs and tests together. Do not ship a SQL-only epoch table that the worker never consumes.
