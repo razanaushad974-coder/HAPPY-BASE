@@ -72,6 +72,20 @@ async function run(): Promise<void> {
   assert(mismatch.status === "START_BARRIER_NOT_COMMITTED" && providerCalls === 0,
     "a start intent for another epoch must not authorize provider execution");
 
+  const alreadyStarted: DispatchAttemptRuntimeBroker = {
+    ...broker,
+    async markProviderStartIntent() { return { status: "ALREADY_COMMITTED" }; },
+  };
+  const already = await runDispatchAttemptBehindStartBarrier({
+    broker: alreadyStarted, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
+    provider: { providerId: "test-provider", async dispatch() {
+      providerCalls += 1;
+      return { status: "ACKNOWLEDGED", outcome: {} };
+    } },
+  });
+  assert(already.status === "START_BARRIER_NOT_COMMITTED" && providerCalls === 0,
+    "a previously committed start intent must enter reconciliation, never replay provider work");
+
   const reconciliationOnly: DispatchAttemptRuntimeBroker = {
     ...broker,
     async claim() { return { status: "RECONCILIATION_ONLY" }; },
