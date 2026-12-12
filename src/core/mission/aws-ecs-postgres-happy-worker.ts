@@ -10,6 +10,18 @@ import type { AwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runt
 import { runHappyWorkerProcess, type OneDispatchWorker } from "./vercel-happy-worker-process";
 import type { DurableWorkerLoopResult } from "./durable-worker-loop";
 
+/** Stable, unguessable owner identity scoped to one live worker process. */
+export function createWorkerInstanceOwnerIdentity(): {
+  readonly forTaskClaim: () => string;
+  readonly forDispatchClaim: () => string;
+} {
+  const ownerId = randomUUID();
+  return Object.freeze({
+    forTaskClaim: () => ownerId,
+    forDispatchClaim: () => ownerId,
+  });
+}
+
 export interface AwsEcsPostgresHappyWorkerInput {
   readonly runtime: AwsEcsPostgresWorkerRuntime;
   readonly executionEngine?: ExecutionEngine;
@@ -45,7 +57,7 @@ export function createAwsEcsPostgresHappyWorker(
   // This lets the same process resume a still-live pending outbox lease on a
   // later poll. It is not cross-restart recovery: expired leases still require
   // the separately fenced takeover protocol documented in PR #25.
-  const workerOwnerId = randomUUID();
+  const workerOwnerIdentity = createWorkerInstanceOwnerIdentity();
 
   const resolveProvider = (scope: WorkerTenantScope) => {
     if (input.executionEngine) {
@@ -79,7 +91,7 @@ export function createAwsEcsPostgresHappyWorker(
         persistence: input.runtime.tenantPersistence,
         scope: tenantScope,
         tenantScope: scope,
-        ownerId: workerOwnerId,
+        ownerId: workerOwnerIdentity.forTaskClaim(),
         leaseMilliseconds,
         provider: dispatch.provider,
         ...(dispatch.reconciliationProvider ? { reconciliationProvider: dispatch.reconciliationProvider } : {}),
@@ -90,7 +102,7 @@ export function createAwsEcsPostgresHappyWorker(
       const dispatch = resolveProvider(scope);
       return orchestrator.runNextWorkerDispatch({
         tenantScope: scope,
-        ownerId: workerOwnerId,
+        ownerId: workerOwnerIdentity.forDispatchClaim(),
         leaseMilliseconds,
         provider: dispatch.provider,
         ...(dispatch.reconciliationProvider ? { reconciliationProvider: dispatch.reconciliationProvider } : {}),
