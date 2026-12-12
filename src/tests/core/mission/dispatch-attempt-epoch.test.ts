@@ -94,6 +94,23 @@ function run(): void {
   assert(completion.status === "UPDATED" && completion.attempt.status === "COMPLETED",
     "only the current started attempt may persist a terminal result");
 
+  const nestedOutcome = { provider: { request: { id: "immutable" } }, attempts: [1, 2] };
+  const nestedCompletion = completeDispatchAttempt(
+    heartbeat.attempt,
+    { epoch: 2, claimToken: "token-b", ownerId: "worker-b" },
+    15_500,
+    "COMPLETED",
+    nestedOutcome,
+  );
+  assert(nestedCompletion.status === "UPDATED" &&
+    Object.isFrozen(nestedCompletion.attempt.outcome) &&
+    Object.isFrozen(nestedCompletion.attempt.outcome?.provider) &&
+    Object.isFrozen((nestedCompletion.attempt.outcome?.provider as Record<string, unknown>).request) &&
+    Object.isFrozen(nestedCompletion.attempt.outcome?.attempts),
+  "returned outcome snapshot must be deeply frozen");
+  assert(!Object.isFrozen(nestedOutcome) && !Object.isFrozen(nestedOutcome.provider),
+    "freezing a returned snapshot must not freeze caller-owned input");
+
   if (completion.status === "UPDATED") {
     const afterTerminal = claimDispatchAttempt(
       completion.attempt,
