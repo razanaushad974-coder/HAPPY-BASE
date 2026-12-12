@@ -28,7 +28,7 @@ import {
 } from "./src/core/mission/node-postgres-happy-worker";
 
 const pool = new Pool({
-  connectionString: process.env.HAPPY_WORKER_DATABASE_URL,
+  connectionString: process.env.HAPPY_STAGING_WORKER_DATABASE_URL,
   max: 4,
   connectionTimeoutMillis: 5_000,
   idleTimeoutMillis: 30_000,
@@ -38,7 +38,7 @@ const worker = createNodePostgresHappyWorkerFromEnvironment({
   runtime: {
     identityProvider: trustedHostIdentityResolver,
     pool,
-    expectedLoginRole: "happy_worker_staging",
+    expectedLoginRole: "happy_worker_dispatch",
     statementTimeoutMs: 15_000,
     idleTransactionTimeoutMs: 30_000,
   },
@@ -115,7 +115,7 @@ The example deliberately leaves the credential source, issuer/JWKS metadata, sub
 
 `runNodeWorkerBatch()` is the host-independent batch runner. It is deliberately sequential (concurrency 1), validates a maximum of 20 tenant grants per invocation, re-resolves workload identity and the principal registry before each grant scan, validates the returned organization/workspace/user tuple against the worker principal ID, and stops between operations when its AbortSignal is set. It supports one bounded mode per invocation: `READY_TASK` or `PENDING_DISPATCH`.
 
-The required `AuthorizedWorkerTenantScopeSource` is an adapter contract, not a built-in grant implementation. A production host must implement it over the authoritative tenant-scope grant RPC, bound pagination, and return only grants active for the supplied verified identity and registry registration. No request-provided tenant IDs or arbitrary cross-tenant scans are accepted by the batch runner. The worker broker still re-verifies identity and registration immediately before each database operation.
+`AuthorizedWorkerTenantScopeSource` is the scheduler contract. This PR includes `PostgresWorkerTenantGrantSource`, which implements it using the fixed `private.happy_worker_list_tenant_grants` RPC through the dedicated PostgreSQL session provider. The Node factory `createNodePostgresWorkerTenantScopeSource()` wires that source. The host still owns deployment of the reviewed SQL candidate and the staging-only EXECUTE grant; until those are approved, the source cannot enumerate hosted grants. No request-provided tenant IDs or arbitrary cross-tenant scans are accepted. The worker broker re-verifies identity and registration immediately before each database operation.
 
 The host owns process signal wiring: on SIGTERM/SIGINT it should abort the batch signal, await the in-flight bounded database/provider operation to settle, close the PostgreSQL pool, and exit. The batch runner does not forcibly cancel a provider request after it has begun, because that could create an ambiguous external side effect. The host must enforce its own process deadline and persist/reconcile ambiguous outcomes through the existing durable protocol.
 
@@ -131,13 +131,13 @@ The matching SQL is intentionally in `supabase/drafts/20261127_worker_tenant_gra
 
 ## Node process signal supervision and bounded polling
 
-`runNodeWorkerProcess()` remains the one-shot entrypoint. `runNodeWorkerDaemon()` adds a bounded sequential polling session over the same pool: the host configures a poll interval (100 ms–60 s) and a maximum of 1–100 batches. Batches never overlap; DENIED, NOT_CONNECTED, and STOPPED outcomes terminate the session without retry. A session reaching its batch cap returns so the external process supervisor can restart a fresh bounded session.
+`runNodeWorkerProcess()` remains the one-shot entrypoint. `runNodeWorkerDaemon()` adds a bounded sequential polling session over the same pool: the host configures a poll interval (100 ms–60 s) and a maximum of 1–100 batches. Batches never overlap; DENIED, NOT_CONNECTED, and STOPPED outcomes terminate the session without retry. A session reaching its batch cap returns `MAX_BATCHES_REACHED` so an external process supervisor can decide whether to start another bounded session.
 
 Both supervisors register SIGINT/SIGTERM handlers, abort between tenant operations, wait for the active bounded operation to settle, remove both listeners, and only then close the exact host-owned PostgreSQL pool. They deliberately do not call `process.exit()` or replay ambiguous provider effects. The Node host wires its actual `process` EventEmitter and `Pool.end()` into the selected adapter and owns the hard shutdown deadline/restart policy.
 
-`runNodePostgresWorkerDaemonHost()` composes the real Node PostgreSQL pool, trusted identity resolver, authoritative tenant-grant source, durable worker, bounded scheduler, polling supervisor, and graceful pool shutdown. The existing `runNodePostgresWorkerHost()` remains available for exactly one batch.
+`runNodePostgresWorkerDaemonHost()` composes the same Node PostgreSQL runtime, trusted identity resolver, tenant-grant source, durable worker, bounded scheduler, polling supervisor, and graceful pool shutdown. `runNodePostgresWorkerHost()` remains available for one batch.
 
-The one-shot host remains available, and a bounded multi-batch polling host is now available as a separate entrypoint. Neither is deployed as an always-on service; external scheduling/restart, worker instance provisioning, provider configuration, and host deployment remain integration work.
+This is a bounded process session, not a deployed always-on service. External scheduling/restart policy, worker instance provisioning, provider configuration, cross-process concurrency limits, and host deployment remain external integration work.
 
 ## Security invariants
 
@@ -152,8 +152,8 @@ The one-shot host remains available, and a bounded multi-batch polling host is n
 
 - No concrete host identity provider or cryptographic workload credential source has been provisioned.
 - No `pg` package or database URL has been added to the web application's dependencies.
-- A bounded sequential polling session is implemented at source level, but no always-on host service or automatic restart policy is deployed. The host supervisor must restart bounded sessions after the configured batch cap and only after the reviewed tenant-grant RPC is deployed.
-- No hosted worker instance, process-manager configuration, live workload identity source, or production concurrency policy is provisioned. The code enforces concurrency=1 within each process; the host operator must bound the number of worker instances.
+- The tenant-grant source, bounded scheduler, and bounded multi-batch daemon host are implemented at source level. No always-on service or deployed host scheduler is wired; an external supervisor must schedule bounded sessions only after the reviewed tenant-grant RPC is deployed.
+- No unbounded daemon loop, deployed restart controller, or multi-process concurrency controller is supplied. `runNodeWorkerDaemon()` provides only a configured 1–100-batch session; the host still owns hard shutdown deadlines, restart policy, and cross-process concurrency.
 - Hosted pooler identity verification, staging RPC deployment, live database integration tests, and any production deployment remain separate approval-gated steps.
 
 ## Verification
@@ -165,6 +165,10 @@ npx --yes tsx@4.23.15 src/core/mission/node-postgres-happy-worker.test.ts
 ```
 
 A passing construction test proves dependency composition and fail-closed configuration validation only. The isolated PostgreSQL 17 CI harness additionally exercises the tenant-grant SQL candidate against real PostgreSQL roles and RLS; it does not prove Supabase pooler identity behavior or a hosted worker dispatch.
+
+## Staging activation runbook
+
+See [node-postgres-worker-staging-activation.md](./node-postgres-worker-staging-activation.md) for the ordered, operator-gated procedure to provision trusted workload identity, verify the actual pooler LOGIN, review/apply the SQL candidate in staging, grant the exact worker EXECUTE privilege, and run one bounded staging smoke test. No hosted change is made by the runbook.
 
 ## Composed Node host entrypoint
 

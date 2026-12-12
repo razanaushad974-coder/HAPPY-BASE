@@ -185,6 +185,88 @@ async function run() {
   assert(brokerCalls === 1,
     "orchestrator recovery must retrieve evidence through the guarded worker broker");
 
+  // A malformed durable snapshot must be rejected before the authoritative
+  // task claim or any provider operation, even with a valid worker identity.
+  let malformedSnapshotProviderCalls = 0;
+  const malformedSnapshotPersistence = {
+    async list(_scope: unknown, query: { entityType: string }) {
+      const createdAt = new Date(now * 1000).toISOString();
+      if (query.entityType === "MISSION") {
+        const data = {
+          id: "mission-snapshot-integrity",
+          goal: "Reject orphan task",
+          planId: "plan-snapshot-integrity",
+          status: "READY",
+          taskIds: ["declared-task"],
+          rootTaskIds: ["declared-task"],
+          completedTaskIds: [],
+          failedTaskIds: [],
+          blockedTaskIds: [],
+          progressPercent: 0,
+          createdAt,
+          updatedAt: createdAt,
+        };
+        return [{
+          id: data.id, entityType: "MISSION", version: 1,
+          createdAt, updatedAt: createdAt,
+          organizationId: "org-1", workspaceId: "ws-1", userId: "user-1", data,
+        }];
+      }
+      if (query.entityType === "TASK") {
+        const data = {
+          id: "orphan-task",
+          missionId: "mission-snapshot-integrity",
+          action: "BUILD",
+          title: "Orphan task",
+          description: "Must not be claimed",
+          status: "READY",
+          dependencyIds: [],
+          dependentTaskIds: [],
+          order: 1,
+          retryCount: 0,
+          maxRetries: 3,
+          requiresApproval: false,
+          verificationRequired: false,
+          createdAt,
+          updatedAt: createdAt,
+        };
+        return [{
+          id: data.id, entityType: "TASK", version: 1,
+          createdAt, updatedAt: createdAt,
+          organizationId: "org-1", workspaceId: "ws-1", userId: "user-1", data,
+        }];
+      }
+      return [];
+    },
+  } as never;
+  const malformedSnapshotResult = await configuredOrchestrator.runNextReadyMissionTaskDispatch({
+    persistence: malformedSnapshotPersistence,
+    scope: { organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" },
+    tenantScope: {
+      workerPrincipalId: "principal-1", organizationId: "org-1",
+      workspaceId: "ws-1", userId: "user-1",
+    },
+    ownerId: "worker-instance-snapshot-test",
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "must-not-run-for-malformed-snapshot",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        malformedSnapshotProviderCalls += 1;
+        throw new Error("malformed snapshot must not reach provider dispatch");
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(
+    malformedSnapshotResult.status === "SCHEDULER_DATA_INVALID" &&
+      malformedSnapshotResult.reason === "MISSION_TASK_GRAPH_INVALID",
+    "trusted worker scheduler must reject a task omitted from its mission taskIds",
+  );
+  assert(brokerCalls === 1 && malformedSnapshotProviderCalls === 0,
+    "malformed durable snapshot must not invoke broker claim or provider dispatch");
+
+
   const missingIdentity = await composeTrustedWorkerRuntime({
     dependencies: { ...complete, identityProvider: null },
     operation: "claim_task",
@@ -422,6 +504,89 @@ async function run() {
     "mission orchestrator must route worker polling through the durable dispatch runtime");
   assert(Number(brokerCalls) === 3,
     "orchestrated durable poll must call only the guarded broker facade after recovery and claim calls");
+
+  // A complete, consistent durable snapshot must select the declared ready
+  // task and advance to the authoritative broker claim/enqueue path.
+  const positiveSnapshotCreatedAt = new Date(now * 1000).toISOString();
+  const positiveSnapshotMission = {
+    id: "mission-1",
+    goal: "Run valid scheduler candidate",
+    planId: "plan-positive-snapshot",
+    status: "READY",
+    taskIds: ["task-1"],
+    rootTaskIds: ["task-1"],
+    completedTaskIds: [],
+    failedTaskIds: [],
+    blockedTaskIds: [],
+    progressPercent: 0,
+    createdAt: positiveSnapshotCreatedAt,
+    updatedAt: positiveSnapshotCreatedAt,
+  };
+  const positiveSnapshotTask = {
+    id: "task-1",
+    missionId: "mission-1",
+    action: "BUILD",
+    title: "Valid ready task",
+    description: "Must reach authoritative claim",
+    status: "READY",
+    dependencyIds: [],
+    dependentTaskIds: [],
+    order: 1,
+    retryCount: 0,
+    maxRetries: 3,
+    requiresApproval: true,
+    verificationRequired: false,
+    createdAt: positiveSnapshotCreatedAt,
+    updatedAt: positiveSnapshotCreatedAt,
+  };
+  const positiveSnapshotPersistence = {
+    async list(_scope: unknown, query: { entityType: string }) {
+      const data = query.entityType === "MISSION" ? positiveSnapshotMission :
+        query.entityType === "TASK" ? positiveSnapshotTask : undefined;
+      if (!data) return [];
+      return [{
+        id: data.id,
+        entityType: query.entityType,
+        version: 1,
+        createdAt: positiveSnapshotCreatedAt,
+        updatedAt: positiveSnapshotCreatedAt,
+        organizationId: "org-1",
+        workspaceId: "ws-1",
+        userId: "user-1",
+        data,
+      }];
+    },
+  } as never;
+  let positiveSnapshotProviderCalls = 0;
+  const positiveSnapshotBrokerCallsBefore = brokerCalls;
+  const positiveSnapshotResult = await configuredOrchestrator.runNextReadyMissionTaskDispatch({
+    persistence: positiveSnapshotPersistence,
+    scope: { organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" },
+    tenantScope: {
+      workerPrincipalId: "principal-1",
+      organizationId: "org-1",
+      workspaceId: "ws-1",
+      userId: "user-1",
+    },
+    ownerId: "worker-instance-positive-test",
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "provider-must-wait-for-valid-outbox",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        positiveSnapshotProviderCalls += 1;
+        throw new Error("provider should not run until the broker returns a valid outbox");
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(positiveSnapshotResult.status === "ENQUEUE_RESULT_UNKNOWN",
+    "valid ready snapshot must select its task and reach the authoritative claim/enqueue path");
+  assert(brokerCalls === positiveSnapshotBrokerCallsBefore + 3,
+    "valid snapshot must invoke claim, heartbeat, and enqueue through the guarded broker");
+  assert(positiveSnapshotProviderCalls === 0,
+    "provider must remain uncalled until a validated durable outbox is returned");
+
 
   console.log("Worker runtime composition tests: PASS");
 }

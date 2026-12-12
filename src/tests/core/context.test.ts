@@ -94,6 +94,61 @@ if (
   );
 }
 
+const hindiGeneric = resolveContext(
+  {
+    userId: "user-test",
+    workspaceId: "workspace-test",
+    activeProjectId: "project-happy",
+  },
+  "इसे update करो",
+);
+if (
+  hindiGeneric.requiresClarification ||
+  !hindiGeneric.resolvedReferences.some(
+    (reference) =>
+      reference.entityType === "PROJECT" &&
+      reference.entityId === "project-happy",
+  )
+) {
+  throw new Error("Hindi generic reference should resolve one active project.");
+}
+
+const hindiExplicit = resolveContext(
+  {
+    userId: "user-test",
+    workspaceId: "workspace-test",
+    activeProjectId: "project-happy",
+    activeMissionId: "mission-001",
+  },
+  "यह प्रोजेक्ट अपडेट करो",
+);
+if (
+  hindiExplicit.requiresClarification ||
+  !hindiExplicit.resolvedReferences.some(
+    (reference) =>
+      reference.entityType === "PROJECT" &&
+      reference.entityId === "project-happy",
+  )
+) {
+  throw new Error("Hindi explicit entity phrase should resolve only its named entity.");
+}
+
+const hindiAmbiguous = resolveContext(
+  {
+    userId: "user-test",
+    workspaceId: "workspace-test",
+    activeProjectId: "project-happy",
+    activeMissionId: "mission-001",
+  },
+  "इसको update करो",
+);
+if (
+  !hindiAmbiguous.requiresClarification ||
+  !hindiAmbiguous.unresolvedReferences.includes("ambiguous_entity")
+) {
+  throw new Error("Hindi generic reference must not guess between active entities.");
+}
+
 console.log("Context engine test: PASS");
 console.log({
   resolved: resolved.requiresClarification,

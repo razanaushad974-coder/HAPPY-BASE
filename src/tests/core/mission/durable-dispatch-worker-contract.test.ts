@@ -326,6 +326,51 @@ async function run(): Promise<void> {
     taskClaimCalls === 1 && taskLeaseHeartbeatCalls === 1 && taskEnqueueCalls === 1,
   "approved task claim must bind its verified request, renew the lease and enqueue exactly once");
 
+  const criticalExecutionRequest: ExecutionRequest = {
+    ...approvedExecutionRequest,
+    id: "request-approved-critical-task",
+    risk: "CRITICAL",
+  };
+  const criticalEnqueue = await claimAndEnqueueApprovedTask({
+    tenantScope,
+    missionId: criticalExecutionRequest.missionId,
+    taskId: criticalExecutionRequest.taskId,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    broker: {
+      async claimTask() {
+        return {
+          leaseId: "task-lease-critical",
+          attempt: 1,
+          fencingToken: 4,
+          expiresAt: "2026-11-21T10:05:00.000Z",
+          taskVersion: 14,
+          executionRequest: criticalExecutionRequest,
+        };
+      },
+      async heartbeatLease() { return "2026-11-21T10:05:30.000Z"; },
+      async enqueueDispatch(input) {
+        return {
+          ...queuedOutbox,
+          outboxId: "outbox-approved-critical-task",
+          missionId: input.missionId,
+          taskId: input.taskId,
+          leaseId: input.leaseId,
+          fencingToken: input.fencingToken,
+          executionRequestId: input.executionRequestId,
+          idempotencyKey: input.idempotencyKey,
+          capability: input.capability,
+          action: input.action,
+          payloadDigest: input.payloadDigest,
+          payload: { ...input.payload },
+          status: "PENDING" as const,
+        };
+      },
+    },
+  });
+  assert(criticalEnqueue.status === "ENQUEUED",
+    "an explicitly approved CRITICAL-risk request must be eligible for durable dispatch");
+
   let unapprovedEnqueueCalls = 0;
   const unapprovedTask = await claimAndEnqueueApprovedTask({
     tenantScope,

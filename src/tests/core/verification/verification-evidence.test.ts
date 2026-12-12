@@ -67,6 +67,10 @@ async function main(): Promise<void> {
     throw new Error("Unconnected semantic verification was not marked PARTIAL.");
   }
 
+  if (result.id !== request.id || result.requestId !== request.id) {
+    throw new Error("Verification result ID must be the stable verification request ID for durable lookup.");
+  }
+
   if (result.confidence !== "LOW") {
     throw new Error("Unconnected semantic verification confidence is incorrect.");
   }
