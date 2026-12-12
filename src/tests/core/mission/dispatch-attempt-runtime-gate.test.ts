@@ -78,7 +78,7 @@ async function run(): Promise<void> {
   };
   const reconcile = await runDispatchAttemptBehindStartBarrier({
     broker: reconciliationOnly, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
-    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return {}; } },
+    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; } },
   });
   assert(reconcile.status === "RECONCILIATION_ONLY" && providerCalls === 0,
     "post-start recovery must never replay provider work");
