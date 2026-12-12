@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -z "$DATABASE_URL" ]; then
+if [ -z "${DATABASE_URL:-}" ]; then
   echo "DATABASE_URL must point to a disposable PostgreSQL database" >&2
   exit 2
 fi
@@ -99,6 +99,10 @@ expect_result f "$actual" 'duplicate decision denied'
 seed_pending '20000000-0000-0000-0000-000000000002' 'decision-wrong-actor'
 actual="$(invoke_decision '20000000-0000-0000-0000-000000000002' "$EXECUTOR" 'APPROVED')"
 expect_result f "$actual" 'non-approver actor denied'
+
+seed_pending '20000000-0000-0000-0000-000000000009' 'decision-invalid-value'
+actual="$(invoke_decision '20000000-0000-0000-0000-000000000009' "$APPROVER" 'NOT_A_DECISION')"
+expect_result f "$actual" 'invalid decision value denied'
 
 seed_pending '20000000-0000-0000-0000-000000000003' 'decision-rejected'
 actual="$(invoke_decision '20000000-0000-0000-0000-000000000003' "$APPROVER" 'REJECTED')"
