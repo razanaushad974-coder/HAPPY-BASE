@@ -532,6 +532,34 @@ async function run(): Promise<void> {
   assert(heartbeatCalls === 1 && outcomeCalls === 1 && durableProviderCalls === 1,
     "durable worker lifecycle must heartbeat and persist exactly once");
 
+  let blockedProviderCalls = 0;
+  const blockedStartRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() { return queuedOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome() { throw new Error("attempt outcome RPC must own the terminal write"); },
+      async appendReconciliationEvidence() { return "unused"; },
+      async markDispatchProviderStartIntent() { return { status: "STALE" as const }; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "blocked-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        blockedProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "blocked-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+  });
+  assert(blockedStartRun.status === "PROCESSED" &&
+    blockedStartRun.result.status === "RECONCILIATION_REQUIRED" &&
+    blockedProviderCalls === 0,
+  "provider must be unreachable when the exact dispatch attempt start intent is not committed");
+
   // A slow provider call must keep renewing its lease while it is in flight.
   let slowHeartbeatCalls = 0;
   let slowOutcome: PersistedDispatchOutcome | undefined;
