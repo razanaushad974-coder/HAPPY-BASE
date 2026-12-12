@@ -70,7 +70,7 @@ export type GatedDispatchResult =
   | { readonly status: "OUTCOME_NOT_RECORDED"; readonly reason: string }
   | { readonly status: "RECORDED"; readonly outcome: DispatchAttemptOutcome["status"] };
 
-function validFence(value: DispatchAttemptFence, expected: {
+export function isValidDispatchAttemptFence(value: DispatchAttemptFence, expected: {
   outboxId: string;
   ownerId: string;
 }): boolean {
@@ -141,7 +141,7 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   if (claim.status === "BUSY") return { status: "BUSY" };
   if (claim.status === "RECONCILIATION_ONLY") return { status: "RECONCILIATION_ONLY" };
   if (claim.status !== "ACQUIRED" ||
-      !validFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId })) {
+      !isValidDispatchAttemptFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId })) {
     return { status: "DENIED" };
   }
 
@@ -156,7 +156,7 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   }
   if (
     intent.status !== "COMMITTED" ||
-    !validFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
+    !isValidDispatchAttemptFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
     !sameDispatchAttemptFence(claim.fence, intent.fence)
   ) {
     return {
