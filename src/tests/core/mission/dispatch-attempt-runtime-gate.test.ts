@@ -67,7 +67,7 @@ async function run(): Promise<void> {
   };
   const mismatch = await runDispatchAttemptBehindStartBarrier({
     broker: mismatchedFence, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
-    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return {}; } },
+    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; } },
   });
   assert(mismatch.status === "START_BARRIER_NOT_COMMITTED" && providerCalls === 0,
     "a start intent for another epoch must not authorize provider execution");
