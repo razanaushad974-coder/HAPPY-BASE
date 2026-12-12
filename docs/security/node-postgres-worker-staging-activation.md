@@ -24,7 +24,7 @@ Run #2046 (ID `46626768559`) is the latest complete repository security-validati
 
 Before touching staging, the project owner/operator must explicitly approve:
 - the exact Supabase staging project and database endpoint;
-- the exact worker LOGIN role name: `happy_worker_dispatch` for the hosted identity diagnostic and staging activation path described here;
+- the exact worker LOGIN role name: `happy_worker_staging_ai`. The separate `happy_worker_dispatch` role is a NOLOGIN privilege group, not a database login;
 - the exact identity issuer, audience, JWKS URI, subject, owner/project claims, environment, and capabilities;
 - the exact SQL candidate commit/hash to review;
 - the exact provider adapter and idempotency behavior for a non-production smoke test.
@@ -45,7 +45,7 @@ The repository exports `createNodeTrustedWorkerIdentityResolver()`; this is a co
 
 ### Gate 2 — verify the actual PostgreSQL LOGIN through the intended pooler
 
-Provision the exact dedicated `happy_worker_dispatch` LOGIN through the approved database administration process. The current SQL candidate does not create this LOGIN; role provisioning is a separate, explicitly approved DBA step. It must be a non-superuser, non-owner, non-BYPASSRLS role with no role-creation/database-creation privileges. Do not use `service_role`, `postgres`, a human login, or a shared application role.
+Provision/enable the exact dedicated `happy_worker_staging_ai` LOGIN through the approved database administration process. The hosted role currently exists but is NOLOGIN. The separate `happy_worker_dispatch` role must remain NOLOGIN and act only as the narrowly privileged RPC group. The worker LOGIN must be non-superuser, non-owner, NOINHERIT at the role-attribute level, non-BYPASSRLS, with no role-creation/database-creation privileges. Its only intended membership is `happy_worker_dispatch` with explicit membership options `INHERIT TRUE, SET FALSE`; verify this exact membership rather than granting broad roles. Do not use `service_role`, `postgres`, a human login, or a shared application role.
 
 Configure the staging host's secret manager with the dedicated worker connection string. The Node staging host example and the manual GitHub Actions principal-preflight workflow use `HAPPY_STAGING_WORKER_DATABASE_URL`. Configure that exact name as a protected GitHub Environment secret only after the staging LOGIN and connection path are approved. The script intentionally blocks with exit status 3 when the secret is absent; do not treat that blocked result as a database failure.
 
@@ -63,8 +63,8 @@ rollback;
 ```
 
 Expected result:
-- `session_user` is exactly `happy_worker_dispatch`.
-- `current_user` is exactly `happy_worker_dispatch` outside SECURITY DEFINER execution.
+- `session_user` is exactly `happy_worker_staging_ai`.
+- `current_user` is exactly `happy_worker_staging_ai` outside SECURITY DEFINER execution.
 - `active_role` is `none` (or the platform's documented equivalent showing no role switch).
 - This is the intended staging database and the transaction is read-only.
 
@@ -119,7 +119,7 @@ Expected before the worker grant:
 - there is no EXECUTE for PUBLIC, anon, authenticated, service_role, or any worker LOGIN;
 - no unexpected owner or grantor exists.
 
-Only after Gate 2 and this ACL review pass may the DBA, under explicit approval, grant EXECUTE to the **one exact verified staging LOGIN `happy_worker_dispatch`**. Never grant to a wildcard role, PUBLIC, API roles, or all `happy_worker_*` roles. Re-run the ACL query immediately after the grant and record the exact grantee.
+The hosted design uses `happy_worker_dispatch` as a NOLOGIN privilege group: it currently has 18 reviewed private worker-RPC EXECUTE grants and no direct table/view privileges. The dedicated LOGIN `happy_worker_staging_ai` inherits those scoped grants only through its verified `INHERIT TRUE, SET FALSE` membership. Do not grant the RPCs directly to the LOGIN, PUBLIC, anon, authenticated, service_role, or any wildcard worker role. Before activation, recheck the exact function ACLs, role membership options, and zero direct table/view privileges; record the results.
 
 ### Gate 4 — validate principal registration and grant-page behavior
 
@@ -195,7 +195,7 @@ The preflight obtains a short-lived GitHub Actions OIDC token from the runner-pr
 
 This is a **candidate host identity proof only**. It does not:
 - prove that the staging environment has required-reviewer protection configured;
-- provide a PostgreSQL pool, the dedicated `happy_worker_dispatch` LOGIN, or the same-pooler principal diagnostic;
+- provide a PostgreSQL pool, the dedicated `happy_worker_staging_ai` LOGIN, or the same-pooler principal diagnostic;
 - implement the database bridge from GitHub OIDC identity to the dedicated PostgreSQL LOGIN;
 - deploy the tenant-grant RPC, create registry rows, grant EXECUTE, or run a task/provider;
 - establish durable replay/revocation state for GitHub OIDC tokens.
@@ -207,8 +207,8 @@ The workflow intentionally has no database URL, database secret, provider creden
 A second, **manual-only** workflow is now available: `.github/workflows/happy-staging-worker-db-principal-preflight.yml`. It first revalidates the same pinned GitHub OIDC identity, then runs `scripts/security/hosted-worker-postgres-principal-readonly.sh` only when the GitHub Environment secret `HAPPY_STAGING_WORKER_DATABASE_URL` exists.
 
 The diagnostic uses the supplied staging pooler URL for exactly one `BEGIN READ ONLY` / `SELECT` / `ROLLBACK` transaction. It requires:
-- `session_user = happy_worker_dispatch`;
-- `current_user = happy_worker_dispatch`;
+- `session_user = happy_worker_staging_ai`;
+- `current_user = happy_worker_staging_ai`;
 - `current_setting('role') = none`;
 - `transaction_read_only = on`.
 
@@ -219,7 +219,7 @@ This workflow is still read-only. It does not create roles, tables, migrations, 
 ## Current outstanding external dependencies
 
 - Staging worker database URL/secret is not confirmed provisioned.
-- The exact `happy_worker_dispatch` LOGIN has not been provisioned in the blank staging project; the hosted pooler `session_user/current_user` diagnostic has not been run.
+- The dedicated `happy_worker_staging_ai` role exists in hosted staging but remains NOLOGIN; the hosted pooler `session_user/current_user` diagnostic has not been run.
 - Trusted workload credential source, issuer/JWKS, and exact staging subject are not provisioned by this repository change.
 - Tenant-grant RPC candidate has not been deployed to hosted staging; hosted EXECUTE remains withheld.
 - No real Node worker dispatch or bounded poller has been deployed; the source-level daemon is only a bounded session. Cross-process concurrency control and an operational crash-recovery/restart supervisor remain unprovisioned.
@@ -250,3 +250,19 @@ The current PR #15 head is `089a32f7d33cbcc599da5d738a45990bc9e3bfb4`. GitHub Ac
 PR #15 remains **OPEN, DRAFT, and UNMERGED**. No merge or production deployment was performed.
 
 The latest previously recorded read-only hosted staging inventory (2026-11-30) remains the last confirmed database state: no public/private tables, no applied Supabase migrations, and no `happy_worker_dispatch`, `happy_worker_registry_owner`, or `happy_tenant_scope_rpc_owner` roles. No new hosted database mutation or principal preflight was performed as part of this validation. Accordingly, hosted staging activation remains **BLOCKED** pending the authorized operator's dedicated LOGIN provisioning and protected `HAPPY_STAGING_WORKER_DATABASE_URL` configuration, followed by the ordered gates in this runbook.
+
+
+## Latest hosted staging checkpoint — 2026-12-12 (supersedes older inventory sections)
+
+Read-only verification against Supabase project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) found:
+
+- Project `ACTIVE_HEALTHY`; PostgreSQL 17.12; 33 migrations recorded, including `worker_login_role_0031`.
+- Canonical organization/workspace/membership and tenant runtime tables exist with RLS enabled. The staging project is not blank; the 2026-11-30 inventory above is historical only.
+- Roles `happy_worker_dispatch`, `happy_worker_staging_ai`, `happy_worker_registry_owner`, and `happy_tenant_scope_rpc_owner` exist. All remain NOLOGIN and non-superuser. `happy_worker_staging_ai` is a member of `happy_worker_dispatch` with membership options `INHERIT TRUE, SET FALSE`; the LOGIN is not enabled.
+- `happy_worker_dispatch` has 18 reviewed private EXECUTE grants and zero direct table/view privileges. It also has EXECUTE on one public trigger-guard function; that function is trigger-only. No direct table/view access was found for the dispatch role.
+- Worker principal registry: 0 rows; worker tenant grants: 0 rows; dispatch outbox: 0 rows; execution invocation ledger: 0 rows. No worker principal or tenant grant is activated.
+- The exact Supabase pooler `session_user/current_user` test has not passed for `happy_worker_staging_ai`. No worker DB URL secret was read or supplied to this audit.
+
+Read-only AWS staging inventory (account `388439401318`, region `ap-southeast-2`) remains non-operational: ECS cluster is ACTIVE but has zero services/running/pending tasks; no task definition exists for the worker family; no `happy/staging/worker/` Secrets Manager secret exists; the worker security group has no egress rules; there is no NAT gateway. An S3 Gateway endpoint alone does not provide the required Supabase pooler connectivity. The egress reconciler is source-tested but not deployed. No worker is running.
+
+Therefore the next gates are: enable the exact dedicated LOGIN only through the approved staging DBA procedure; verify the actual pooler session identity; provision the exact-ARN secret and trusted ECS task identity; deploy destination-restricted egress within the staging cost cap; then deploy one bounded worker and run the tenant-isolation/idempotency/recovery smoke tests. No hosted database or AWS mutation was performed by this audit. Production remains untouched.
