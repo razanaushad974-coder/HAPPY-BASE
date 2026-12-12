@@ -22,23 +22,6 @@ export function createWorkerInstanceOwnerIdentity(): {
   });
 }
 
-/**
- * One immutable owner identity per worker process. Task claims and subsequent
- * outbox claims must use the same owner so the process can continue its own
- * pending dispatches. A restarted process receives a new identity; durable
- * restart recovery requires a separate database dispatch-attempt lease/epoch.
- */
-export function createWorkerInstanceOwnerIdentity(): Readonly<{
-  forTaskClaim(): string;
-  forDispatchClaim(): string;
-}> {
-  const ownerId = randomUUID();
-  return Object.freeze({
-    forTaskClaim: () => ownerId,
-    forDispatchClaim: () => ownerId,
-  });
-}
-
 export interface AwsEcsPostgresHappyWorkerInput {
   readonly runtime: AwsEcsPostgresWorkerRuntime;
   readonly executionEngine?: ExecutionEngine;
@@ -69,7 +52,6 @@ export function createAwsEcsPostgresHappyWorker(
   }
 
   const dependencies = input.runtime.dependencies;
-  const ownerIdentity = createWorkerInstanceOwnerIdentity();
   const orchestrator = new MissionOrchestrator(dependencies);
   // One owner identity is reused for the lifetime of this worker instance.
   // This lets the same process resume a still-live pending outbox lease on a
