@@ -161,6 +161,8 @@ set search_path = pg_catalog
 as $claim_attempt$
 declare
   v_actor uuid;
+  v_mission jsonb;
+  v_task jsonb;
   v_outbox public.happy_execution_dispatch_outbox%rowtype;
   v_lease public.happy_mission_task_leases%rowtype;
   v_request private.execution_requests%rowtype;
@@ -186,19 +188,26 @@ begin
      and o.outbox_id = p_outbox_id;
   if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode = 'P0002'; end if;
 
-  perform 1 from public.happy_tenant_records r
+  select r.data into v_mission from public.happy_tenant_records r
    where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
      and r.user_id = v_actor and r.entity_type = 'MISSION'
      and r.record_id = v_outbox.mission_id
    for update;
   if not found then raise exception 'MISSION_NOT_FOUND' using errcode = 'P0002'; end if;
+  if coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
+    raise exception 'MISSION_NOT_EXECUTABLE' using errcode = '55000';
+  end if;
 
-  perform 1 from public.happy_tenant_records r
+  select r.data into v_task from public.happy_tenant_records r
    where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
      and r.user_id = v_actor and r.entity_type = 'TASK'
      and r.record_id = v_outbox.task_id
    for update;
   if not found then raise exception 'TASK_NOT_FOUND' using errcode = 'P0002'; end if;
+  if v_task->>'missionId' is distinct from v_outbox.mission_id
+     or v_task->>'status' <> 'RUNNING' then
+    raise exception 'TASK_NOT_RUNNING_OR_MISSION_BINDING_MISMATCH' using errcode = '55000';
+  end if;
 
   select * into v_lease
     from public.happy_mission_task_leases l
@@ -273,9 +282,9 @@ begin
       null::uuid, v_attempt.owner_id, v_attempt.expires_at;
     return;
   else
-    update private.happy_dispatch_attempts
+    update private.happy_dispatch_attempts a
        set attempt_id = gen_random_uuid(),
-           epoch = epoch + 1,
+           epoch = a.epoch + 1,
            claim_token = gen_random_uuid(),
            owner_id = p_owner_id,
            expires_at = v_expiry,
@@ -319,6 +328,8 @@ set search_path = pg_catalog
 as $start_intent$
 declare
   v_actor uuid;
+  v_mission jsonb;
+  v_task jsonb;
   v_outbox public.happy_execution_dispatch_outbox%rowtype;
   v_lease public.happy_mission_task_leases%rowtype;
   v_request private.execution_requests%rowtype;
@@ -339,16 +350,23 @@ begin
      and o.user_id = v_actor and o.outbox_id = p_outbox_id;
   if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode = 'P0002'; end if;
 
-  perform 1 from public.happy_tenant_records r
+  select r.data into v_mission from public.happy_tenant_records r
    where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
      and r.user_id = v_actor and r.entity_type = 'MISSION'
      and r.record_id = v_outbox.mission_id for update;
   if not found then raise exception 'MISSION_NOT_FOUND' using errcode = 'P0002'; end if;
-  perform 1 from public.happy_tenant_records r
+  if coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
+    raise exception 'MISSION_NOT_EXECUTABLE' using errcode = '55000';
+  end if;
+  select r.data into v_task from public.happy_tenant_records r
    where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
      and r.user_id = v_actor and r.entity_type = 'TASK'
      and r.record_id = v_outbox.task_id for update;
   if not found then raise exception 'TASK_NOT_FOUND' using errcode = 'P0002'; end if;
+  if v_task->>'missionId' is distinct from v_outbox.mission_id
+     or v_task->>'status' <> 'RUNNING' then
+    raise exception 'TASK_NOT_RUNNING_OR_MISSION_BINDING_MISMATCH' using errcode = '55000';
+  end if;
 
   select * into v_lease from public.happy_mission_task_leases l
    where l.organization_id = p_organization_id and l.workspace_id = p_workspace_id
@@ -380,7 +398,8 @@ begin
      or v_request.required_approval_role <> 'FOUNDER'
      or v_request.decided_by is null
      or v_request.decided_by in (v_request.requester_user_id, v_request.executor_user_id)
-     or v_request.decided_at is null or v_request.risk <> 'HIGH' then
+     or v_request.decided_at is null or v_request.risk <> 'HIGH'
+     or v_request.idempotency_key <> v_outbox.idempotency_key then
     return query select 'DENIED', p_outbox_id, null::uuid, p_epoch, null::uuid, p_owner_id, null::timestamptz;
     return;
   end if;
