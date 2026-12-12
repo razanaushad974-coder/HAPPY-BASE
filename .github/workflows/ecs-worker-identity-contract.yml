@@ -1,0 +1,131 @@
+name: ECS worker identity contract
+
+on:
+  push:
+    branches:
+      - docs/node-worker-host-architecture-decision
+      - fix/ecs-worker-identity-preflight
+    paths:
+      - "src/core/mission/ecs-broker-worker-credential-source.ts"
+      - "src/core/mission/ecs-broker-worker-credential-source.test.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.test.ts"
+      - "src/core/mission/aws-ecs-worker-aws-sdk.ts"
+      - "src/core/mission/aws-ecs-secrets-manager-client.ts"
+      - "src/core/mission/aws-ecs-identity-broker-adapters.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.test.ts"
+      - "src/core/mission/ecs-worker-aws-runtime-composition.ts"
+      - "src/core/mission/ecs-worker-aws-sdk-runtime.test.ts"
+      - "src/core/mission/ecs-worker-runtime-environment.ts"
+      - "src/core/mission/ecs-worker-runtime-environment.test.ts"
+      - "src/core/mission/ecs-worker-identity-broker.ts"
+      - "src/core/mission/ecs-worker-identity-broker-lambda.ts"
+      - "src/core/mission/ecs-worker-identity-broker.test.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.test.ts"
+      - "src/core/mission/worker-tenant-persistence-sql-contract.test.ts"
+      - "src/core/mission/postgres-worker-tenant-persistence-adapter.ts"
+      - "src/core/mission/postgres-worker-tenant-persistence-adapter.test.ts"
+      - "supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql"
+      - "supabase/migrations/20261124122944_0008_async_tenant_persistence.sql"
+      - "supabase/migrations/20261124122957_0015_worker_principal_registry.sql"
+      - "supabase/migrations/20261124122959_0016_worker_registry_owner_privileges.sql"
+      - "src/core/mission/jwks-oidc-worker-credential-verifier.ts"
+      - "infra/aws/ecs-worker-staging/**"
+      - "docs/security/ecs-staging-iam-policies.md"
+      - "docs/security/ecs-fargate-worker-identity-and-secrets-contract.md"
+      - "docs/architecture/adr-node-worker-host-aws-ecs-fargate.md"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ecs-worker-identity-contract.yml"
+  workflow_dispatch:
+
+  pull_request:
+    branches:
+      - docs/staging-worker-activation-runbook
+    paths:
+      - "src/core/mission/ecs-broker-worker-credential-source.ts"
+      - "src/core/mission/ecs-broker-worker-credential-source.test.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.ts"
+      - "src/core/mission/ecs-worker-database-secret-reader.test.ts"
+      - "src/core/mission/aws-ecs-worker-aws-sdk.ts"
+      - "src/core/mission/aws-ecs-secrets-manager-client.ts"
+      - "src/core/mission/aws-ecs-identity-broker-adapters.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.ts"
+      - "src/core/mission/aws-ecs-task-attestation-verifier.test.ts"
+      - "src/core/mission/ecs-worker-aws-runtime-composition.ts"
+      - "src/core/mission/ecs-worker-aws-sdk-runtime.test.ts"
+      - "src/core/mission/ecs-worker-identity-broker.ts"
+      - "src/core/mission/ecs-worker-identity-broker-lambda.ts"
+      - "src/core/mission/ecs-worker-identity-broker.test.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.ts"
+      - "src/core/mission/ecs-node-postgres-worker-host.test.ts"
+      - "src/core/mission/worker-tenant-persistence-sql-contract.test.ts"
+      - "src/core/mission/postgres-worker-tenant-persistence-adapter.ts"
+      - "src/core/mission/postgres-worker-tenant-persistence-adapter.test.ts"
+      - "supabase/drafts/20261203_worker_tenant_persistence_rpc_candidate.sql"
+      - "supabase/migrations/20261124122944_0008_async_tenant_persistence.sql"
+      - "supabase/migrations/20261124122957_0015_worker_principal_registry.sql"
+      - "supabase/migrations/20261124122959_0016_worker_registry_owner_privileges.sql"
+      - "src/core/mission/jwks-oidc-worker-credential-verifier.ts"
+      - "infra/aws/ecs-worker-staging/**"
+      - "docs/security/ecs-staging-iam-policies.md"
+      - "docs/security/ecs-fargate-worker-identity-and-secrets-contract.md"
+      - "docs/architecture/adr-node-worker-host-aws-ecs-fargate.md"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ecs-worker-identity-contract.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecs-worker-identity-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  credential-source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check repository
+        run: npx tsc --noEmit --pretty false
+
+      - name: Validate staging broker CloudFormation YAML syntax
+        run: ruby -e 'require "yaml"; ARGV.each { |path| YAML.parse_file(path) }' infra/aws/ecs-worker-staging/broker-template.yaml infra/aws/ecs-worker-staging/worker-execution-role-template.yaml
+
+      - name: Set up AWS SAM CLI
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Validate staging broker SAM template
+        run: sam validate --lint --template-file infra/aws/ecs-worker-staging/broker-template.yaml
+
+      - name: Validate standalone ECS execution-role CloudFormation template
+        run: sam validate --lint --template-file infra/aws/ecs-worker-staging/worker-execution-role-template.yaml
+
+      - name: Install SAM esbuild bundler on runner PATH
+        run: |
+          npm install --global esbuild@0.25.12
+          command -v esbuild
+          esbuild --version
+
+      - name: Build staging broker SAM application
+        run: sam build --template-file infra/aws/ecs-worker-staging/broker-template.yaml
+
+      - name: Run ECS identity contract tests
+        run: npm run test:ecs-worker-identity

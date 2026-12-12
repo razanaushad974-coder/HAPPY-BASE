@@ -669,8 +669,9 @@ async function main(): Promise<void> {
     // ==============================================
 
     const durableTenantStore = new InMemoryTenantPersistenceAdapter();
+    const durableStateFile = join(testDirectory, "durable-mode-must-not-use-local-file.json");
     const durableHappy = new HappyOrchestrator(
-        stateFile,
+        durableStateFile,
         undefined,
         durableTenantStore,
     );
@@ -715,9 +716,120 @@ async function main(): Promise<void> {
         durableTasks.some((record) => record.version > 1),
         "Main orchestration pipeline did not persist task lifecycle transitions through the durable adapter.",
     );
+    const durableCommands = await durableTenantStore.list(
+        durableScope,
+        { entityType: "COMMAND" },
+    );
+    const durableMemories = await durableTenantStore.list(
+        durableScope,
+        { entityType: "MEMORY" },
+    );
+    const durablePlanRecords = await durableTenantStore.list(
+        durableScope,
+        { entityType: "MISSION" },
+    );
+    const durableAuditRecords = await durableTenantStore.list(
+        durableScope,
+        { entityType: "AUDIT_EVENT" },
+    );
+    assert(
+        durableCommands.some((record) => (record.data as { rawInput?: string }).rawInput === "research the HAPPY platform architecture"),
+        "Durable pipeline did not store its command in tenant persistence.",
+    );
+    assert(
+        durableMemories.length === 0,
+        "Durable pipeline must not create unsupported SESSION memory; its command is already durable.",
+    );
+    assert(
+        durablePlanRecords.some((record) => record.id.startsWith("plan-")),
+        "Durable pipeline did not store its execution plan in tenant persistence.",
+    );
+    assert(
+        durableAuditRecords.some((record) => record.id === "audit-final-pipeline-durable-mission"),
+        "Durable pipeline did not store its final audit event in tenant persistence.",
+    );
+    const durableVerificationRequests = await durableTenantStore.list(
+        durableScope,
+        { entityType: "VERIFICATION_REQUEST" },
+    );
+    const durableVerifications = await durableTenantStore.list(
+        durableScope,
+        { entityType: "VERIFICATION" },
+    );
+    const durableEvidence = await durableTenantStore.list(
+        durableScope,
+        { entityType: "EVIDENCE" },
+    );
+    assert(
+        durableVerificationRequests.length > 0,
+        "Durable pipeline did not persist verification requests in tenant persistence.",
+    );
+    assert(
+        durableVerifications.length > 0,
+        "Durable pipeline did not persist verification results in tenant persistence.",
+    );
+    assert(
+        durableEvidence.length > 0,
+        "Durable pipeline did not persist execution evidence in tenant persistence.",
+    );
+    assert(
+        !existsSync(durableStateFile),
+        "Durable pipeline unexpectedly created or wrote the legacy local JSON state file.",
+    );
 
-    const missionCountBeforePrincipalMismatch = durableMissions.length;
-    const mismatchedPrincipalResult = await durableHappy.run({
+    const durableApprovalResult = await durableHappy.run({
+        id: "pipeline-durable-approval",
+        command: "deploy the HAPPY application to production",
+        organizationId: "org-durable",
+        workspaceId: "workspace-durable",
+        userId: "user-durable",
+        source: "TEXT",
+        approved: false,
+        createdAt: new Date().toISOString(),
+    }, {
+        authenticatedActorUserId: "user-durable",
+        organizationId: "org-durable",
+        workspaceId: "workspace-durable",
+    });
+    const durableApprovals = await durableTenantStore.list(
+        durableScope,
+        { entityType: "APPROVAL" },
+    );
+    const durableAuditsAfterApproval = await durableTenantStore.list(
+        durableScope,
+        { entityType: "AUDIT_EVENT" },
+    );
+    assert(
+        durableApprovalResult.status === "WAITING_APPROVAL" &&
+        durableApprovals.some((record) =>
+            record.id === "approval-pipeline-durable-approval" &&
+            (record.data as { status?: string }).status === "WAITING_APPROVAL",
+        ),
+        "Durable pipeline did not persist the approval gate in tenant storage.",
+    );
+    assert(
+        durableAuditsAfterApproval.some((record) =>
+            record.id === "audit-pipeline-durable-approval",
+        ),
+        "Durable pipeline did not persist the waiting-approval audit event in tenant storage.",
+    );
+    assert(
+        !existsSync(durableStateFile),
+        "Durable approval flow unexpectedly wrote to the legacy local JSON state file.",
+    );
+
+    const missionsBeforePrincipalMismatch = await durableTenantStore.list<{ taskIds: string[] }>(
+        durableScope,
+        { entityType: "MISSION" },
+    );
+    const missionCountBeforePrincipalMismatch = missionsBeforePrincipalMismatch.length;
+    const mismatchStateFile = join(testDirectory, "principal-mismatch-state.json");
+    const mismatchHappy = new HappyOrchestrator(
+        mismatchStateFile,
+        undefined,
+        durableTenantStore,
+    );
+    const mismatchedPrincipalResult = await mismatchHappy.run({
         id: "pipeline-durable-principal-mismatch",
         command: "research the HAPPY platform architecture",
         organizationId: "org-durable",
@@ -738,6 +850,10 @@ async function main(): Promise<void> {
         mismatchedPrincipalResult.status === "NOT_YET_CONNECTED" &&
         durableMissionsAfterMismatch.length === missionCountBeforePrincipalMismatch,
         "Durable pipeline did not fail closed on a request/verified-principal mismatch.",
+    );
+    assert(
+        !existsSync(mismatchStateFile),
+        "A mismatched durable principal wrote request data to the legacy local state file before failing closed.",
     );
 
     // ==============================================

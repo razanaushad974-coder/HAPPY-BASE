@@ -1,6 +1,6 @@
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
-import { TaskGraphEngine } from "../../../core/mission/task-graph";
+import { TaskGraphEngine, validateMissionTaskSnapshot } from "../../../core/mission/task-graph";
 import { MissionEngine } from "../../../core/mission/mission-engine";
 import type { MissionTask, TaskGraph } from "../../../core/mission/types";
 import { assessMissionRecovery } from "../../../core/mission/recovery-assessment";
@@ -112,6 +112,30 @@ const invalidTasks: MissionTask[] = [
 
 if (!graphEngine.hasCycle(invalidTasks)) {
   throw new Error("Cycle detection failed.");
+}
+
+// Deep persisted dependency chains must not consume the JavaScript call stack.
+const deepDependencyChain: MissionTask[] = Array.from(
+  { length: 12_000 },
+  (_, index) => ({
+    ...firstTask,
+    id: `deep-task-${index}`,
+    status: "PENDING",
+    order: index + 1,
+    dependencyIds: index === 0 ? [] : [`deep-task-${index - 1}`],
+    dependentTaskIds: [],
+  }),
+);
+if (graphEngine.hasCycle(deepDependencyChain)) {
+  throw new Error("A long acyclic dependency chain was incorrectly marked cyclic.");
+}
+const deepCycle = deepDependencyChain.map((task, index) =>
+  index === 0
+    ? { ...task, dependencyIds: ["deep-task-11999"] }
+    : task,
+);
+if (!graphEngine.hasCycle(deepCycle)) {
+  throw new Error("Cycle detection missed a cycle in a deep dependency chain.");
 }
 
 const crossMissionTasks: MissionTask[] = [
@@ -362,6 +386,32 @@ try {
 }
 if (!approvalDowngradedTaskStartDenied) {
   throw new Error("MissionEngine started a sensitive task with approval downgraded.");
+}
+
+// Durable scheduler snapshots must preserve exact mission/task membership.
+const validDurableSnapshot = validateMissionTaskSnapshot(
+  [readySnapshot.mission],
+  readySnapshot.graph.tasks,
+);
+if (!validDurableSnapshot.valid) {
+  throw new Error("A valid durable mission/task snapshot was rejected.");
+}
+const invalidDurableSnapshots: Array<[string, typeof readySnapshot.graph.tasks, typeof readySnapshot.mission]> = [
+  ["orphan task", [...readySnapshot.graph.tasks, { ...readySnapshot.graph.tasks[0], id: "orphan-task", missionId: "missing-mission" }], readySnapshot.mission],
+  ["undeclared task", [...readySnapshot.graph.tasks, { ...readySnapshot.graph.tasks[0], id: "undeclared-task" }], readySnapshot.mission],
+  ["missing declared task", readySnapshot.graph.tasks.slice(0, -1), readySnapshot.mission],
+  ["duplicate declared task ID", readySnapshot.graph.tasks, { ...readySnapshot.mission, taskIds: [...readySnapshot.mission.taskIds, readySnapshot.mission.taskIds[0]] }],
+  ["invalid dependency graph", readySnapshot.graph.tasks.map((task, index) => index === 1 ? { ...task, dependencyIds: ["missing-dependency"] } : task), readySnapshot.mission],
+  ["stale root task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, rootTaskIds: [] }],
+  ["stale completed task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, completedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale failed task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, failedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale blocked task index", readySnapshot.graph.tasks, { ...readySnapshot.mission, blockedTaskIds: [readySnapshot.graph.tasks[0].id] }],
+  ["stale mission progress", readySnapshot.graph.tasks, { ...readySnapshot.mission, progressPercent: 100 }],
+];
+for (const [label, durableTasks, durableMission] of invalidDurableSnapshots) {
+  if (validateMissionTaskSnapshot([durableMission], durableTasks).valid) {
+    throw new Error(`Durable snapshot validation accepted ${label}.`);
+  }
 }
 
 const readyTasks = graphEngine.getReadyTasks(
@@ -821,6 +871,21 @@ const duplicateExecutionIdentityDenied = (() => {
 })();
 if (!duplicateExecutionIdentityDenied) {
   throw new Error("Recovery assessment accepted duplicate execution record identities.");
+}
+
+// Multiple distinct execution records for one active task are ambiguous;
+// recovery must request reconciliation rather than choosing one arbitrarily.
+const multipleTaskExecutions = assessMissionRecovery(
+  recoveryMission,
+  activeRecoveryTasks,
+  [
+    { id: "execution-attempt-a", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "RUNNING" },
+    { id: "execution-attempt-b", missionId: recoveryMission.id, taskId: recoveryTask.id, status: "COMPLETED" },
+  ],
+);
+if (multipleTaskExecutions[0]?.disposition !== "RECONCILIATION_REQUIRED" ||
+    multipleTaskExecutions[0]?.reason !== "MULTIPLE_EXECUTION_RECORDS") {
+  throw new Error("Recovery assessment selected one of multiple execution records for an active task.");
 }
 
 const malformedMissionRecoveryDenied = (() => {

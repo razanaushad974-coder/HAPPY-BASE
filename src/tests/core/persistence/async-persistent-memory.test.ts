@@ -40,6 +40,39 @@ async function main(): Promise<void> {
   catch (error) { blankUpdateDenied = error instanceof Error; }
   assert(blankUpdateDenied, "Blank memory updates must be rejected.");
 
+
+  const invalidExpiryInputs = [
+    { type: "FACT", scope: "USER", key: "bad expiry", value: "x", source: "TEST", expiresAt: "not-a-date" },
+    { type: "FACT", scope: "USER", key: "blank expiry", value: "x", source: "TEST", expiresAt: "   " },
+  ] as const;
+  for (const invalid of invalidExpiryInputs) {
+    let denied = false;
+    try { await memoryA.remember(invalid); }
+    catch (error) { denied = error instanceof Error; }
+    assert(denied, "Invalid memory expiry must be rejected before persistence.");
+  }
+
+  let invalidConfidenceDenied = false;
+  try {
+    await memoryA.remember({
+      type: "FACT", scope: "USER", key: "bad confidence",
+      value: "x", source: "TEST",
+      confidence: "INVALID" as "HIGH",
+    });
+  } catch (error) { invalidConfidenceDenied = error instanceof Error; }
+  assert(invalidConfidenceDenied, "Invalid confidence must be rejected before persistence.");
+
+  let invalidUpdateExpiryDenied = false;
+  try { await memoryA.update(created.id, { expiresAt: "not-a-date" }); }
+  catch (error) { invalidUpdateExpiryDenied = error instanceof Error; }
+  assert(invalidUpdateExpiryDenied, "Invalid expiry update must be rejected.");
+
+  let invalidUpdateConfidenceDenied = false;
+  try {
+    await memoryA.update(created.id, { confidence: "INVALID" as "HIGH" });
+  } catch (error) { invalidUpdateConfidenceDenied = error instanceof Error; }
+  assert(invalidUpdateConfidenceDenied, "Invalid confidence update must be rejected.");
+
   const racing = await Promise.allSettled([
     memoryA.update(created.id, { value: "race-one" }),
     memoryA.update(created.id, { value: "race-two" }),
@@ -66,6 +99,47 @@ async function main(): Promise<void> {
       error.code === "INVALID_TENANT_SCOPE";
   }
   assert(incompleteScopeDenied, "Missing user principal must fail closed.");
+
+
+  const projectMemory = await memoryA.remember({
+    type: "PROJECT", scope: "PROJECT", projectId: " project-1 ",
+    key: "project decision", value: "keep one intelligence",
+    source: "TEST",
+  });
+  assert(projectMemory.projectId === "project-1", "Project anchor should be normalized.");
+  assert(projectMemory.missionId === undefined && projectMemory.taskId === undefined,
+    "Project memory must not carry lower-level anchors.");
+
+  const missionMemory = await memoryA.remember({
+    type: "MISSION", scope: "MISSION", projectId: "project-1",
+    missionId: "mission-1", key: "mission outcome",
+    value: "verified", source: "TEST",
+  });
+  assert(missionMemory.missionId === "mission-1", "Mission memory must retain its mission anchor.");
+
+  const taskMemory = await memoryA.remember({
+    type: "TASK", scope: "TASK", projectId: "project-1",
+    missionId: "mission-1", taskId: "task-1",
+    key: "task evidence", value: "checked", source: "TEST",
+  });
+  assert(taskMemory.taskId === "task-1", "Task memory must retain its task anchor.");
+
+  const invalidAnchorCases = [
+    { type: "PROJECT", scope: "PROJECT", key: "missing project", value: "x", source: "TEST" },
+    { type: "PROJECT", scope: "PROJECT", projectId: "p1", taskId: "t1", key: "mixed anchors", value: "x", source: "TEST" },
+    { type: "MISSION", scope: "MISSION", key: "missing mission", value: "x", source: "TEST" },
+    { type: "TASK", scope: "TASK", key: "missing task", value: "x", source: "TEST" },
+    { type: "FACT", scope: "USER", projectId: "p1", key: "wrong user anchor", value: "x", source: "TEST" },
+    { type: "FACT", scope: "SESSION", key: "unsupported session", value: "x", source: "TEST" },
+  ] as const;
+  for (const invalid of invalidAnchorCases) {
+    let denied = false;
+    try { await memoryA.remember(invalid); }
+    catch (error) { denied = error instanceof Error; }
+    assert(denied, "Invalid or unsupported memory scope must fail closed.");
+  }
+  assert((await memoryA.count()) === 4,
+    "Rejected memory scope writes must not create records.");
 
   console.log("Async persistent memory contract: PASS");
 }

@@ -1,11 +1,7 @@
--- HAPPY dedicated PostgreSQL worker principal registry (LOCAL REPLAY ONLY)
+-- HAPPY dedicated PostgreSQL worker principal registry (DESIGN DRAFT ONLY)
 -- Date: 2026-11-22
 --
--- This is an ordered migration generated from the reviewed design candidate
--- and replayed only on the disposable local Supabase/PostgreSQL 17 stack.
--- It is NOT approved for hosted staging or production apply. Hosted validation
--- of session_user preservation, dedicated LOGIN provisioning, owner/grant/RLS
--- review, and end-to-end worker tests remain mandatory before hosted activation.
+-- This file is intentionally NOT a migration and must not be applied.
 -- It establishes the database-side identity lookup primitive for a future
 -- dedicated-login worker broker. It does not grant RPC execution or table access.
 --

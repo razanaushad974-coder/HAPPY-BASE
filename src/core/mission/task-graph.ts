@@ -1,4 +1,5 @@
 import type {
+  Mission,
   MissionTask,
   TaskGraph,
 } from "./types";
@@ -131,36 +132,40 @@ export class TaskGraphEngine {
     const visiting = new Set<string>();
     const visited = new Set<string>();
 
-    const visit = (id: string): boolean => {
-      if (visiting.has(id)) {
-        return true;
-      }
-
-      if (visited.has(id)) {
-        return false;
-      }
-
-      visiting.add(id);
-
-      const task = byId.get(id);
-
-      if (task) {
-        for (const dependencyId of task.dependencyIds) {
-          if (visit(dependencyId)) {
-            return true;
-          }
-        }
-      }
-
-      visiting.delete(id);
-      visited.add(id);
-
-      return false;
-    };
-
+    // Use explicit DFS frames instead of recursive calls. Persisted mission
+    // graphs can be much deeper than the JavaScript call stack.
     for (const task of tasks) {
-      if (visit(task.id)) {
-        return true;
+      if (visited.has(task.id)) {
+        continue;
+      }
+
+      const stack: Array<{ id: string; nextDependencyIndex: number }> = [
+        { id: task.id, nextDependencyIndex: 0 },
+      ];
+      visiting.add(task.id);
+
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const current = byId.get(frame.id);
+
+        if (!current || frame.nextDependencyIndex >= current.dependencyIds.length) {
+          stack.pop();
+          visiting.delete(frame.id);
+          visited.add(frame.id);
+          continue;
+        }
+
+        const dependencyId = current.dependencyIds[frame.nextDependencyIndex];
+        frame.nextDependencyIndex += 1;
+
+        if (visiting.has(dependencyId)) {
+          return true;
+        }
+
+        if (!visited.has(dependencyId) && byId.has(dependencyId)) {
+          visiting.add(dependencyId);
+          stack.push({ id: dependencyId, nextDependencyIndex: 0 });
+        }
       }
     }
 
@@ -259,4 +264,133 @@ export class TaskGraphEngine {
       .sort(([a], [b]) => a - b)
       .map(([, tasksAtOrder]) => tasksAtOrder);
   }
+}
+
+
+export function validateMissionTaskSnapshot(
+  missions: Mission[],
+  tasks: MissionTask[],
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (!Array.isArray(missions) || !Array.isArray(tasks)) {
+    return { valid: false, errors: ["Mission/task snapshot must contain arrays."] };
+  }
+
+  const missionById = new Map<string, Mission>();
+  const taskById = new Map<string, MissionTask>();
+  const allowedMissionStatuses = new Set([
+    "DRAFT", "PLANNED", "WAITING_APPROVAL", "READY", "RUNNING",
+    "VERIFYING", "COMPLETED", "FAILED", "BLOCKED", "CANCELLED",
+  ]);
+
+  for (const mission of missions) {
+    if (!mission || typeof mission !== "object" ||
+        typeof mission.id !== "string" || !mission.id.trim()) {
+      errors.push("Mission snapshot contains an invalid mission identity.");
+      continue;
+    }
+    if (missionById.has(mission.id)) {
+      errors.push(`Duplicate mission ID: ${mission.id}`);
+      continue;
+    }
+    missionById.set(mission.id, mission);
+    if (!allowedMissionStatuses.has(mission.status)) {
+      errors.push(`Mission ${mission.id} has an unsupported status.`);
+    }
+    if (!Array.isArray(mission.taskIds) ||
+        mission.taskIds.some((id) => typeof id !== "string" || !id.trim()) ||
+        new Set(mission.taskIds).size !== mission.taskIds.length) {
+      errors.push(`Mission ${mission.id} has invalid or duplicate task IDs.`);
+    }
+  }
+
+  const tasksByMissionId = new Map<string, MissionTask[]>();
+  for (const task of tasks) {
+    if (!task || typeof task !== "object" ||
+        typeof task.id !== "string" || !task.id.trim()) {
+      errors.push("Task snapshot contains an invalid task identity.");
+      continue;
+    }
+    if (taskById.has(task.id)) {
+      errors.push(`Duplicate task ID: ${task.id}`);
+      continue;
+    }
+    taskById.set(task.id, task);
+    const missionTasks = tasksByMissionId.get(task.missionId) ?? [];
+    missionTasks.push(task);
+    tasksByMissionId.set(task.missionId, missionTasks);
+    const mission = missionById.get(task.missionId);
+    if (!mission) {
+      errors.push(`Task ${task.id} references a missing mission.`);
+    } else if (!Array.isArray(mission.taskIds) || !mission.taskIds.includes(task.id)) {
+      errors.push(`Task ${task.id} is not declared by mission ${task.missionId}.`);
+    }
+  }
+
+  for (const mission of missionById.values()) {
+    if (!Array.isArray(mission.taskIds)) continue;
+    for (const taskId of mission.taskIds) {
+      const task = taskById.get(taskId);
+      if (!task) {
+        errors.push(`Mission ${mission.id} declares missing task ${taskId}.`);
+      } else if (task.missionId !== mission.id) {
+        errors.push(`Mission ${mission.id} declares task ${taskId} owned by another mission.`);
+      }
+    }
+    const missionTasks = tasksByMissionId.get(mission.id) ?? [];
+    if (missionTasks.length > 0) {
+      const graphValidation = new TaskGraphEngine().validate(missionTasks);
+      errors.push(...graphValidation.errors.map((error) => `Mission ${mission.id}: ${error}`));
+    } else if (mission.taskIds.length > 0) {
+      errors.push(`Mission ${mission.id} has no persisted tasks for its declared graph.`);
+    }
+
+    // Mission aggregate fields are part of the durable scheduler trust
+    // boundary. Do not select work from a graph whose cached roots, outcome
+    // indexes, or progress disagree with the persisted task rows.
+    const matchesIds = (actual: unknown, expected: string[]): boolean => {
+      if (!Array.isArray(actual) ||
+          actual.some((id) => typeof id !== "string" || !id.trim())) {
+        return false;
+      }
+      const actualIds = new Set(actual);
+      return actualIds.size === actual.length &&
+        actualIds.size === expected.length &&
+        expected.every((id) => actualIds.has(id));
+    };
+    const expectedRoots = missionTasks
+      .filter((task) => Array.isArray(task.dependencyIds) && task.dependencyIds.length === 0)
+      .map((task) => task.id);
+    const expectedCompleted = missionTasks
+      .filter((task) => task.status === "COMPLETED")
+      .map((task) => task.id);
+    const expectedFailed = missionTasks
+      .filter((task) => task.status === "FAILED")
+      .map((task) => task.id);
+    const expectedBlocked = missionTasks
+      .filter((task) => task.status === "BLOCKED")
+      .map((task) => task.id);
+    const expectedProgress = missionTasks.length === 0
+      ? 0
+      : Math.round((expectedCompleted.length / missionTasks.length) * 100);
+
+    if (!matchesIds(mission.rootTaskIds, expectedRoots)) {
+      errors.push(`Mission ${mission.id} root task index does not match its dependency graph.`);
+    }
+    if (!matchesIds(mission.completedTaskIds, expectedCompleted)) {
+      errors.push(`Mission ${mission.id} completed task index does not match task statuses.`);
+    }
+    if (!matchesIds(mission.failedTaskIds, expectedFailed)) {
+      errors.push(`Mission ${mission.id} failed task index does not match task statuses.`);
+    }
+    if (!matchesIds(mission.blockedTaskIds, expectedBlocked)) {
+      errors.push(`Mission ${mission.id} blocked task index does not match task statuses.`);
+    }
+    if (!Number.isInteger(mission.progressPercent) ||
+        mission.progressPercent !== expectedProgress) {
+      errors.push(`Mission ${mission.id} progress does not match completed task count.`);
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
 }

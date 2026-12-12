@@ -7,6 +7,69 @@ import {
 } from "../persistence/async-tenant-repository";
 import type { HappyMemory, CreateMemoryInput, MemoryQuery } from "./types";
 
+type MemoryAnchors = Pick<HappyMemory, "projectId" | "missionId" | "taskId">;
+
+function validateExpiry(expiresAt: string | undefined): void {
+  if (expiresAt !== undefined && (
+    !expiresAt.trim() || !Number.isFinite(Date.parse(expiresAt))
+  )) {
+    throw new Error("Memory expiry must be a valid date-time.");
+  }
+}
+
+function validateConfidence(confidence: unknown): asserts confidence is HappyMemory["confidence"] {
+  if (!["HIGH", "MEDIUM", "LOW"].includes(String(confidence))) {
+    throw new Error("Memory confidence must be HIGH, MEDIUM, or LOW.");
+  }
+}
+
+/**
+ * Scope labels are security boundaries, not descriptive tags.
+ * Require the entity anchor that matches the selected scope and reject
+ * ambiguous or unsupported session-scoped records.
+ */
+function validateMemoryAnchors(input: CreateMemoryInput): MemoryAnchors {
+  const projectId = input.projectId?.trim() || undefined;
+  const missionId = input.missionId?.trim() || undefined;
+  const taskId = input.taskId?.trim() || undefined;
+
+  if (
+    (input.projectId !== undefined && !projectId) ||
+    (input.missionId !== undefined && !missionId) ||
+    (input.taskId !== undefined && !taskId)
+  ) {
+    throw new Error("Memory entity IDs cannot be empty.");
+  }
+
+  switch (input.scope) {
+    case "USER":
+    case "WORKSPACE":
+      if (projectId || missionId || taskId) {
+        throw new Error(`Memory scope ${input.scope} cannot contain project, mission, or task IDs.`);
+      }
+      break;
+    case "PROJECT":
+      if (!projectId || missionId || taskId) {
+        throw new Error("PROJECT memory requires only a projectId.");
+      }
+      break;
+    case "MISSION":
+      if (!missionId || taskId) {
+        throw new Error("MISSION memory requires a missionId and cannot contain a taskId.");
+      }
+      break;
+    case "TASK":
+      if (!taskId) {
+        throw new Error("TASK memory requires a taskId.");
+      }
+      break;
+    case "SESSION":
+      throw new Error("SESSION memory requires a session identity and is not supported by tenant-persistent memory.");
+  }
+
+  return { projectId, missionId, taskId };
+}
+
 /**
  * Tenant-scoped async memory service.
  *
@@ -35,6 +98,9 @@ export class AsyncPersistentMemoryService {
     if (!input.value.trim()) throw new Error("Memory value cannot be empty.");
     if (!input.source.trim()) throw new Error("Memory source cannot be empty.");
 
+    const anchors = validateMemoryAnchors(input);
+    validateExpiry(input.expiresAt);
+    validateConfidence(input.confidence ?? "MEDIUM");
     const now = new Date().toISOString();
     const memory: HappyMemory = {
       id: `mem_${randomUUID()}`,
@@ -44,9 +110,7 @@ export class AsyncPersistentMemoryService {
       // scope, never from caller-provided memory fields.
       userId: this.repositoryScopeUserId(),
       workspaceId: this.repositoryScopeWorkspaceId(),
-      projectId: input.projectId,
-      missionId: input.missionId,
-      taskId: input.taskId,
+      ...anchors,
       key: input.key.trim(),
       value: input.value.trim(),
       confidence: input.confidence ?? "MEDIUM",
@@ -98,6 +162,11 @@ export class AsyncPersistentMemoryService {
     if (patch.value !== undefined && !patch.value.trim()) {
       throw new Error("Memory value cannot be empty.");
     }
+    // Validate every caller-controlled field before reading or writing the
+    // tenant record, using the same rules as memory creation.
+    validateExpiry(patch.expiresAt);
+    if (patch.confidence !== undefined) validateConfidence(patch.confidence);
+
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
 

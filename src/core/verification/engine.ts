@@ -13,7 +13,7 @@ export class VerificationEngine {
   ): VerificationResult {
     if (request.criteria.length === 0) {
       return {
-        id: `verification-result-${request.id}`,
+        id: request.id,
         requestId: request.id,
         status: "BLOCKED",
         confidence: "UNKNOWN",
@@ -33,7 +33,7 @@ export class VerificationEngine {
 
     if (request.requiresEvidence && evidenceIds.length === 0) {
       return {
-        id: `verification-result-${request.id}`,
+        id: request.id,
         requestId: request.id,
         status: "FAILED",
         confidence: "HIGH",
@@ -65,7 +65,7 @@ export class VerificationEngine {
 
     if (requiredCriteria.length === 0) {
       return {
-        id: `verification-result-${request.id}`,
+        id: request.id,
         requestId: request.id,
         status: "PARTIAL",
         confidence: "LOW",
@@ -80,7 +80,7 @@ export class VerificationEngine {
     }
 
     return {
-      id: `verification-result-${request.id}`,
+      id: request.id,
       requestId: request.id,
       status: "PARTIAL",
       confidence: "LOW",
