@@ -73,6 +73,10 @@ const broker = {
   listAuthorizedTenantScopes: async () => { brokerCalls += 1; return [{ workerPrincipalId: "principal-1", organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" }]; },
   claimDispatch: async () => { brokerCalls += 1; return {}; },
   recordDispatchOutcome: async () => { brokerCalls += 1; return {}; },
+  claimDispatchAttempt: async () => { brokerCalls += 1; return { status: "DENIED" }; },
+  markDispatchProviderStartIntent: async () => { brokerCalls += 1; return { status: "DENIED" }; },
+  heartbeatDispatchAttempt: async () => { brokerCalls += 1; return { status: "DENIED" }; },
+  recordDispatchAttemptOutcome: async () => { brokerCalls += 1; return {}; },
   appendReconciliationEvidence: async () => { brokerCalls += 1; return "evidence-1"; },
   listReconciliationEvidence: async () => { brokerCalls += 1; return []; },
 } as unknown as WorkerDatabaseBroker;
@@ -203,6 +207,28 @@ async function run() {
       () => composed.broker.recordDispatchOutcome({
         tenantScope: scope, outboxId: "outbox-1", leaseId: "lease-1",
         ownerId: claims.subject, fencingToken: 1,
+        status: "ACKNOWLEDGED", outcome: {},
+      }),
+      () => composed.broker.claimDispatchAttempt({
+        tenantScope: scope, outboxId: "outbox-1", ownerId: claims.subject, leaseMilliseconds: 30_000,
+      }),
+      () => composed.broker.markDispatchProviderStartIntent({
+        tenantScope: scope,
+        fence: { outboxId: "outbox-1", attemptId: "attempt-1", epoch: 1,
+          claimToken: "claim-1", ownerId: claims.subject, expiresAt: new Date((now + 60) * 1000).toISOString() },
+        providerId: "provider-1",
+      }),
+      () => composed.broker.heartbeatDispatchAttempt({
+        tenantScope: scope,
+        fence: { outboxId: "outbox-1", attemptId: "attempt-1", epoch: 1,
+          claimToken: "claim-1", ownerId: claims.subject, expiresAt: new Date((now + 60) * 1000).toISOString() },
+        leaseMilliseconds: 30_000,
+      }),
+      () => composed.broker.recordDispatchAttemptOutcome({
+        tenantScope: scope,
+        fence: { outboxId: "outbox-1", attemptId: "attempt-1", epoch: 1,
+          claimToken: "claim-1", ownerId: claims.subject, expiresAt: new Date((now + 60) * 1000).toISOString() },
+        leaseId: "lease-1", ownerId: claims.subject, fencingToken: 1,
         status: "ACKNOWLEDGED", outcome: {},
       }),
       () => composed.broker.appendReconciliationEvidence({
