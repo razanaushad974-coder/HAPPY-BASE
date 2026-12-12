@@ -215,9 +215,9 @@ begin
      and l.workspace_id = p_workspace_id and l.user_id = v_actor
      and l.mission_id = v_outbox.mission_id and l.task_id = v_outbox.task_id
    for update;
-  if not found or v_lease.lease_id <> v_outbox.lease_id
-     or v_lease.fencing_token <> v_outbox.fencing_token
-     or v_lease.owner_id <> p_owner_id
+  if not found or v_lease.lease_id is distinct from v_outbox.lease_id
+     or v_lease.fencing_token is distinct from v_outbox.fencing_token
+     or v_lease.owner_id is distinct from p_owner_id
      or v_lease.expires_at <= clock_timestamp() then
     raise exception 'STALE_OR_EXPIRED_DISPATCH_LEASE' using errcode = '55000';
   end if;
@@ -228,7 +228,7 @@ begin
      and o.workspace_id = p_workspace_id and o.user_id = v_actor
      and o.outbox_id = p_outbox_id
    for update;
-  if not found or v_outbox.status <> 'DISPATCHED'
+  if not found or v_outbox.status is distinct from 'DISPATCHED'
      or v_outbox.lease_id <> v_lease.lease_id
      or v_outbox.fencing_token <> v_lease.fencing_token then
     raise exception 'DISPATCHED_OUTBOX_REQUIRED' using errcode = '55000';
@@ -242,14 +242,14 @@ begin
      and r.requester_user_id = v_actor and r.executor_user_id = v_actor
      and r.mission_id = v_outbox.mission_id and r.task_id = v_outbox.task_id
    for share;
-  if not found or v_request.status <> 'READY'
-     or v_request.approval_status <> 'APPROVED'
+  if not found or v_request.status is distinct from 'READY'
+     or v_request.approval_status is distinct from 'APPROVED'
      or v_request.requires_approval is distinct from true
-     or v_request.required_approval_role <> 'FOUNDER'
+     or v_request.required_approval_role is distinct from 'FOUNDER'
      or v_request.decided_by is null
      or v_request.decided_by in (v_request.requester_user_id, v_request.executor_user_id)
-     or v_request.decided_at is null or v_request.risk <> 'HIGH'
-     or v_request.idempotency_key <> v_outbox.idempotency_key then
+     or v_request.decided_at is null or v_request.risk is distinct from 'HIGH'
+     or v_request.idempotency_key is distinct from v_outbox.idempotency_key then
     raise exception 'PERSISTED_APPROVED_EXECUTION_REQUEST_REQUIRED' using errcode = '42501';
   end if;
 
@@ -372,9 +372,9 @@ begin
    where l.organization_id = p_organization_id and l.workspace_id = p_workspace_id
      and l.user_id = v_actor and l.mission_id = v_outbox.mission_id
      and l.task_id = v_outbox.task_id for update;
-  if not found or v_lease.lease_id <> v_outbox.lease_id
-     or v_lease.fencing_token <> v_outbox.fencing_token
-     or v_lease.owner_id <> p_owner_id or v_lease.expires_at <= clock_timestamp() then
+  if not found or v_lease.lease_id is distinct from v_outbox.lease_id
+     or v_lease.fencing_token is distinct from v_outbox.fencing_token
+     or v_lease.owner_id is distinct from p_owner_id or v_lease.expires_at <= clock_timestamp() then
     return query select 'EXPIRED', p_outbox_id, null::uuid, p_epoch, null::uuid, p_owner_id, null::timestamptz;
     return;
   end if;
@@ -382,7 +382,7 @@ begin
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id = p_organization_id and o.workspace_id = p_workspace_id
      and o.user_id = v_actor and o.outbox_id = p_outbox_id for update;
-  if not found or v_outbox.status <> 'DISPATCHED' then
+  if not found or v_outbox.status is distinct from 'DISPATCHED' then
     return query select 'DENIED', p_outbox_id, null::uuid, p_epoch, null::uuid, p_owner_id, null::timestamptz;
     return;
   end if;
@@ -393,13 +393,13 @@ begin
      and r.requester_user_id = v_actor and r.executor_user_id = v_actor
      and r.mission_id = v_outbox.mission_id and r.task_id = v_outbox.task_id
    for share;
-  if not found or v_request.status <> 'READY' or v_request.approval_status <> 'APPROVED'
+  if not found or v_request.status is distinct from 'READY' or v_request.approval_status is distinct from 'APPROVED'
      or v_request.requires_approval is distinct from true
-     or v_request.required_approval_role <> 'FOUNDER'
+     or v_request.required_approval_role is distinct from 'FOUNDER'
      or v_request.decided_by is null
      or v_request.decided_by in (v_request.requester_user_id, v_request.executor_user_id)
-     or v_request.decided_at is null or v_request.risk <> 'HIGH'
-     or v_request.idempotency_key <> v_outbox.idempotency_key then
+     or v_request.decided_at is null or v_request.risk is distinct from 'HIGH'
+     or v_request.idempotency_key is distinct from v_outbox.idempotency_key then
     return query select 'DENIED', p_outbox_id, null::uuid, p_epoch, null::uuid, p_owner_id, null::timestamptz;
     return;
   end if;
@@ -498,15 +498,15 @@ begin
    where l.organization_id = p_organization_id and l.workspace_id = p_workspace_id
      and l.user_id = v_actor and l.mission_id = v_outbox.mission_id
      and l.task_id = v_outbox.task_id for update;
-  if not found or v_lease.lease_id <> v_outbox.lease_id
-     or v_lease.fencing_token <> v_outbox.fencing_token
-     or v_lease.owner_id <> p_owner_id or v_lease.expires_at <= clock_timestamp() then
+  if not found or v_lease.lease_id is distinct from v_outbox.lease_id
+     or v_lease.fencing_token is distinct from v_outbox.fencing_token
+     or v_lease.owner_id is distinct from p_owner_id or v_lease.expires_at <= clock_timestamp() then
     return query select 'EXPIRED'; return;
   end if;
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id = p_organization_id and o.workspace_id = p_workspace_id
      and o.user_id = v_actor and o.outbox_id = p_outbox_id for update;
-  if not found or v_outbox.status <> 'DISPATCHED' then
+  if not found or v_outbox.status is distinct from 'DISPATCHED' then
     return query select 'DENIED'; return;
   end if;
   select * into v_attempt from private.happy_dispatch_attempts a
