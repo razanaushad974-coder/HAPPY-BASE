@@ -24,7 +24,8 @@ export type DispatchAttemptClaimResult =
   | { readonly status: "DENIED" };
 
 export type ProviderStartIntentResult =
-  | { readonly status: "COMMITTED" | "ALREADY_COMMITTED"; readonly fence: DispatchAttemptFence }
+  | { readonly status: "COMMITTED"; readonly fence: DispatchAttemptFence }
+  | { readonly status: "ALREADY_COMMITTED" }
   | { readonly status: "STALE" | "EXPIRED" | "RECONCILIATION_ONLY" | "DENIED" };
 
 export type DispatchAttemptOutcome =
@@ -153,7 +154,7 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
     return { status: "START_BARRIER_NOT_COMMITTED", reason: "START_INTENT_RPC_FAILED" };
   }
   if (
-    (intent.status !== "COMMITTED" && intent.status !== "ALREADY_COMMITTED") ||
+    intent.status !== "COMMITTED" ||
     !validFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
     !sameFence(claim.fence, intent.fence)
   ) {
@@ -161,7 +162,9 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
       status: "START_BARRIER_NOT_COMMITTED",
       reason: intent.status === "STALE" || intent.status === "EXPIRED"
         ? "ATTEMPT_FENCE_STALE_OR_EXPIRED"
-        : "START_INTENT_NOT_COMMITTED_FOR_CURRENT_FENCE",
+        : intent.status === "ALREADY_COMMITTED"
+          ? "START_INTENT_ALREADY_EXISTS; RECONCILIATION_ONLY"
+          : "START_INTENT_NOT_COMMITTED_FOR_CURRENT_FENCE",
     };
   }
 
