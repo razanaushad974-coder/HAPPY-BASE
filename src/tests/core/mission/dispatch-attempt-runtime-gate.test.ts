@@ -97,6 +97,35 @@ async function run(): Promise<void> {
   assert(reconcile.status === "RECONCILIATION_ONLY" && providerCalls === 0,
     "post-start recovery must never replay provider work");
 
+  let recordedStatus = "";
+  const providerFailureBroker: DispatchAttemptRuntimeBroker = {
+    ...broker,
+    async recordOutcome(input) {
+      recordedStatus = input.outcome.status;
+      return { status: "RECORDED" };
+    },
+  };
+  const providerFailure = await runDispatchAttemptBehindStartBarrier({
+    broker: providerFailureBroker, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
+    provider: { providerId: "test-provider", async dispatch() { throw new Error("network outcome unknown"); } },
+  });
+  assert(providerFailure.status === "RECORDED" && providerFailure.outcome === "AMBIGUOUS" &&
+    recordedStatus === "AMBIGUOUS",
+  "provider exception must be persisted as ambiguous, never retried");
+
+  const outcomeWriteFailure: DispatchAttemptRuntimeBroker = {
+    ...broker,
+    async recordOutcome() { throw new Error("database unavailable"); },
+  };
+  const persistenceFailure = await runDispatchAttemptBehindStartBarrier({
+    broker: outcomeWriteFailure, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
+    provider: { providerId: "test-provider", async dispatch() {
+      return { status: "ACKNOWLEDGED", outcome: { sideEffect: "may-have-happened" } };
+    } },
+  });
+  assert(persistenceFailure.status === "OUTCOME_NOT_RECORDED",
+    "failed outcome persistence must fail closed and explicitly forbid replay");
+
   console.log("Dispatch attempt runtime start-barrier tests: PASS");
 }
 
