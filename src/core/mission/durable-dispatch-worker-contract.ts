@@ -6,7 +6,7 @@ import type {
   WorkerTaskLease,
   WorkerTenantScope,
 } from "./worker-database-broker";
-import { sameDispatchAttemptFence, type DispatchAttemptFence } from "./dispatch-attempt-runtime-gate";
+import { isValidDispatchAttemptFence, sameDispatchAttemptFence, type DispatchAttemptFence } from "./dispatch-attempt-runtime-gate";
 import {
   reconcileProviderDispatch,
   type ProviderStatusReader,
@@ -344,7 +344,7 @@ export async function runNextDurableDispatch(input: {
       };
     }
     attemptFence = attemptClaim.fence;
-    if (attemptFence.outboxId !== outbox.outboxId || attemptFence.ownerId !== input.ownerId) {
+    if (!isValidDispatchAttemptFence(attemptFence, { outboxId: outbox.outboxId, ownerId: input.ownerId })) {
       return { status: "CLAIM_FAILED", outboxId: outbox.outboxId };
     }
   } catch {
@@ -359,7 +359,9 @@ export async function runNextDurableDispatch(input: {
         fence: attemptFence,
         providerId: input.provider.providerId,
       });
-      if (intent.status !== "COMMITTED" || !sameDispatchAttemptFence(attemptFence, intent.fence)) return false;
+      if (intent.status !== "COMMITTED" ||
+          !isValidDispatchAttemptFence(intent.fence, { outboxId: outbox.outboxId, ownerId: input.ownerId }) ||
+          !sameDispatchAttemptFence(attemptFence, intent.fence)) return false;
       providerStartCommitted = true;
       return true;
     } catch {
