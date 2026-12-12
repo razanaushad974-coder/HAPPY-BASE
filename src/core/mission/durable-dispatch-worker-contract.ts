@@ -462,8 +462,8 @@ export async function runNextDurableDispatch(input: {
       dispatch,
       leaseRenewingProvider,
       recorder,
-      input.now,
       commitProviderStartIntent,
+      input.now,
     );
   } catch {
     result = { status: "RECONCILIATION_REQUIRED", reason: "WORKER_DISPATCH_RUNTIME_FAILED" };
@@ -543,8 +543,8 @@ export async function dispatchWithTrustedWorkerIdentity(
   dispatch: ClaimedDispatch,
   provider: IdempotentDispatchProvider,
   recorder: DispatchOutcomeRecorder,
+  beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
-  beforeProviderCall?: () => Promise<boolean>,
 ): Promise<DispatchWorkerResult> {
   let identity: WorkerIdentityResolution;
   try {
@@ -552,7 +552,7 @@ export async function dispatchWithTrustedWorkerIdentity(
   } catch {
     return { status: "RECONCILIATION_REQUIRED", reason: "TRUSTED_WORKER_IDENTITY_UNAVAILABLE" };
   }
-  return dispatchClaimedOutboxItem(dispatch, identity, provider, recorder, now, beforeProviderCall);
+  return dispatchClaimedOutboxItem(dispatch, identity, provider, recorder, beforeProviderCall, now);
 }
 
 /**
@@ -566,8 +566,8 @@ export async function dispatchClaimedOutboxItem(
   workerIdentity: WorkerIdentityResolution,
   provider: IdempotentDispatchProvider,
   recorder: DispatchOutcomeRecorder,
+  beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
-  beforeProviderCall?: () => Promise<boolean>,
 ): Promise<DispatchWorkerResult> {
   if (
     !dispatch || typeof dispatch !== "object" ||
@@ -621,14 +621,12 @@ export async function dispatchClaimedOutboxItem(
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_IDEMPOTENCY_NOT_GUARANTEED" };
   }
 
-  if (beforeProviderCall) {
-    try {
-      if (!(await beforeProviderCall())) {
-        return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_NOT_COMMITTED; PROVIDER_NOT_CALLED" };
-      }
-    } catch {
-      return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_UNKNOWN; PROVIDER_NOT_CALLED" };
+  try {
+    if (!(await beforeProviderCall())) {
+      return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_NOT_COMMITTED; PROVIDER_NOT_CALLED" };
     }
+  } catch {
+    return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_UNKNOWN; PROVIDER_NOT_CALLED" };
   }
 
   let outcome: PersistedDispatchOutcome;
