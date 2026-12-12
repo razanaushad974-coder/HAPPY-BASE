@@ -686,10 +686,10 @@ async function run(): Promise<void> {
     ...attemptBrokerMethods(ambiguousOutbox),
     async claimNextDispatch() { return ambiguousOutbox; },
     async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
-    async recordDispatchOutcome(input) {
+    async recordDispatchOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchOutcome"]>[0]) {
       return { ...ambiguousOutbox, status: input.status, outcome: { ...input.outcome } };
     },
-    async appendReconciliationEvidence(input) {
+    async appendReconciliationEvidence(input: Parameters<WorkerDatabaseBroker["appendReconciliationEvidence"]>[0]) {
       reconciliationEvidenceCalls += 1;
       assert(input.outboxId === ambiguousOutbox.outboxId &&
         input.idempotencyKey === ambiguousOutbox.idempotencyKey &&
