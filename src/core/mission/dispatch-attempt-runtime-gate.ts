@@ -84,7 +84,7 @@ function validFence(value: DispatchAttemptFence, expected: {
     Number.isFinite(Date.parse(value.expiresAt));
 }
 
-function sameFence(a: DispatchAttemptFence, b: DispatchAttemptFence): boolean {
+export function sameDispatchAttemptFence(a: DispatchAttemptFence, b: DispatchAttemptFence): boolean {
   return a.outboxId === b.outboxId &&
     a.attemptId === b.attemptId &&
     a.epoch === b.epoch &&
@@ -156,7 +156,7 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   if (
     intent.status !== "COMMITTED" ||
     !validFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
-    !sameFence(claim.fence, intent.fence)
+    !sameDispatchAttemptFence(claim.fence, intent.fence)
   ) {
     return {
       status: "START_BARRIER_NOT_COMMITTED",
