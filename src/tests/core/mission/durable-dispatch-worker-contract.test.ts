@@ -69,6 +69,36 @@ async function resolveWorkerIdentity(
   ).getVerifiedWorkerIdentity();
 }
 
+function attemptBrokerMethods(outbox: WorkerDispatchOutbox) {
+  return {
+    async claimDispatchAttempt(input: { outboxId: string; ownerId: string }) {
+      return {
+        status: "ACQUIRED" as const,
+        fence: {
+          outboxId: input.outboxId,
+          attemptId: `attempt-${input.outboxId}`,
+          epoch: 1,
+          claimToken: "attempt-claim-token",
+          ownerId: input.ownerId,
+          expiresAt: "2026-12-12T12:05:00.000Z",
+        },
+      };
+    },
+    async markDispatchProviderStartIntent(input: { fence: import("../../../core/mission/dispatch-attempt-runtime-gate").DispatchAttemptFence }) {
+      return { status: "COMMITTED" as const, fence: input.fence };
+    },
+    async heartbeatDispatchAttempt() {
+      return { status: "RECORDED" as const };
+    },
+    async recordDispatchAttemptOutcome(input: {
+      status: WorkerDispatchOutbox["status"];
+      outcome: Readonly<Record<string, unknown>>;
+    }) {
+      return { ...outbox, status: input.status, outcome: { ...input.outcome } };
+    },
+  };
+}
+
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -449,7 +479,8 @@ async function run(): Promise<void> {
 
   let heartbeatCalls = 0;
   let outcomeCalls = 0;
-  const durableBroker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> = {
+  const durableBroker = {
+    ...attemptBrokerMethods(queuedOutbox),
     async claimNextDispatch(input: { tenantScope: WorkerTenantScope; ownerId: string }) {
       assert(input.ownerId === "worker-instance-42", "queue claim must use the server-owned worker instance ID");
       return queuedOutbox;
@@ -506,6 +537,7 @@ async function run(): Promise<void> {
   let slowOutcome: PersistedDispatchOutcome | undefined;
   const slowRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(queuedOutbox),
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         slowHeartbeatCalls += 1;
@@ -544,6 +576,7 @@ async function run(): Promise<void> {
   let heartbeatFailureOutcome: PersistedDispatchOutcome | undefined;
   const heartbeatFailureRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(queuedOutbox),
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         failingHeartbeatCalls += 1;
@@ -582,6 +615,7 @@ async function run(): Promise<void> {
   let accidentalNextClaimCalls = 0;
   const exactOutboxRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(exactOutbox),
       async claimNextDispatch() {
         accidentalNextClaimCalls += 1;
         throw new Error("exact task dispatch must not claim a different queue item");
@@ -620,7 +654,8 @@ async function run(): Promise<void> {
 
   let reconciliationEvidenceCalls = 0;
   const ambiguousOutbox = { ...queuedOutbox, outboxId: "outbox-ambiguous-1", idempotencyKey: "ambiguous-key-1" };
-  const ambiguousBroker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> = {
+  const ambiguousBroker = {
+    ...attemptBrokerMethods(ambiguousOutbox),
     async claimNextDispatch() { return ambiguousOutbox; },
     async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
     async recordDispatchOutcome(input) {
