@@ -40,7 +40,7 @@ async function run(): Promise<void> {
     provider: { providerId: "test-provider", async dispatch() {
       events.push("provider");
       providerCalls += 1;
-      return { providerRequestId: "remote-1" };
+      return { status: "ACKNOWLEDGED", outcome: { providerRequestId: "remote-1" } };
     } },
   });
   assert(result.status === "RECORDED" && result.outcome === "ACKNOWLEDGED", "successful gated dispatch must record");
@@ -54,7 +54,7 @@ async function run(): Promise<void> {
   };
   const blocked = await runDispatchAttemptBehindStartBarrier({
     broker: noBarrier, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
-    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return {}; } },
+    provider: { providerId: "test-provider", async dispatch() { providerCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; } },
   });
   assert(blocked.status === "START_BARRIER_NOT_COMMITTED" && providerCalls === 0,
     "provider must remain unreachable when start intent is not committed");
