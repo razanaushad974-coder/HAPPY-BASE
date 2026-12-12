@@ -70,6 +70,30 @@ Expected result:
 
 If the pooler reports `service_role`, `postgres`, another role, or an unexpected role switch, **stop**. Do not compensate by changing the expected role in application config. Resolve the pooler authentication mapping first.
 
+Before enabling the dedicated LOGIN, verify its role attributes and its one intended privilege-group membership with this read-only catalog query (PostgreSQL 17):
+
+```sql
+select
+  member.rolname as worker_login,
+  member.rolcanlogin as login_enabled,
+  member.rolinherit as role_inherit_attribute,
+  member.rolsuper as is_superuser,
+  member.rolcreatedb as can_create_database,
+  member.rolcreaterole as can_create_role,
+  member.rolreplication as can_replicate,
+  member.rolbypassrls as bypasses_rls,
+  granted.rolname as granted_group,
+  membership.inherit_option,
+  membership.set_option,
+  membership.admin_option
+from pg_catalog.pg_auth_members membership
+join pg_catalog.pg_roles member on member.oid = membership.member
+join pg_catalog.pg_roles granted on granted.oid = membership.roleid
+where member.rolname = 'happy_worker_staging_ai';
+```
+
+Expected: exactly one row for the intended membership in `happy_worker_dispatch`; role-level `rolinherit=false`, all privilege-escalation flags false, `inherit_option=true`, `set_option=false`, and `admin_option=false`. Before the separately approved activation change, `login_enabled=false`; after that change, verify it becomes true and immediately repeat the pooler principal diagnostic. Any extra membership or unexpected role attribute is a stop condition.
+
 Capture only the role names, database/environment label, timestamp, and pass/fail in the private deployment record. Never capture or share the connection string.
 
 ### Gate 3 — review and apply the SQL candidate only in staging
