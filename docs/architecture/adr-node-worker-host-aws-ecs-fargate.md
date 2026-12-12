@@ -52,9 +52,9 @@ The task IAM role must have only the minimum permissions needed to retrieve the 
 
 ## Database and tenant controls
 
-- Provision `happy_worker_dispatch` only through a reviewed staging DBA procedure. It must be non-superuser, non-owner and `NOBYPASSRLS`.
+- Use `happy_worker_staging_ai` as the dedicated PostgreSQL LOGIN, provisioned/enabled only through a reviewed staging DBA procedure. Keep `happy_worker_dispatch` as a NOLOGIN RPC privilege group; the dedicated LOGIN may inherit only that group through explicit `INHERIT TRUE, SET FALSE` membership. The LOGIN must be non-superuser, non-owner and `NOBYPASSRLS`.
 - Store the PostgreSQL connection URL only in AWS Secrets Manager, with access restricted to the exact ECS task role. Do not duplicate it into GitHub Environment secrets for the runtime worker.
-- Verify `session_user` and `current_user` through the same Supabase pooler, TLS settings and network path used by the worker.
+- Verify `session_user = current_user = happy_worker_staging_ai` through the same Supabase pooler, TLS settings and network path used by the worker.
 - Apply the tenant-grant RPC candidate only after separate SQL/ACL review and explicit staging approval. A draft SQL file is not a migration.
 - Use canonical, active tenant grants only. No tenant IDs from environment variables, request bodies or untrusted task payloads.
 - Never use `service_role`, `postgres`, superuser credentials, or RLS bypass as a shortcut.
