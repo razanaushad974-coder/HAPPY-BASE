@@ -481,6 +481,10 @@ async function run(): Promise<void> {
   let outcomeCalls = 0;
   const durableBroker = {
     ...attemptBrokerMethods(queuedOutbox),
+    async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      outcomeCalls += 1;
+      return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+    },
     async claimNextDispatch(input: { tenantScope: WorkerTenantScope; ownerId: string }) {
       assert(input.ownerId === "worker-instance-42", "queue claim must use the server-owned worker instance ID");
       return queuedOutbox;
@@ -566,6 +570,10 @@ async function run(): Promise<void> {
   const slowRun = await runNextDurableDispatch({
     broker: {
       ...attemptBrokerMethods(queuedOutbox),
+      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+        slowOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         slowHeartbeatCalls += 1;
@@ -605,6 +613,10 @@ async function run(): Promise<void> {
   const heartbeatFailureRun = await runNextDurableDispatch({
     broker: {
       ...attemptBrokerMethods(queuedOutbox),
+      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+        heartbeatFailureOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         failingHeartbeatCalls += 1;
