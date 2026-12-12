@@ -76,10 +76,32 @@ function validAttempt(attempt: DispatchAttempt): boolean {
     (TERMINAL.has(attempt.status) ? attempt.outcome !== null : attempt.outcome === null);
 }
 
+function cloneAndFreezeJson<T>(value: T, seen = new WeakMap<object, object>()): T {
+  if (value === null || typeof value !== "object") return value;
+  const existing = seen.get(value);
+  if (existing) return existing as T;
+
+  const clone: object = Array.isArray(value)
+    ? []
+    : Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype) as object;
+  seen.set(value, clone);
+
+  if (Array.isArray(value)) {
+    const target = clone as unknown[];
+    for (const item of value) target.push(cloneAndFreezeJson(item, seen));
+  } else {
+    const target = clone as Record<string, unknown>;
+    for (const [key, item] of Object.entries(value)) {
+      target[key] = cloneAndFreezeJson(item, seen);
+    }
+  }
+  return Object.freeze(clone) as T;
+}
+
 function freezeAttempt(attempt: DispatchAttempt): DispatchAttempt {
   return Object.freeze({
     ...attempt,
-    outcome: attempt.outcome === null ? null : Object.freeze({ ...attempt.outcome }),
+    outcome: attempt.outcome === null ? null : cloneAndFreezeJson(attempt.outcome),
   });
 }
 
