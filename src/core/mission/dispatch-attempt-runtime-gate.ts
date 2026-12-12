@@ -89,7 +89,8 @@ export function sameDispatchAttemptFence(a: DispatchAttemptFence, b: DispatchAtt
     a.attemptId === b.attemptId &&
     a.epoch === b.epoch &&
     a.claimToken === b.claimToken &&
-    a.ownerId === b.ownerId;
+    a.ownerId === b.ownerId &&
+    a.expiresAt === b.expiresAt;
 }
 
 function validOutcome(value: unknown): value is DispatchAttemptOutcome {
