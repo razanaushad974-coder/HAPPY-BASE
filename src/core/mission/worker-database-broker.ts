@@ -45,6 +45,10 @@ export type WorkerBrokerOperation =
   | "claim_task"
   | "enqueue_dispatch"
   | "record_dispatch_outcome"
+  | "claim_dispatch_attempt"
+  | "mark_dispatch_provider_start_intent"
+  | "heartbeat_dispatch_attempt"
+  | "record_dispatch_attempt_outcome"
   | "append_reconciliation_evidence"
   | "list_reconciliation_evidence"
   | "claim_next_dispatch"
@@ -54,6 +58,10 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   claim_task: "CONTROL",
   enqueue_dispatch: "CONTROL",
   record_dispatch_outcome: "CONTROL",
+  claim_dispatch_attempt: "CONTROL",
+  mark_dispatch_provider_start_intent: "CONTROL",
+  heartbeat_dispatch_attempt: "CONTROL",
+  record_dispatch_attempt_outcome: "CONTROL",
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
