@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - security/file-mutation-authorizer
+      - security/durable-file-mutation-grants
       - happy/server-verified-pipeline-approval
     paths:
       - "scripts/security/postgres-grant-integration.sh"
