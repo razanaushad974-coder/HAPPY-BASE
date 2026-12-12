@@ -4,7 +4,7 @@
  * This is a runtime orchestration primitive, not a database lock or a
  * PostgreSQL implementation. Its broker must map each operation to an
  * authenticated, transactionally fenced database RPC. A provider is never
- * called until the start-intent RPC confirms COMMITTED/ALREADY_COMMITTED for
+ * called until the start-intent RPC confirms fresh COMMITTED for
  * the exact current fence returned by the claim RPC.
  */
 
