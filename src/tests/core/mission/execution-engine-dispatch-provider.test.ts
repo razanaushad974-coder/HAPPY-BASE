@@ -26,6 +26,7 @@ const request: ExecutionRequest = {
 
 class TestLedger implements ExecutionInvocationLedger {
   private readonly records = new Map<string, {
+    outboxId: string;
     digest: string;
     requestId: string;
     providerRequestId: string;
@@ -43,7 +44,9 @@ class TestLedger implements ExecutionInvocationLedger {
   }): Promise<ExecutionLedgerClaim> {
     const current = this.records.get(input.idempotencyKey);
     if (current) {
-      if (current.digest !== input.payloadDigest || current.requestId !== input.requestId) {
+      if (current.outboxId !== input.outboxId ||
+          current.digest !== input.payloadDigest ||
+          current.requestId !== input.requestId) {
         return { status: "CONFLICT" };
       }
       if (current.state === "COMPLETED" && current.observation) {
@@ -52,6 +55,7 @@ class TestLedger implements ExecutionInvocationLedger {
       return { status: "IN_PROGRESS", providerRequestId: current.providerRequestId };
     }
     this.records.set(input.idempotencyKey, {
+      outboxId: input.outboxId,
       digest: input.payloadDigest,
       requestId: input.requestId,
       providerRequestId: input.providerRequestId,
@@ -184,6 +188,13 @@ async function main(): Promise<void> {
     { idempotencyKey: "tenant-key-1", outboxId: "outbox-1" },
   ).then(() => false, () => true);
   assert(mismatch, "same key with a different payload was not rejected");
+
+  const crossOutboxReplay = await provider.dispatch(
+    request,
+    { idempotencyKey: "tenant-key-1", outboxId: "different-outbox" },
+  ).then(() => false, () => true);
+  assert(crossOutboxReplay,
+    "a completed idempotency key must not be replayed from a different immutable outbox row");
 
   let failureExecutions = 0;
   const failedRegistry = new ExecutionAdapterRegistry();
