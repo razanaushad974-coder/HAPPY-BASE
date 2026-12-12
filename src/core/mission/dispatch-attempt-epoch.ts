@@ -302,7 +302,8 @@ export function completeDispatchAttempt(
   outcome: Readonly<Record<string, unknown>>,
 ): DispatchAttemptMutationResult {
   if (!validAttempt(current) || !Number.isSafeInteger(nowMs) || nowMs < 0 ||
-      !outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
+      !TERMINAL.has(status) || !outcome || typeof outcome !== "object" ||
+      Array.isArray(outcome) || !isJsonValue(outcome)) {
     return { status: "INVALID_TRANSITION" };
   }
   if (!ownsCurrentAttempt(current, fence) || current.expiresAtMs <= nowMs) {
