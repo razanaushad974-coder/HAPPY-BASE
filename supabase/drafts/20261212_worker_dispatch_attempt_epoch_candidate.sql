@@ -205,7 +205,7 @@ begin
    for update;
   if not found then raise exception 'TASK_NOT_FOUND' using errcode = 'P0002'; end if;
   if v_task->>'missionId' is distinct from v_outbox.mission_id
-     or v_task->>'status' <> 'RUNNING' then
+     or v_task->>'status' is distinct from 'RUNNING' then
     raise exception 'TASK_NOT_RUNNING_OR_MISSION_BINDING_MISMATCH' using errcode = '55000';
   end if;
 
@@ -364,7 +364,7 @@ begin
      and r.record_id = v_outbox.task_id for update;
   if not found then raise exception 'TASK_NOT_FOUND' using errcode = 'P0002'; end if;
   if v_task->>'missionId' is distinct from v_outbox.mission_id
-     or v_task->>'status' <> 'RUNNING' then
+     or v_task->>'status' is distinct from 'RUNNING' then
     raise exception 'TASK_NOT_RUNNING_OR_MISSION_BINDING_MISMATCH' using errcode = '55000';
   end if;
 
@@ -491,7 +491,7 @@ begin
      and r.user_id = v_actor and r.entity_type = 'TASK'
      and r.record_id = v_outbox.task_id for update;
   if not found or v_task->>'missionId' is distinct from v_outbox.mission_id
-     or v_task->>'status' <> 'RUNNING' then
+     or v_task->>'status' is distinct from 'RUNNING' then
     return query select 'DENIED'; return;
   end if;
   select * into v_lease from public.happy_mission_task_leases l
