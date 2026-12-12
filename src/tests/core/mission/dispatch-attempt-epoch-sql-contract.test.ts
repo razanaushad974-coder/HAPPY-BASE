@@ -13,7 +13,7 @@ assert.match(candidate, /provider_started_at timestamptz/i);
 assert.match(candidate, /epoch bigint not null check \(epoch >= 1\)/i);
 assert.match(candidate, /old\.provider_started_at is not null[\s\S]*DISPATCH_ATTEMPT_STARTED_FENCE_IMMUTABLE/i);
 assert.match(candidate, /old\.expires_at > clock_timestamp\(\)[\s\S]*DISPATCH_ATTEMPT_TAKEOVER_NOT_AUTHORIZED/i);
-assert.match(candidate, /v_outbox\.status <> 'DISPATCHED'/i);
+assert.match(candidate, /v_outbox\\.status is distinct from 'DISPATCHED'/i);
 assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'CONTROL'/i);
 assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
 assert.match(candidate, /private\.happy_worker_record_dispatch_outcome\([\s\S]*\)[\s\S]*select \* into v_attempt/i);
