@@ -1,120 +1,150 @@
 # Dispatch-attempt epoch runtime contract
 
 **Status: design contract only — not an executable migration or runtime implementation.**  
-**Base audited:** `platform/full-happy-audit-and-integration`  
-**Safety:** no hosted SQL, grants, worker activation, AWS mutation, or production deployment is authorized by this document.
+**Audited base:** `platform/full-happy-audit-and-integration`  
+**Safety:** this document authorizes no hosted SQL, grants, worker activation, AWS mutation, or production deployment.
 
-## Why a second fence is required
+## Verified existing execution path
 
-The current worker broker and scheduler bind dispatch claims, heartbeats, and outcomes to the mission-task lease (`lease_id`, `owner_id`, `fencing_token`). That fence protects task ownership, but it does not identify one specific dispatch attempt. A worker process can disappear while an external provider call may already have been accepted. Reusing the task lease as the only dispatch fence leaves no independent, durable ownership epoch for that provider attempt.
+The current durable worker has two distinct existing fences:
 
-The task lease fence and dispatch-attempt fence are different identities and must remain separate:
+- **Task lease:** tenant + mission + task, `lease_id`, `owner_id`, `fencing_token`, expiry.
+- **Outbox binding:** immutable tenant + mission + task + lease + fencing token + execution request + idempotency key + payload digest.
 
-- **Task fence:** `taskLeaseId + taskFencingToken`; protects task ownership and task state.
-- **Dispatch fence:** `outboxId + dispatchAttemptId + dispatchEpoch + dispatchOwnerId`; protects one attempt to deliver one immutable outbox item.
+The worker's outbox claim transitions `PENDING → DISPATCHED`. The worker then renews the task lease and reaches the provider path. There is no independent persisted dispatch-attempt epoch or committed provider-start-intent barrier between outbox claim and provider invocation.
 
-Never overwrite the task fencing token with a dispatch epoch or infer one from the other.
+The invocation ledger in migration `0020_execution_invocation_ledger` is a separate, later fence: it is keyed by tenant/idempotency/outbox and deliberately leaves `IN_PROGRESS` non-reclaimable. A duplicate claim observes `IN_PROGRESS`; it must not be converted into permission to execute again. The new attempt fence must not weaken or replace that rule.
 
-## Required persisted model
+Relevant audited sources:
+- `src/core/mission/worker-database-broker.ts`
+- `src/core/mission/postgres-worker-database-broker.ts`
+- `src/core/mission/durable-dispatch-worker-contract.ts`
+- `src/core/mission/execution-engine-dispatch-provider.ts`
+- `src/core/mission/postgres-execution-invocation-ledger.ts`
+- migrations `0014_durable_mission_scheduler`, `0017_worker_scheduler_rpcs`, `0020_execution_invocation_ledger`, and `0026_worker_dispatch_rpc_grants`.
 
-Use a tenant-scoped append-only attempt history plus a current-head row (or an equivalently strong schema with immutable history):
+## Two independent fences
 
-- Attempt identity: organization, workspace, user, outbox ID, attempt UUID, monotonically increasing epoch, owner ID.
-- Lease: claimed-at, lease-expiry, heartbeat/update timestamps.
-- State: `CLAIMED`, `PROVIDER_START_INTENT`, `OUTCOME_RECORDED`, or `RECONCILIATION_REQUIRED`.
-- Provider binding: provider ID, provider request ID, idempotency key, immutable payload digest, execution-request ID.
-- Outcome/evidence: outcome JSON and timestamps; append-only reconciliation evidence remains separate.
-- Current head: one authoritative attempt UUID/epoch per tenant-scoped outbox ID, updated atomically with attempt creation/takeover.
+Never reuse or overwrite one fence with the other:
 
-Required uniqueness and integrity include one attempt UUID globally, one epoch per tenant/outbox, one current head per tenant/outbox, and foreign keys back to the exact tenant-scoped outbox row. Attempt identity and provider-start binding are immutable once written. Direct table privileges remain revoked; only narrowly scoped SECURITY DEFINER RPCs may mutate this state.
+- **Task fence:** `taskLeaseId + taskFencingToken`; protects task ownership and task/outbox binding.
+- **Dispatch fence:** `outboxId + dispatchAttemptId + dispatchEpoch + dispatchOwnerId`; protects one execution attempt for one already-dispatched immutable outbox item.
+
+Task lease expiry alone is not replay authority. Existing scheduler logic rejects reclaim of a RUNNING task when an outbox exists, because an external side effect may already have happened.
+
+## Persisted model
+
+Use a tenant-scoped current attempt head plus immutable attempt history (or an equivalently strong schema):
+
+- Identity: organization, workspace, user, outbox ID, attempt UUID, monotonically increasing epoch, worker owner ID.
+- Lease: claimed-at, expiry, heartbeat/update timestamps.
+- State: `CLAIMED`, `PROVIDER_START_INTENT`, `OUTCOME_RECORDED`, `RECONCILIATION_REQUIRED`.
+- Provider binding: provider ID, provider request ID, immutable outbox idempotency key, payload digest, execution-request ID.
+- Outcome: JSON result and timestamps; reconciliation evidence remains a separate append-only record.
+- Integrity: unique attempt UUID; unique epoch per tenant/outbox; one current head per tenant/outbox; composite FK to the exact tenant-scoped outbox row. Direct table privileges remain revoked.
+
+The attempt is created only after the existing outbox has successfully transitioned to `DISPATCHED`. It does not create or requeue outbox work and does not alter the outbox's immutable task lease binding.
 
 ## State machine and replay policy
 
 | Current state | Condition | Permitted transition |
 |---|---|---|
-| No attempt | Outbox is eligible and still `PENDING` | Create epoch 1 in `CLAIMED` |
-| `CLAIMED` | Same owner, live lease | Idempotently return the same fence |
-| `CLAIMED` | Lease expired; no provider-start intent exists | Atomically create epoch + 1 and replace current head |
-| `CLAIMED` | Lease live under another owner | Return busy; do not create a second attempt |
-| `PROVIDER_START_INTENT` | Lease live | Same attempt may heartbeat and proceed |
-| `PROVIDER_START_INTENT` | Lease expired, provider result unknown | Do **not** take over for execution; mark/return reconciliation required |
-| `PROVIDER_START_INTENT` | Late result arrives and this attempt is still the current head | Accept one late outcome for this exact attempt, even if its lease time elapsed |
-| Terminal attempt | Any replay or stale owner | Reject; preserve outcome and append reconciliation evidence if needed |
+| Outbox `DISPATCHED`, no attempt | Current task lease and immutable outbox binding verify | Create epoch 1 in `CLAIMED` |
+| `CLAIMED` | Same owner, live attempt lease | Idempotently return same attempt fence |
+| `CLAIMED` | Attempt lease expired; no provider-start intent | Atomically create epoch + 1 and replace current head |
+| `CLAIMED` | Another owner's attempt lease is live | Return busy; do not create another attempt |
+| `PROVIDER_START_INTENT` | Same current attempt | Heartbeat and await/record its provider result |
+| `PROVIDER_START_INTENT` | Lease expired or worker crashed | Reconciliation only; never create a new executable epoch |
+| `PROVIDER_START_INTENT` | Late result arrives and attempt remains current | Accept one outcome for this exact attempt |
+| Terminal attempt | Replay or stale owner/epoch | Reject; preserve outcome and use reconciliation evidence |
 
-**Critical rule:** expiry before provider-start intent permits safe takeover; expiry after provider-start intent never authorizes another provider execution. A crash after provider acceptance is an ambiguous side effect, not a retry signal.
+**Critical rule:** takeover is permitted only after expiry while no provider-start intent exists. The provider-start-intent transaction must commit before the provider call is reachable. Once intent is committed, expiry never authorizes another provider execution.
 
-## Required RPC boundary
+## Database RPC contract
 
-All RPCs must call the existing worker principal / tenant-scope guard and derive the principal from PostgreSQL `session_user`. Caller-supplied worker, tenant, owner, and outbox IDs are selectors only.
+Every RPC must call the existing worker principal/tenant-scope guard, deriving the worker principal from PostgreSQL `session_user`. Caller-supplied worker, tenant, owner, outbox, attempt and epoch values are selectors, never proof of identity.
 
-1. `happy_worker_claim_dispatch_attempt(..., outbox_id, owner_id, lease_ms)`
-   - Lock exact tenant-scoped outbox row, validate `PENDING` and immutable task lease binding.
-   - Lock/create current-head row.
-   - Create epoch 1, or atomically replace an expired `CLAIMED` attempt with epoch + 1.
-   - Never replace an attempt with provider-start intent.
-   - Return the outbox plus attempt UUID, epoch, owner and expiry.
-2. `happy_worker_heartbeat_dispatch_attempt(..., outbox_id, attempt_id, epoch, owner_id, lease_ms)`
-   - Require exact current head, exact owner/epoch/attempt, unexpired lease, and a non-terminal state.
-   - Extend only that attempt lease; never mutate the task lease fence.
-3. `happy_worker_mark_dispatch_provider_start(..., outbox_id, attempt_id, epoch, owner_id, provider_id, provider_request_id, idempotency_key, payload_digest)`
-   - Require exact current head and live lease.
-   - Revalidate the outbox's immutable idempotency key, payload digest, execution request, approval and task lease binding.
-   - Persist `PROVIDER_START_INTENT` and provider binding **before** any external provider call.
-   - Idempotent same-binding repeat may return the existing intent; any changed binding must fail closed.
-4. `happy_worker_record_dispatch_attempt_outcome(..., outbox_id, attempt_id, epoch, owner_id, status, outcome)`
-   - Require exact current head and immutable provider-start intent.
-   - Permit a late result only while this same attempt remains current; a takeover can occur only before start intent, so stale epochs can never write.
-   - Atomically persist attempt terminal outcome and the existing outbox/task transition exactly once.
-5. `happy_worker_expire_dispatch_attempts(...)` (optional bounded reconciler)
-   - Select expired `PROVIDER_START_INTENT` attempts with `FOR UPDATE SKIP LOCKED`.
-   - Mark reconciliation-required; never requeue them or create a new execution attempt.
+1. `happy_worker_claim_dispatch_attempt(worker, tenant, outbox_id, owner_id, lease_ms)`
+   - Accept only the exact tenant-scoped outbox already in `DISPATCHED`.
+   - Verify its immutable lease/fencing binding against the current live task lease.
+   - Lock/create the current attempt head and create epoch 1, or atomically replace an expired pre-intent attempt with epoch + 1.
+   - Never take over a row with provider-start intent.
+   - Return attempt UUID, epoch, owner, status and expiry.
 
-The claim, heartbeat, provider-start and outcome functions must use a single documented lock order (tenant authorization guard → outbox → attempt head → attempt row → execution request/task records as needed). Review every existing RPC for lock-order compatibility before implementation. Never call a provider inside a database transaction.
+2. `happy_worker_heartbeat_dispatch_attempt(worker, tenant, outbox_id, attempt_id, epoch, owner_id, lease_ms)`
+   - Require exact current head, exact owner/attempt/epoch, live lease and non-terminal state.
+   - Extend only the attempt lease; task lease heartbeat remains a separate operation.
+
+3. `happy_worker_mark_dispatch_provider_start(worker, tenant, outbox_id, attempt_id, epoch, owner_id, provider_id, provider_request_id)`
+   - Require exact current head and unexpired attempt and task leases.
+   - Revalidate immutable outbox idempotency key, payload digest, execution-request binding and persisted founder approval at the dispatch boundary.
+   - Persist provider-start intent and immutable provider binding before any external call.
+   - Same-binding retry is idempotent; changed provider/request binding fails closed.
+
+4. `happy_worker_record_dispatch_attempt_outcome(worker, tenant, outbox_id, attempt_id, epoch, owner_id, status, outcome)`
+   - Require exact current head and committed provider-start intent.
+   - Persist attempt outcome and existing outbox/task/request transition exactly once and atomically.
+   - Accept a late response only for the same current attempt; reject stale epochs.
+   - Must preserve all existing outcome validation, approval, tenant and idempotency checks.
+
+5. Optional bounded reconciler:
+   - Select expired post-intent attempts using `FOR UPDATE SKIP LOCKED`.
+   - Mark reconciliation-required; never requeue them or authorize provider execution.
+
+### Lock-order constraint
+
+The existing SQL scheduler uses **task lease → outbox** order. Outbox claim first performs a non-locking lookup to discover the task binding, then locks the task lease, re-reads/locks the outbox, and revalidates the approved execution request. The outcome path additionally locks mission/task state before the lease/outbox/request records.
+
+New functions must preserve the compatible order: **mission/task (when needed) → task lease → outbox → execution request → attempt head/attempt row**. Do not lock an attempt row and then call an existing outcome RPC that acquires earlier locks; that would introduce lock inversion. Never call a provider inside a database transaction.
+
+Migration `0026_worker_dispatch_rpc_grants` currently asserts an exact allowlist of 18 private worker RPCs and zero direct table privileges. Every new callable function requires an explicit worker-role grant and an exact allowlist/assertion update. No blanket grants; no public SECURITY DEFINER execution; no direct attempt-table CRUD.
 
 ## Runtime integration requirements
 
-- Extend `WorkerDatabaseBroker` with typed dispatch-attempt operations and return the separate dispatch fence from both next-item and exact-item claim paths.
-- Update `PostgresWorkerDatabaseBroker` to call only the new fixed-purpose RPCs and strictly validate every returned epoch, UUID, owner, state and timestamp.
-- Change `runNextDurableDispatch` so it cannot reach a provider without a successful current dispatch-attempt claim and a persisted provider-start intent.
-- Heartbeats and outcome writes must carry both task fence and dispatch fence. Each fence is independently checked.
-- Remove the old task-lease-only dispatch claim/outcome path once all callers and migrations are proven updated. Do not keep a fallback path that silently bypasses the epoch.
-- Preserve the existing invocation ledger's fail-closed `IN_PROGRESS` semantics. An `IN_PROGRESS` invocation is never reclaimed as permission to execute again.
-- Provider timeout, connection loss after request write, worker crash after start intent, or failed outcome persistence must result in ambiguity/reconciliation; never automatic provider replay.
+- Extend `WorkerDatabaseBroker` with typed attempt claim, heartbeat, provider-start-intent and fenced outcome operations.
+- Extend `PostgresWorkerDatabaseBroker` using only fixed-purpose RPCs; strictly validate UUIDs, positive safe epochs, owner, status and timestamps.
+- Change `runNextDurableDispatch` so provider invocation is structurally unreachable unless attempt claim and provider-start-intent RPC both return the exact current fence.
+- Carry both task fence and dispatch fence through heartbeat, provider result and outcome persistence.
+- Remove the task-lease-only provider path as a fallback after all callers and migrations are integrated. Fail closed if attempt support is absent.
+- Preserve invocation-ledger `IN_PROGRESS` as non-reclaimable. A new dispatch epoch must never bypass an existing in-progress invocation.
+- Timeout, connection loss after request write, worker crash after start intent, or failed outcome persistence means ambiguous/reconciliation; never automatic provider replay.
 
-## PostgreSQL 17 adversarial acceptance suite
+## PostgreSQL 17 adversarial acceptance
 
-Use two independent sessions and barriers, not only mocked broker calls.
+Use two independent database sessions with explicit barriers, not only mocked broker tests.
 
-1. Two owners claim one pending outbox concurrently: exactly one current epoch is returned.
-2. A `CLAIMED` attempt expires before start intent: one contender wins epoch + 1; all old-epoch heartbeat/start/outcome writes fail.
-3. Old worker races takeover: exactly one transaction wins; no overlapping current heads.
-4. Provider-start intent commits, then worker crashes: expiry cannot create a new executable epoch.
-5. Two sessions attempt provider-start intent: one immutable provider binding wins; conflicting provider/request/digest values fail.
-6. Provider call returns late after lease expiry with unchanged current head: one outcome is accepted.
-7. A newer epoch exists: every late old-epoch outcome is rejected and cannot mutate the outbox/task.
-8. Two outcome writers race: exactly one terminal outcome commits.
-9. Timeout and lost DB response after outcome commit: read/lookup returns the committed outcome; no provider replay.
-10. Invocation ledger is already `IN_PROGRESS`: a new dispatch epoch cannot bypass it or invoke the execution engine again.
-11. Wrong tenant, worker principal, owner, attempt UUID, epoch, outbox, idempotency key or digest: denied.
-12. `PUBLIC`, `anon`, `authenticated`, `service_role` and unrelated worker roles cannot execute the new RPCs or write attempt tables directly.
-13. Re-run all committed migrations from empty PostgreSQL 17 and the complete existing worker security/contract suite.
+1. Two owners concurrently claim one `DISPATCHED` outbox: one current epoch wins.
+2. A pre-intent attempt expires: exactly one contender wins epoch + 1; old epoch heartbeat/start/outcome fail.
+3. Old owner races takeover: exactly one transition wins; no overlapping current heads.
+4. Provider-start intent commits then worker crashes: no later epoch can execute.
+5. Two sessions mark provider start with conflicting bindings: one immutable binding wins.
+6. Same current attempt returns late after expiry: one outcome may commit.
+7. Newer epoch exists: every old-epoch outcome is rejected and cannot mutate outbox/task.
+8. Two terminal outcome writers race: exactly one commits.
+9. Outcome commit response is lost: lookup returns committed state; no provider replay.
+10. Invocation ledger already says `IN_PROGRESS`: retry cannot invoke the execution engine again.
+11. Wrong tenant, principal, owner, attempt UUID, epoch, outbox, idempotency key or digest is denied.
+12. `PUBLIC`, `anon`, `authenticated`, `service_role` and unrelated worker roles cannot execute new RPCs or directly write attempt tables.
+13. Replay every committed migration from empty PostgreSQL 17; run full worker security/contract suite and worker container validation.
 
 ## Rollout gates
 
-- [ ] Reconcile this contract against canonical migration order and all effective worker RPC definitions.
-- [ ] Implement additive migration and owner-role/grant migration; keep them as drafts until review.
+- [ ] Reconcile this contract against canonical migration order and all effective RPC definitions.
+- [ ] Implement additive attempt schema/RPC migration and exact owner/grant migration as drafts.
 - [ ] Implement broker types, Postgres adapter, runtime composition and remove unsafe fallback.
-- [ ] Add two-session PostgreSQL 17 tests for all crash/race boundaries above.
+- [ ] Add two-session PostgreSQL 17 crash/race tests above.
 - [ ] Pass exact-head lint, TypeScript, security/contracts, production build, migration replay and worker container checks.
-- [ ] Review staging identity, dedicated LOGIN, role grants, connection/session behavior and cost cap.
-- [ ] Obtain separate explicit authorization before any hosted staging SQL, AWS worker activation or deployment.
+- [ ] Verify staging worker principal, dedicated LOGIN, grants, connection/session behavior and ₹1,000/month cost cap; no NAT Gateway.
+- [ ] Obtain separate explicit authorization before hosted staging SQL, AWS worker activation or deployment.
 - [ ] Keep production untouched unless separately and explicitly authorized.
 
-## Current audited status
+## Current verified status
 
-- Existing task lease and outbox fences: present.
-- Existing invocation ledger with non-reclaimable `IN_PROGRESS`: present and must be preserved.
+- Task lease, immutable outbox and task-fenced worker RPCs: present.
+- Invocation ledger with non-reclaimable `IN_PROGRESS`: present and must remain unchanged.
+- Existing worker claim changes outbox `PENDING → DISPATCHED` before provider path.
 - Separate dispatch-attempt epoch in runtime: **not implemented**.
 - Atomic takeover before provider-start intent: **not implemented**.
-- Durable provider-start intent tied to a dispatch epoch: **not implemented**.
-- Epoch-fenced heartbeat/outcome RPCs and PostgreSQL 17 two-session tests: **not implemented**.
+- Durable provider-start intent before provider invocation: **not implemented**.
+- Epoch-fenced heartbeat/outcome RPCs: **not implemented**.
+- PostgreSQL 17 two-session dispatch-attempt race/crash tests: **not implemented**.
