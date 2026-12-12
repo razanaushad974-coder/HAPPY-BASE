@@ -14,6 +14,12 @@ assert.equal(
   "Task enqueue and pending-outbox polls must share one worker-instance owner.",
 );
 assert.equal(Object.isFrozen(ownerIdentity), true, "Owner identity accessors must be immutable.");
+const secondWorkerIdentity = createWorkerInstanceOwnerIdentity();
+assert.notEqual(
+  taskClaimOwner,
+  secondWorkerIdentity.forTaskClaim(),
+  "Separate worker instances must not share an owner identity.",
+);
 
 async function main(): Promise<void> {
   let closed = 0;
