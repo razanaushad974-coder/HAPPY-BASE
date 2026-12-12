@@ -49,6 +49,11 @@ export type WorkerBrokerOperation =
   | "mark_dispatch_provider_start_intent"
   | "heartbeat_dispatch_attempt"
   | "record_dispatch_attempt_outcome"
+  | "recover_dispatch_attempt"
+  | "mark_recovered_provider_start_intent"
+  | "heartbeat_recovered_dispatch_attempt"
+  | "record_recovered_dispatch_outcome"
+  | "list_recoverable_dispatches"
   | "append_reconciliation_evidence"
   | "list_reconciliation_evidence"
   | "claim_next_dispatch"
@@ -62,6 +67,11 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   mark_dispatch_provider_start_intent: "CONTROL",
   heartbeat_dispatch_attempt: "CONTROL",
   record_dispatch_attempt_outcome: "CONTROL",
+  recover_dispatch_attempt: "CONTROL",
+  mark_recovered_provider_start_intent: "CONTROL",
+  heartbeat_recovered_dispatch_attempt: "CONTROL",
+  record_recovered_dispatch_outcome: "CONTROL",
+  list_recoverable_dispatches: "CONTROL",
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
@@ -195,6 +205,28 @@ export interface WorkerReconciliationEvidence {
   readonly observation: Readonly<Record<string, unknown>>;
 }
 
+
+/** A one-time bearer capability. The raw token is returned only by the recovery claim RPC. */
+export interface DispatchRecoveryCapability {
+  readonly token: string;
+  readonly expiresAt: string;
+}
+
+export type DispatchRecoveryClaimResult =
+  | { readonly status: "ACQUIRED"; readonly fence: DispatchAttemptFence; readonly capability: DispatchRecoveryCapability }
+  | { readonly status: "BUSY" | "RECONCILIATION_ONLY" | "DENIED" };
+
+export type DispatchRecoveryIntentResult =
+  | { readonly status: "COMMITTED"; readonly fence: DispatchAttemptFence }
+  | { readonly status: "STALE" | "EXPIRED" | "RECONCILIATION_ONLY" | "DENIED" };
+
+export interface RecoverableDispatchCandidate {
+  readonly outboxId: string;
+  readonly missionId: string;
+  readonly taskId: string;
+  readonly availableAt: string;
+}
+
 /**
  * Fixed-operation broker contract. Implementations must use a dedicated
  * PostgreSQL LOGIN role and call only the worker-specific SECURITY DEFINER
@@ -288,6 +320,46 @@ export interface WorkerDatabaseBroker {
     leaseId: string;
     ownerId: string;
     fencingToken: number;
+    status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
+    outcome: Readonly<Record<string, unknown>>;
+  }): Promise<WorkerDispatchOutbox>;
+
+
+  /** Bounded discovery only; returned IDs are selectors, never authority to recover. */
+  listRecoverableDispatches?(input: {
+    tenantScope: WorkerTenantScope;
+    limit: number;
+  }): Promise<readonly RecoverableDispatchCandidate[]>;
+
+  /** Rotates only a provably pre-start attempt; never changes the original task lease/outbox binding. */
+  recoverDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    outboxId: string;
+    ownerId: string;
+    leaseMilliseconds: number;
+  }): Promise<DispatchRecoveryClaimResult>;
+
+  /** One-way provider-start barrier; an unknown RPC result must prevent provider invocation. */
+  markRecoveredProviderStartIntent?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
+    providerId: string;
+  }): Promise<DispatchRecoveryIntentResult>;
+
+  /** Extends only the recovered attempt, never the original task lease. */
+  heartbeatRecoveredDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptRecordResult>;
+
+  /** Separate recovery-aware transaction; must not call the legacy lease-owner outcome RPC. */
+  recordRecoveredDispatchOutcome?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
     status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
     outcome: Readonly<Record<string, unknown>>;
   }): Promise<WorkerDispatchOutbox>;

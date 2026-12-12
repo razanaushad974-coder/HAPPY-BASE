@@ -8,6 +8,10 @@ import type {
 } from "./dispatch-attempt-runtime-gate";
 import type {
   WorkerDatabaseBroker,
+  DispatchRecoveryClaimResult,
+  DispatchRecoveryCapability,
+  DispatchRecoveryIntentResult,
+  RecoverableDispatchCandidate,
   WorkerDispatchOutbox,
   WorkerReconciliationEvidence,
   WorkerTaskLease,
@@ -510,6 +514,155 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
         [...scope, fence.outboxId, input.leaseId, input.ownerId, input.fencingToken,
           fence.attemptId, fence.epoch, fence.claimToken, input.status, input.outcome],
+      );
+      return mapOutbox(one(result.rows));
+    });
+  }
+
+
+  async listRecoverableDispatches(input: Parameters<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>[0]): Promise<readonly RecoverableDispatchCandidate[]> {
+    const scope = scopeValues(input.tenantScope);
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 100) {
+      throw new TypeError("Invalid recovery discovery limit");
+    }
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<{
+        outbox_id: string; mission_id: string; task_id: string; available_at: string | Date;
+      }>(
+        "select * from private.happy_worker_list_recoverable_dispatches($1,$2,$3,$4,$5)",
+        [...scope, input.limit],
+      );
+      if (result.rows.length > input.limit) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      const seen = new Set<string>();
+      return Object.freeze(result.rows.map((row) => {
+        const outboxId = nonEmpty(row.outbox_id, "outbox_id");
+        if (seen.has(outboxId)) throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+        seen.add(outboxId);
+        return Object.freeze({
+          outboxId,
+          missionId: nonEmpty(row.mission_id, "mission_id"),
+          taskId: nonEmpty(row.task_id, "task_id"),
+          availableAt: iso(row.available_at, "available_at"),
+        });
+      }));
+    });
+  }
+
+  async recoverDispatchAttempt(input: Parameters<NonNullable<WorkerDatabaseBroker["recoverDispatchAttempt"]>>[0]): Promise<DispatchRecoveryClaimResult> {
+    const scope = scopeValues(input.tenantScope);
+    nonEmpty(input.outboxId, "outboxId");
+    nonEmpty(input.ownerId, "ownerId");
+    if (!Number.isSafeInteger(input.leaseMilliseconds) || input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000) {
+      throw new TypeError("Invalid recovery lease duration");
+    }
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<{
+        claim_status: string; outbox_id: string; attempt_id: string | null;
+        epoch: number | string | null; claim_token: string | null; owner_id: string | null;
+        expires_at: string | Date | null; recovery_token: string | null;
+        capability_expires_at: string | Date | null;
+      }>(
+        "select * from private.happy_worker_recover_dispatch_attempt($1,$2,$3,$4,$5,$6,$7)",
+        [...scope, input.outboxId, input.ownerId, input.leaseMilliseconds],
+      );
+      const row = one(result.rows);
+      const status = enumValue(row.claim_status, ["ACQUIRED", "BUSY", "RECONCILIATION_ONLY", "DENIED"] as const);
+      if (status !== "ACQUIRED") return { status };
+      if (row.outbox_id !== input.outboxId || !row.attempt_id || !row.claim_token ||
+          !row.owner_id || !row.expires_at || !row.recovery_token || !row.capability_expires_at) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      const fence: DispatchAttemptFence = Object.freeze({
+        outboxId: row.outbox_id,
+        attemptId: nonEmpty(row.attempt_id, "attempt_id"),
+        epoch: positiveInteger(integer(row.epoch ?? 0, "epoch"), "epoch"),
+        claimToken: nonEmpty(row.claim_token, "claim_token"),
+        ownerId: nonEmpty(row.owner_id, "owner_id"),
+        expiresAt: iso(row.expires_at, "expires_at"),
+      });
+      const capability: DispatchRecoveryCapability = Object.freeze({
+        token: nonEmpty(row.recovery_token, "recovery_token"),
+        expiresAt: iso(row.capability_expires_at, "capability_expires_at"),
+      });
+      return { status: "ACQUIRED", fence, capability };
+    });
+  }
+
+  async markRecoveredProviderStartIntent(input: Parameters<NonNullable<WorkerDatabaseBroker["markRecoveredProviderStartIntent"]>>[0]): Promise<DispatchRecoveryIntentResult> {
+    const scope = scopeValues(input.tenantScope);
+    const fence = input.fence;
+    for (const [field, value] of Object.entries({
+      outboxId: fence.outboxId, attemptId: fence.attemptId, claimToken: fence.claimToken,
+      ownerId: fence.ownerId, recoveryToken: input.capability.token, providerId: input.providerId,
+    })) nonEmpty(value, field);
+    positiveInteger(fence.epoch, "epoch");
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<{
+        intent_status: string; outbox_id: string; attempt_id: string | null;
+        epoch: number | string | null; claim_token: string | null; owner_id: string | null;
+        expires_at: string | Date | null;
+      }>(
+        "select * from private.happy_worker_mark_recovered_provider_start_intent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken,
+          fence.ownerId, input.capability.token, input.providerId],
+      );
+      const row = one(result.rows);
+      const status = enumValue(row.intent_status, ["COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const);
+      if (status !== "COMMITTED") return { status };
+      if (row.outbox_id !== fence.outboxId || !row.attempt_id || !row.claim_token || !row.owner_id || !row.expires_at) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
+      return { status: "COMMITTED", fence: Object.freeze({
+        outboxId: row.outbox_id,
+        attemptId: nonEmpty(row.attempt_id, "attempt_id"),
+        epoch: positiveInteger(integer(row.epoch ?? 0, "epoch"), "epoch"),
+        claimToken: nonEmpty(row.claim_token, "claim_token"),
+        ownerId: nonEmpty(row.owner_id, "owner_id"),
+        expiresAt: iso(row.expires_at, "expires_at"),
+      }) };
+    });
+  }
+
+  async heartbeatRecoveredDispatchAttempt(input: Parameters<NonNullable<WorkerDatabaseBroker["heartbeatRecoveredDispatchAttempt"]>>[0]): Promise<DispatchAttemptRecordResult> {
+    const scope = scopeValues(input.tenantScope);
+    const fence = input.fence;
+    for (const [field, value] of Object.entries({
+      outboxId: fence.outboxId, attemptId: fence.attemptId, claimToken: fence.claimToken,
+      ownerId: fence.ownerId, recoveryToken: input.capability.token,
+    })) nonEmpty(value, field);
+    positiveInteger(fence.epoch, "epoch");
+    if (!Number.isSafeInteger(input.leaseMilliseconds) || input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000) {
+      throw new TypeError("Invalid recovery heartbeat duration");
+    }
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<{ heartbeat_status: string }>(
+        "select private.happy_worker_heartbeat_recovered_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as heartbeat_status",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken,
+          fence.ownerId, input.capability.token, input.leaseMilliseconds],
+      );
+      const status = enumValue(one(result.rows).heartbeat_status, ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED"] as const);
+      return { status };
+    });
+  }
+
+  async recordRecoveredDispatchOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordRecoveredDispatchOutcome"]>>[0]): Promise<WorkerDispatchOutbox> {
+    const scope = scopeValues(input.tenantScope);
+    const fence = input.fence;
+    for (const [field, value] of Object.entries({
+      outboxId: fence.outboxId, attemptId: fence.attemptId, claimToken: fence.claimToken,
+      ownerId: fence.ownerId, recoveryToken: input.capability.token,
+    })) nonEmpty(value, field);
+    positiveInteger(fence.epoch, "epoch");
+    if (!input.outcome || typeof input.outcome !== "object" || Array.isArray(input.outcome)) {
+      throw new TypeError("Invalid recovered dispatch outcome");
+    }
+    return this.sessions.withTransaction(async (client) => {
+      const result = await client.query<OutboxRow>(
+        "select * from private.happy_worker_record_recovered_dispatch_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken,
+          fence.ownerId, input.capability.token, input.status, input.outcome],
       );
       return mapOutbox(one(result.rows));
     });
