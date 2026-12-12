@@ -101,6 +101,8 @@ begin
      or v_grant.organization_id is distinct from v_organization_id
      or v_grant.workspace_id is distinct from v_workspace_id
      or v_grant.request_id is distinct from v_request.request_id
+     or v_grant.task_id is distinct from v_request.task_id
+     or v_grant.mission_id is distinct from v_request.mission_id
      or v_grant.requester_user_id is distinct from v_request.requester_user_id
      or v_grant.executor_user_id is distinct from v_request.executor_user_id
      or v_grant.approver_user_id is distinct from v_actor_user_id
