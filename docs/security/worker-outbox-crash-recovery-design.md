@@ -81,3 +81,20 @@ The dispatch-attempt claim is mutable and independent:
 7. Obtain separate explicit staging authorization before hosted writes or task activation.
 
 Until every gate passes, keep worker roles NOLOGIN, worker registries/grants empty, ECS service absent, and execution fail-closed.
+
+
+## Implementation audit — 2026-12-12
+
+The following is a source-level audit of the current worker candidate, not a claim that the recovery protocol is implemented:
+
+- `supabase/drafts/20261122_worker_scheduler_rpc_candidate.sql`: `happy_worker_claim_next_dispatch_outbox` selects a live task lease with `l.owner_id = p_owner_id`, requires `l.expires_at > clock_timestamp()`, and transitions the outbox from `PENDING` to `DISPATCHED`. There is no independent dispatch-attempt claim row or dispatch fencing epoch.
+- The same SQL candidate's `happy_worker_record_dispatch_outcome` checks the task lease ID, owner ID, and task fencing token before persisting an outcome. It does not compare a dispatch-attempt owner/epoch because that state does not yet exist.
+- `src/core/mission/aws-ecs-postgres-happy-worker.ts`: one random owner ID is now stable for a worker process and reused by task and dispatch polling. A new process receives a different owner ID; this fixes same-process ownership only.
+- `src/core/mission/execution-engine-dispatch-provider.ts` and `src/core/mission/postgres-execution-invocation-ledger.ts`: the invocation ledger claims an idempotency-bound `IN_PROGRESS` record with a stable provider request ID before calling the execution engine. A completed observation is persisted afterwards. The contract deliberately does not reclaim `IN_PROGRESS` automatically; this is a fail-closed ambiguity guard, not dispatch-lease takeover.
+- The current flow therefore has two different fences already: task lease fencing and invocation idempotency/claim state. Neither substitutes for a dispatch-attempt epoch that fences every worker-side heartbeat, provider-start authorization, outcome write, and reconciliation write.
+
+### Required implementation boundary
+
+Keep the provider invocation ledger as an independent idempotency boundary. Add the dispatch-attempt lease/epoch around the outbox claim and worker ownership lifecycle; do not weaken the invocation ledger's no-blind-replay rule. The provider-start intent must be durably committed before network I/O and bound to the outbox ID, payload digest, idempotency key, provider ID, dispatch epoch, and stable provider request ID. If the process crashes after that commit, recovery must query/reconcile the same provider request; a `NOT_FOUND` or unavailable status must not by itself authorize a new side effect.
+
+The first implementation must include two-session PostgreSQL 17 tests for concurrent expired-claim takeover and stale-epoch rejection. Tests must force a pause/crash boundary after provider-start intent commit and before provider response persistence. Until these tests pass against the exact SQL candidate, the scheduler remains design-only and worker activation stays blocked.
