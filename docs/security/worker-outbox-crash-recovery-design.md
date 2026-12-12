@@ -120,3 +120,54 @@ The current TypeScript call path was also traced end-to-end:
 - The SQL candidate file contains repeated historical definitions of the worker RPCs. The implementation must target the final effective definitions and the canonical migration chain, not blindly patch an earlier duplicate occurrence. Add a generator/check that detects duplicate effective RPC definitions or clearly establishes the authoritative generated source before introducing the new functions.
 
 These findings make the required first code change explicit: version the broker claim result and dispatch heartbeat/outcome APIs, then implement matching SECURITY DEFINER RPCs and tests together. Do not ship a SQL-only epoch table that the worker never consumes.
+
+
+## Required dispatch-attempt state machine and takeover semantics
+
+The first implementation must separate the immutable task lease fields on the outbox from a per-outbox dispatch-attempt lease. A proposed private row is keyed by (organization_id, workspace_id, user_id, outbox_id) and contains owner_id, monotonically increasing dispatch_epoch, lease_expires_at, state, provider_id, provider_request_id, provider_started_at, payload_digest, idempotency_key, and timestamps. The immutable request binding is copied from the outbox and checked on every RPC.
+
+The state machine is intentionally asymmetric:
+
+| Current state | Claim condition | New owner result | May call provider? |
+|---|---|---|---|
+| No attempt row + outbox PENDING | First atomic claim | epoch 1, CLAIMED | Yes, after provider-start intent commits |
+| No attempt row + outbox already DISPATCHED | Legacy/unknown pre-migration attempt | epoch 1, RECONCILIATION_REQUIRED | No |
+| CLAIMED, lease live | Any competing owner | No claim | No |
+| CLAIMED, lease expired, no provider-start intent | Atomic takeover | epoch + 1, CLAIMED | Yes, after new intent commits |
+| PROVIDER_STARTED, lease live | Any competing owner | No claim | No |
+| PROVIDER_STARTED, lease expired | Atomic takeover | epoch + 1, RECONCILIATION_REQUIRED | No; status lookup only |
+| RECONCILIATION_REQUIRED | Expired lease | Atomic reconciliation ownership takeover | No |
+| COMPLETED | Any owner | No claim | No |
+
+provider_started_at is a write-once boundary. The mark_provider_started RPC must compare the current owner+epoch, unexpired lease, outbox ID, payload digest, idempotency key, and stable provider request ID, and transition only CLAIMED → PROVIDER_STARTED. A duplicate call, even from the same owner and epoch, must return a non-success result; it must not re-authorize another provider invocation. The worker must commit this intent before opening the provider network request.
+
+A worker that takes over a row with any provider-start intent may only call the configured provider's status/reconciliation API using the persisted provider ID and stable provider request ID. NOT_FOUND, timeout, provider outage, or an unrecognized status is not proof that the original side effect did not occur and never authorizes a new provider call. For HAPPY's ExecutionEngineDispatchProvider, the existing invocation ledger's stable happy-execution:<idempotencyKey> request ID and non-reclaimable IN_PROGRESS row remain an additional, independent no-replay fence.
+
+### RPC transaction and lock requirements
+
+- claim_next_dispatch_attempt derives worker identity from session_user through happy_require_worker_tenant_scope; caller-provided owner/tenant values are selectors only.
+- It locks the immutable outbox row and the attempt row in one transaction. It must not require the old task lease owner to equal the new process owner. It verifies that the referenced original task lease row and its immutable lease ID/fencing token still match the outbox, but dispatch ownership is fenced only by the attempt epoch.
+- A PENDING outbox transition to DISPATCHED and creation of epoch 1 must commit atomically. An already-DISPATCHED outbox with no attempt record is legacy-ambiguous and is claimed reconciliation-only.
+- heartbeat_dispatch_attempt, mark_provider_started, record_dispatch_attempt_outcome, and reconciliation evidence append all require the exact current owner+epoch and an unexpired attempt lease. Every stale-epoch write must fail with a stable SQLSTATE/code and must not mutate either table.
+- A new dispatch outcome RPC must update the outbox and attempt row atomically. It must not call the old outcome RPC if that RPC requires the expired task lease to remain current. Task/mission projection updates must be separately version-fenced and may not weaken the outbox/attempt write.
+- The worker LOGIN receives EXECUTE only on the reviewed fixed RPC signatures; it receives no direct table CRUD. The NOLOGIN function-owner and lock-only RLS policies must be explicitly extended and re-audited. Do not add grants in the candidate migration before the ownership and session_user proof is complete.
+
+### Runtime contract changes required together
+
+The TypeScript broker should return a ClaimedDispatchAttempt wrapper containing { outbox, ownerId, dispatchEpoch, leaseExpiresAt, mode: EXECUTE | RECONCILE_ONLY }. It must expose separate heartbeatDispatchAttempt, markProviderStarted, and recordDispatchAttemptOutcome operations. ClaimedDispatch must carry the dispatch epoch, and the outcome recorder must reject calls without it. The worker must branch on mode: EXECUTE verifies identity, commits provider-start intent, then dispatches; RECONCILE_ONLY verifies identity and queries provider status without invoking dispatch.
+
+The current claimNextDispatch/claimDispatch + task-lease heartbeat path must not be left as an alternate route into the provider. Remove or make it inaccessible to the dispatch runtime in the same change set, otherwise the new epoch is bypassable. Keep the existing invocation ledger as a second fence, not as a replacement for the dispatch-attempt lease.
+
+### Acceptance tests (PostgreSQL 17, separate sessions)
+
+1. Two workers race the first PENDING claim: exactly one receives epoch 1 and EXECUTE mode; the other receives no claim.
+2. Worker A claims epoch 1, commits provider-start intent, then pauses; after expiry worker B receives epoch 2 in RECONCILE_ONLY mode; A's heartbeat, outcome, and evidence writes are rejected.
+3. Worker A claims epoch 1 but crashes before provider-start intent; after expiry B receives epoch 2 in EXECUTE mode; A cannot mark provider-start or persist an outcome.
+4. Crash after provider-start commit but before network request: takeover is RECONCILE_ONLY; provider dispatch count remains zero; NOT_FOUND does not authorize a second call.
+5. Crash after provider accepted request but before result persistence: takeover remains RECONCILE_ONLY; same stable provider request ID is queried; no second side effect is issued.
+6. Replaying the same evidence ID/payload is idempotent; reusing it with a different payload is rejected.
+7. Cross-tenant outbox IDs, mismatched payload digest/idempotency key/provider request ID, disabled worker principal, revoked tenant grant, and revoked memberships all fail closed.
+8. A task lease expiring after the outbox is dispatched does not let the old worker persist an outcome; only the current dispatch epoch can do so.
+9. The worker LOGIN still has zero direct table privileges and exactly the enumerated private RPC EXECUTE grants after the new signatures are added.
+
+This section is a design contract only. No migration, runtime code, grants, hosted SQL, or worker activation are implied by it.
