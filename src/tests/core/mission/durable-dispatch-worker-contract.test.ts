@@ -80,7 +80,7 @@ function attemptBrokerMethods(outbox: WorkerDispatchOutbox) {
           epoch: 1,
           claimToken: "attempt-claim-token",
           ownerId: input.ownerId,
-          expiresAt: "2026-12-12T12:05:00.000Z",
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
         },
       };
     },
