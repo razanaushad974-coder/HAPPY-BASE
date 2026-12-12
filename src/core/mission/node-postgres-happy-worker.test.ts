@@ -75,7 +75,7 @@ const tenantPersistence = {} as unknown as AsyncTenantPersistenceAdapter;
 const runtime = {
   identityProvider,
   pool,
-  expectedLoginRole: "happy_worker_staging",
+  expectedLoginRole: "happy_worker_staging_ai",
 };
 
 const dependencies = createNodePostgresWorkerRuntimeDependencies(runtime);
@@ -94,7 +94,7 @@ assert.throws(
 assert.throws(
   () => createNodePostgresWorkerRuntimeDependencies({
     ...runtime,
-    expectedLoginRole: "happy_worker_staging",
+    expectedLoginRole: "happy_worker_staging_ai",
     pool: {} as PgPoolLike,
   }),
   /trusted identity resolver and a real PostgreSQL pool/,
