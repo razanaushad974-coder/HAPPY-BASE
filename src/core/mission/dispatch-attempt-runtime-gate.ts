@@ -60,7 +60,7 @@ export interface DispatchAttemptRuntimeBroker {
 
 export interface DispatchAttemptProvider {
   readonly providerId: string;
-  dispatch(): Promise<Readonly<Record<string, unknown>>>;
+  dispatch(): Promise<DispatchAttemptOutcome>;
 }
 
 export type GatedDispatchResult =
@@ -91,10 +91,13 @@ function sameFence(a: DispatchAttemptFence, b: DispatchAttemptFence): boolean {
     a.ownerId === b.ownerId;
 }
 
-function validOutcome(value: unknown): value is Readonly<Record<string, unknown>> {
+function validOutcome(value: unknown): value is DispatchAttemptOutcome {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as { status?: unknown; outcome?: unknown };
+  if (!["ACKNOWLEDGED", "FAILED", "AMBIGUOUS", "RECONCILIATION_REQUIRED"].includes(String(candidate.status)) ||
+      !candidate.outcome || typeof candidate.outcome !== "object" || Array.isArray(candidate.outcome)) return false;
   try {
-    const serialized = JSON.stringify(value);
+    const serialized = JSON.stringify(candidate.outcome);
     return typeof serialized === "string" && serialized.length <= 1_000_000;
   } catch {
     return false;
@@ -165,11 +168,9 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   let outcome: DispatchAttemptOutcome;
   try {
     const observation: unknown = await input.provider.dispatch();
-    if (!validOutcome(observation)) {
-      outcome = { status: "AMBIGUOUS", outcome: { reason: "PROVIDER_RESULT_INVALID_OR_NON_JSON" } };
-    } else {
-      outcome = { status: "ACKNOWLEDGED", outcome: observation };
-    }
+    outcome = validOutcome(observation)
+      ? observation
+      : { status: "AMBIGUOUS", outcome: { reason: "PROVIDER_RESULT_INVALID_OR_NON_JSON" } };
   } catch {
     outcome = { status: "AMBIGUOUS", outcome: { reason: "PROVIDER_RESULT_UNKNOWN" } };
   }
