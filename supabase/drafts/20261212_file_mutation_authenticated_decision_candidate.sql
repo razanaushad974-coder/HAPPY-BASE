@@ -42,6 +42,7 @@ begin
   v_actor_user_id := auth.uid();
   if v_actor_user_id is null
      or p_grant_id is null
+     or p_decision is null
      or p_decision not in ('APPROVED','REJECTED')
      or (p_reason is not null and length(p_reason) > 2000) then
     return false;
