@@ -1,0 +1,63 @@
+# AWS trust matches GitHub's immutable owner/repository ID subject claim.
+# ECR publisher is scoped to this repository and permits Buildx manifest verification.
+name: HAPPY staging worker image
+
+on:
+  push:
+    branches:
+      - agent/happy-multi-provider-ai-20261208
+    paths:
+      - 'Dockerfile.worker'
+      - 'Dockerfile.worker.dockerignore'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - 'src/**'
+      - '.github/workflows/staging-worker-ecr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: happy-staging-worker-image
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: happy-staging-worker
+  AWS_ROLE_ARN: arn:aws:iam::388439401318:role/HAPPYStagingGitHubEcrPublisherRole
+
+jobs:
+  build-and-push:
+    name: Build and publish isolated staging worker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure staging AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: happy-staging-worker-${{ github.run_id }}
+
+      - name: Login to isolated staging ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push immutable commit image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.worker
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          provenance: false
+          cache-from: type=gha,scope=happy-staging-worker
+          cache-to: type=gha,mode=max,scope=happy-staging-worker

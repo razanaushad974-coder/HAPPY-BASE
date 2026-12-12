@@ -1,5 +1,5 @@
 import { AIGateway } from "../ai/gateway";
-import type { AIRequestMode } from "../ai/types";
+import type { AIProvider, AIRequestMode } from "../ai/types";
 import type {
   AdapterStatus,
   ExecutionAdapter,
@@ -53,9 +53,7 @@ export class AIExecutionAdapter
   ) {}
 
   status(): AdapterStatus {
-    return process.env.GEMINI_API_KEY?.trim()
-      ? "AVAILABLE"
-      : "NOT_YET_CONNECTED";
+    return this.gateway.isConfigured() ? "AVAILABLE" : "NOT_YET_CONNECTED";
   }
 
   canExecute(
@@ -101,7 +99,7 @@ export class AIExecutionAdapter
           startedAt,
         ),
         error:
-          "Gemini-backed AI execution is not connected.",
+          "No configured AI provider is available for execution.",
       };
     }
 
@@ -131,9 +129,15 @@ export class AIExecutionAdapter
         ? input.command
         : JSON.stringify(input);
 
+    const requestedProvider = "provider" in input ? input.provider : undefined;
+    const allowedProviders: AIProvider[] = ["GEMINI", "GROQ", "OPENAI", "ANTHROPIC"];
+    const provider = typeof requestedProvider === "string" && allowedProviders.includes(requestedProvider as AIProvider)
+      ? requestedProvider as AIProvider
+      : this.gateway.defaultProvider() ?? "GEMINI";
+
     const response =
       await this.gateway.complete({
-        provider: "GEMINI",
+        provider,
         mode: resolveMode(request.action),
         messages: [
           {
