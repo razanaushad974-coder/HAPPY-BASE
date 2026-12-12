@@ -9,6 +9,15 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -f supabase/config.toml && "$existing_count" == "31" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261211101627_0031_worker_login_role.sql \
+        && -n "$(grep -F '20261211101627_0031_worker_login_role.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Complete committed 31-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
   if [[ -f supabase/config.toml && "$existing_count" == "27" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
