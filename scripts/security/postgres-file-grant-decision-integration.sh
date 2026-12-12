@@ -175,20 +175,6 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   exit 1
 fi
 
-echo "PASS: auth.uid()-bound approver; tenant/status/role/expiry checks; self-approval prevention; one-way decision; decision audit; direct-write denial; anon denial."
- | tail -n 1
-}
-
-invoke_decision() {
-  local grant="$1" actor="$2" decision="$3"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
-    BEGIN;
-    SET LOCAL ROLE authenticated;
-    SET LOCAL request.jwt.claim.sub = '$actor';
-    SELECT public.decide_file_mutation_approval_grant('$grant','$decision','integration-test');
-    COMMIT;" | grep -E '^(t|f)$' | tail -n 1
-}
-
 expect_result() {
   local expected="$1" actual="$2" label="$3"
   if [ "$actual" != "$expected" ]; then
