@@ -507,7 +507,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     }
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<OutboxRow>(
-        "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+        "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
         [...scope, fence.outboxId, input.leaseId, input.ownerId, input.fencingToken,
           fence.attemptId, fence.epoch, fence.claimToken, input.status, input.outcome],
       );
