@@ -1,5 +1,7 @@
 # HAPPY isolated AWS staging access audit
 
+> **Superseding correction (2026-12-12):** The database LOGIN instructions below are corrected against migration `0031_worker_login_role`, `aws-ecs-worker-environment.ts`, and `aws-worker-postgres-pool.ts`. Any earlier reference in this document to `happy_worker_dispatch` as the LOGIN/connection user is obsolete. The only configured LOGIN identity is `happy_worker_staging_ai`, currently intentionally NOLOGIN; `happy_worker_dispatch` remains a NOLOGIN inherited RPC-grant role. This correction is documentation only and does not authorize enabling a role, creating credentials/secrets, changing network rules, registering tenants/workers, or starting ECS.
+
 **Date:** 2026-12-08  
 **Scope:** isolated staging only  
 **Production:** untouched
@@ -52,14 +54,14 @@ No production resources, production database, production deployment, PR merge, o
 The current `aws-ecs-worker-environment.ts` loader requires the following ECS-injected environment variables. Do not create an ECS task definition with guessed or placeholder values:
 
 - Non-secret: `AWS_REGION=ap-southeast-2`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` (provided by ECS task-role credentials), `HAPPY_AWS_EXPECTED_ACCOUNT_ID=388439401318`, `HAPPY_AWS_EXPECTED_ROLE_ARN_PREFIX=arn:aws:sts::388439401318:assumed-role/HAPPYStagingWorkerTaskRole/`, `HAPPY_AWS_EXPECTED_ROLE_ID=AROAVU4GK4NTJVRWWJVDX`, `HAPPY_WORKER_PRINCIPAL_SUBJECT` (must match the real registry principal), and `HAPPY_WORKER_ENVIRONMENT=staging`.
-- Database secret values: `HAPPY_DB_HOST`, `HAPPY_DB_PORT=5432`, `HAPPY_DB_NAME=postgres`, `HAPPY_DB_USER=happy_worker_dispatch`, `HAPPY_DB_PASSWORD`, and `HAPPY_DB_TLS_CA_CERTIFICATE`.
+- Database secret values (only after all activation gates are approved): `HAPPY_DB_HOST`, `HAPPY_DB_PORT=5432`, `HAPPY_DB_NAME=postgres`, `HAPPY_DB_USER=happy_worker_staging_ai`, `HAPPY_DB_PASSWORD`, and `HAPPY_DB_TLS_CA_CERTIFICATE`. The password must be injected from the staging secret manager; never commit it or paste it into chat.
 - AI secret: `GEMINI_API_KEY`.
 - Optional bounded tuning: `HAPPY_WORKER_LEASE_MS` (5,000–300,000; default 60,000), `HAPPY_WORKER_IDLE_DELAY_MS` (0–300,000; default 2,000), and `HAPPY_WORKER_MAX_TENANT_SCOPES` (1–2,000; default 200).
-- The loader rejects static AWS credential variables and requires the dedicated `happy_worker_dispatch` login and PEM CA certificate. Pool startup verifies both `session_user` and `current_user` equal `happy_worker_dispatch`, with TLS certificate verification enabled. The task role is checked via ECS task-role credentials and STS identity.
+- The loader rejects static AWS credential variables and requires `HAPPY_DB_USER=happy_worker_staging_ai` plus a PEM CA certificate. Pool startup verifies both `session_user` and `current_user` equal `happy_worker_staging_ai`, with TLS certificate verification enabled. The task role is checked via ECS task-role credentials and STS identity. `happy_worker_dispatch` is deliberately NOLOGIN and is only the inherited RPC-grant role; it must never be used as the connection username.
 
 ### Remaining hard gates (confirmed against source and staging)
 
-1. No staging `happy_worker_dispatch` LOGIN credential has been provisioned; both existing worker-related DB roles remain NOLOGIN. Do not use the Supabase service role or owner role as a substitute.
+1. Migration `20261211101627_0031_worker_login_role.sql` creates `happy_worker_staging_ai` as NOLOGIN (until a separately approved password/secret provisioning step) and grants it inherited membership in `happy_worker_dispatch` with INHERIT true, SET false, ADMIN false. `happy_worker_dispatch` remains NOLOGIN. Do not enable either role or provision a password until all network, principal-registry, tenant-grant, secret, TLS/session-user, and cost gates have passed. Never use the Supabase service role or owner role as a substitute.
 2. No real staging founder Auth user, organization/workspace memberships, worker principal registry row, or tenant capability grants exist. `HAPPY_WORKER_PRINCIPAL_SUBJECT` therefore cannot be populated truthfully. Do not create synthetic persistent tenants or grants.
 3. No `happy/staging/worker/*` secret values exist for the DB password, CA certificate, or Gemini API key. The execution role policy only grants scoped read access; it does not create the values.
 4. Current worker source has no configured HTTP CONNECT proxy or PostgreSQL TCP tunnel setting. A proxy EC2 instance alone would not solve this. The worker networking/client implementation and controlled DNS/egress policy must be designed, tested, and costed before enabling egress.
