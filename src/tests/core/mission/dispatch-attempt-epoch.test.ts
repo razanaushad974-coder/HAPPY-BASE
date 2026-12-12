@@ -138,6 +138,29 @@ function run(): void {
   assert(claimDispatchAttempt(malformed, claim("worker-z", "token-z", 20_000)).status === "INVALID_INPUT",
     "malformed persisted attempt must fail closed");
 
+  const invalidStatus = { ...attempt1, status: "UNKNOWN" } as unknown as DispatchAttempt;
+  assert(claimDispatchAttempt(invalidStatus, claim("worker-z", "token-z", 20_000)).status === "INVALID_INPUT",
+    "unknown persisted status must fail closed");
+
+  const invalidIntentTime = {
+    ...started,
+    providerStartIntentAtMs: started.expiresAtMs,
+  };
+  assert(claimDispatchAttempt(invalidIntentTime, claim("worker-z", "token-z", 20_000)).status === "INVALID_INPUT",
+    "provider-start intent at or beyond lease expiry must fail closed");
+
+  const cyclicOutcome: Record<string, unknown> = {};
+  cyclicOutcome.self = cyclicOutcome;
+  const rejectedCyclicOutcome = completeDispatchAttempt(
+    heartbeat.attempt,
+    { epoch: 2, claimToken: "token-b", ownerId: "worker-b" },
+    15_600,
+    "COMPLETED",
+    cyclicOutcome,
+  );
+  assert(rejectedCyclicOutcome.status === "INVALID_TRANSITION",
+    "cyclic non-JSON outcome must be rejected");
+
   console.log("Dispatch attempt epoch state-machine tests: PASS");
 }
 
