@@ -56,12 +56,12 @@ The AWS SDK v3 dependencies are pinned in `package.json`/`package-lock.json`. Th
 
 ## 4. PostgreSQL principal remains a separate gate
 
-A broker-issued workload credential does not prove the database principal. The worker must connect through the exact approved Supabase staging pooler route using the dedicated PostgreSQL LOGIN `happy_worker_dispatch`.
+A broker-issued workload credential does not prove the database principal. The worker must connect through the exact approved Supabase staging pooler route using the dedicated PostgreSQL LOGIN `happy_worker_staging_ai`. The separate `happy_worker_dispatch` role is NOLOGIN and supplies only the reviewed worker-RPC EXECUTE privileges through explicit membership.
 
 Before any dispatch grant is enabled, the read-only hosted principal check must prove on a fresh connection:
 
-- `session_user = happy_worker_dispatch` and `current_user = happy_worker_dispatch` before entering any SECURITY DEFINER function.
-- LOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS.
+- `session_user = happy_worker_staging_ai` and `current_user = happy_worker_staging_ai` before entering any SECURITY DEFINER function.
+- Dedicated LOGIN role attributes: LOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS. Its only intended membership is `happy_worker_dispatch` with `INHERIT TRUE, SET FALSE`.
 - No membership in privileged registry/scheduler owner roles.
 - No direct tenant-table or outbox access outside the reviewed narrow RPC path.
 

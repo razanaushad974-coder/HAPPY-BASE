@@ -27,7 +27,8 @@ export interface EcsWorkerPgPoolFactory {
   }): PgPoolLike & NodeWorkerPoolLifecycle;
 }
 export type EcsNodePostgresWorkerHostResult =
-  | { readonly status: "NOT_CONNECTED"; readonly reason: "DATABASE_SECRET_UNAVAILABLE" }
+  | { readonly status: "NOT_CONNECTED"; readonly reason: "WORKER_IDENTITY_UNAVAILABLE" | "DATABASE_SECRET_UNAVAILABLE" }
+  | { readonly status: "DENIED"; readonly reason: "WORKER_IDENTITY_DENIED" }
   | { readonly status: "COMPLETED"; readonly process: NodeWorkerProcessResult };
 
 /**
@@ -64,7 +65,8 @@ export async function runEcsNodePostgresWorkerHost(input: {
       (input.reconciliationProvider !== undefined &&
         (!isProviderStatusReader(input.reconciliationProvider) ||
          input.reconciliationProvider.providerId !== input.provider.providerId)) ||
-      !/^happy_worker_[a-z0-9_]{1,60}$/.test(input.expectedLoginRole) ||
+      !/^happy_worker_[a-z0-9_]{1,48}$/.test(input.expectedLoginRole) ||
+      input.expectedLoginRole === "happy_worker_dispatch" ||
       (input.operation !== "READY_TASK" && input.operation !== "PENDING_DISPATCH") ||
       !Number.isSafeInteger(input.maxTenants) || input.maxTenants < 1 || input.maxTenants > 20 ||
       (input.leaseMilliseconds !== undefined &&
@@ -72,6 +74,22 @@ export async function runEcsNodePostgresWorkerHost(input: {
          input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000))
     ) {
       throw new TypeError("ECS worker startup requires a trusted AWS runtime, dedicated worker login, idempotent provider, matching reconciliation, and bounded worker settings.");
+    }
+
+    // Attest the platform workload before touching the database credential.
+    // The scheduler deliberately obtains a fresh attestation again before each
+    // tenant-grant scan; this preflight only prevents unauthenticated secret access.
+    let identityResolution;
+    try {
+      identityResolution = await input.aws.identityProvider.getVerifiedWorkerIdentity();
+    } catch {
+      identityResolution = { status: "DENIED" as const };
+    }
+    if (identityResolution.status !== "VERIFIED") {
+      if (identityResolution.status === "NOT_CONNECTED") {
+        return { status: "NOT_CONNECTED", reason: "WORKER_IDENTITY_UNAVAILABLE" };
+      }
+      return { status: "DENIED", reason: "WORKER_IDENTITY_DENIED" };
     }
 
     const connectionString = await input.aws.databaseSecretReader.readDatabaseUrl();

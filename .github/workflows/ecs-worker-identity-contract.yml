@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - docs/node-worker-host-architecture-decision
+      - fix/ecs-worker-identity-preflight
     paths:
       - "src/core/mission/ecs-broker-worker-credential-source.ts"
       - "src/core/mission/ecs-broker-worker-credential-source.test.ts"

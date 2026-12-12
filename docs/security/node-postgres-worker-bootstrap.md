@@ -38,7 +38,7 @@ const worker = createNodePostgresHappyWorkerFromEnvironment({
   runtime: {
     identityProvider: trustedHostIdentityResolver,
     pool,
-    expectedLoginRole: "happy_worker_dispatch",
+    expectedLoginRole: "happy_worker_staging_ai",
     statementTimeoutMs: 15_000,
     idleTransactionTimeoutMs: 30_000,
   },
@@ -102,7 +102,7 @@ const worker = createNodePostgresHappyWorker({
   runtime: {
     identityProvider,
     pool, // host-created node-postgres Pool using the dedicated LOGIN
-    expectedLoginRole: "happy_worker_staging",
+    expectedLoginRole: "happy_worker_staging_ai",
   },
   tenantPersistence,
   provider: idempotentProvider,
@@ -138,6 +138,10 @@ Both supervisors register SIGINT/SIGTERM handlers, abort between tenant operatio
 `runNodePostgresWorkerDaemonHost()` composes the same Node PostgreSQL runtime, trusted identity resolver, tenant-grant source, durable worker, bounded scheduler, polling supervisor, and graceful pool shutdown. `runNodePostgresWorkerHost()` remains available for one batch.
 
 This is a bounded process session, not a deployed always-on service. External scheduling/restart policy, worker instance provisioning, provider configuration, cross-process concurrency limits, and host deployment remain external integration work.
+
+## Hosted staging role-name contract
+
+The dedicated hosted PostgreSQL LOGIN is `happy_worker_staging_ai`, not `happy_worker_dispatch`. The latter is a NOLOGIN privilege group containing only reviewed worker RPC EXECUTE privileges; the dedicated LOGIN is a member with `INHERIT TRUE, SET FALSE`. Configure `expectedLoginRole: "happy_worker_staging_ai"` and verify both `session_user` and `current_user` through the exact Supabase pooler before enabling LOGIN or dispatch. The hosted role is currently NOLOGIN and has not passed the live pooler identity diagnostic. The disposable PostgreSQL integration harness may continue using its isolated test-only LOGIN named `happy_worker_dispatch`; that fixture does not define the hosted role contract.
 
 ## Security invariants
 
