@@ -1,4 +1,10 @@
 import type { ExecutionRequest } from "../execution/types";
+import type {
+  DispatchAttemptFence,
+  DispatchAttemptClaimResult,
+  ProviderStartIntentResult,
+  DispatchAttemptRecordResult,
+} from "./dispatch-attempt-runtime-gate";
 
 import {
   isVerifiedWorkerIdentity,
@@ -39,6 +45,10 @@ export type WorkerBrokerOperation =
   | "claim_task"
   | "enqueue_dispatch"
   | "record_dispatch_outcome"
+  | "claim_dispatch_attempt"
+  | "mark_dispatch_provider_start_intent"
+  | "heartbeat_dispatch_attempt"
+  | "record_dispatch_attempt_outcome"
   | "append_reconciliation_evidence"
   | "list_reconciliation_evidence"
   | "claim_next_dispatch"
@@ -48,6 +58,10 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   claim_task: "CONTROL",
   enqueue_dispatch: "CONTROL",
   record_dispatch_outcome: "CONTROL",
+  claim_dispatch_attempt: "CONTROL",
+  mark_dispatch_provider_start_intent: "CONTROL",
+  heartbeat_dispatch_attempt: "CONTROL",
+  record_dispatch_attempt_outcome: "CONTROL",
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
@@ -238,6 +252,39 @@ export interface WorkerDatabaseBroker {
   recordDispatchOutcome(input: {
     tenantScope: WorkerTenantScope;
     outboxId: string;
+    leaseId: string;
+    ownerId: string;
+    fencingToken: number;
+    status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
+    outcome: Readonly<Record<string, unknown>>;
+  }): Promise<WorkerDispatchOutbox>;
+
+  /** Claims/takes over only an expired pre-provider-start attempt for an already DISPATCHED outbox. */
+  claimDispatchAttempt(input: {
+    tenantScope: WorkerTenantScope;
+    outboxId: string;
+    ownerId: string;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptClaimResult>;
+
+  /** Commits the one-way provider-start barrier for the exact current attempt fence. */
+  markDispatchProviderStartIntent(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    providerId: string;
+  }): Promise<ProviderStartIntentResult>;
+
+  /** Extends the current attempt fence; started attempts are never transferred to another owner. */
+  heartbeatDispatchAttempt(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptRecordResult>;
+
+  /** Atomically records the outbox outcome and terminal attempt observation under both fences. */
+  recordDispatchAttemptOutcome(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
     leaseId: string;
     ownerId: string;
     fencingToken: number;

@@ -70,7 +70,7 @@ export type GatedDispatchResult =
   | { readonly status: "OUTCOME_NOT_RECORDED"; readonly reason: string }
   | { readonly status: "RECORDED"; readonly outcome: DispatchAttemptOutcome["status"] };
 
-function validFence(value: DispatchAttemptFence, expected: {
+export function isValidDispatchAttemptFence(value: DispatchAttemptFence, expected: {
   outboxId: string;
   ownerId: string;
 }): boolean {
@@ -84,12 +84,13 @@ function validFence(value: DispatchAttemptFence, expected: {
     Number.isFinite(Date.parse(value.expiresAt));
 }
 
-function sameFence(a: DispatchAttemptFence, b: DispatchAttemptFence): boolean {
+export function sameDispatchAttemptFence(a: DispatchAttemptFence, b: DispatchAttemptFence): boolean {
   return a.outboxId === b.outboxId &&
     a.attemptId === b.attemptId &&
     a.epoch === b.epoch &&
     a.claimToken === b.claimToken &&
-    a.ownerId === b.ownerId;
+    a.ownerId === b.ownerId &&
+    a.expiresAt === b.expiresAt;
 }
 
 function validOutcome(value: unknown): value is DispatchAttemptOutcome {
@@ -140,7 +141,7 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   if (claim.status === "BUSY") return { status: "BUSY" };
   if (claim.status === "RECONCILIATION_ONLY") return { status: "RECONCILIATION_ONLY" };
   if (claim.status !== "ACQUIRED" ||
-      !validFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId })) {
+      !isValidDispatchAttemptFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId })) {
     return { status: "DENIED" };
   }
 
@@ -155,8 +156,8 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   }
   if (
     intent.status !== "COMMITTED" ||
-    !validFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
-    !sameFence(claim.fence, intent.fence)
+    !isValidDispatchAttemptFence(intent.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
+    !sameDispatchAttemptFence(claim.fence, intent.fence)
   ) {
     return {
       status: "START_BARRIER_NOT_COMMITTED",

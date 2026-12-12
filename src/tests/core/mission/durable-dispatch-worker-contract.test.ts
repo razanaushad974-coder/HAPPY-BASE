@@ -69,6 +69,36 @@ async function resolveWorkerIdentity(
   ).getVerifiedWorkerIdentity();
 }
 
+function attemptBrokerMethods(outbox: WorkerDispatchOutbox) {
+  return {
+    async claimDispatchAttempt(input: { outboxId: string; ownerId: string }) {
+      return {
+        status: "ACQUIRED" as const,
+        fence: {
+          outboxId: input.outboxId,
+          attemptId: `attempt-${input.outboxId}`,
+          epoch: 1,
+          claimToken: "attempt-claim-token",
+          ownerId: input.ownerId,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        },
+      };
+    },
+    async markDispatchProviderStartIntent(input: { fence: import("../../../core/mission/dispatch-attempt-runtime-gate").DispatchAttemptFence }) {
+      return { status: "COMMITTED" as const, fence: input.fence };
+    },
+    async heartbeatDispatchAttempt() {
+      return { status: "RECORDED" as const };
+    },
+    async recordDispatchAttemptOutcome(input: {
+      status: WorkerDispatchOutbox["status"];
+      outcome: Readonly<Record<string, unknown>>;
+    }) {
+      return { ...outbox, status: input.status, outcome: { ...input.outcome } };
+    },
+  };
+}
+
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -78,6 +108,8 @@ function recorderFor(
 ): DispatchOutcomeRecorder {
   return { recordOnce: record };
 }
+
+const testStartBarrier = async (): Promise<boolean> => true;
 
 async function run(): Promise<void> {
   const workerIdentity = await resolveWorkerIdentity();
@@ -115,7 +147,7 @@ async function run(): Promise<void> {
   };
   const success = await dispatchClaimedOutboxItem(
     dispatch, workerIdentity, provider,
-    recorderFor(async (_item, outcome) => { persisted = outcome; }),
+    recorderFor(async (_item, outcome) => { persisted = outcome; }), testStartBarrier,
   );
   assert(success.status === "RECORDED" && success.outcome === "ACKNOWLEDGED", "acknowledged provider result was not recorded");
   assert(providerCalls === 1 && persisted?.status === "ACKNOWLEDGED", "provider call/result persistence mismatch");
@@ -125,7 +157,7 @@ async function run(): Promise<void> {
     { async getVerifiedWorkerIdentity() { identityReads += 1; return workerIdentity; } },
     dispatch,
     provider,
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(freshIdentityDispatch.status === "RECORDED" && identityReads === 1,
     "dispatch must resolve a fresh workload identity for each item");
@@ -134,7 +166,7 @@ async function run(): Promise<void> {
     { async getVerifiedWorkerIdentity() { return { status: "NOT_CONNECTED" }; } },
     dispatch,
     provider,
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(unavailableIdentityDispatch.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "missing worker identity must not call the provider");
@@ -143,7 +175,7 @@ async function run(): Promise<void> {
     { async getVerifiedWorkerIdentity() { throw new Error("credential source unavailable"); } },
     dispatch,
     provider,
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(failedIdentityDispatch.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "worker identity provider failure must not call the provider");
@@ -156,7 +188,7 @@ async function run(): Promise<void> {
   };
   const unsafe = await dispatchClaimedOutboxItem(
     dispatch, workerIdentity, unsafeProvider as unknown as IdempotentDispatchProvider,
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(unsafe.status === "RECONCILIATION_REQUIRED" && unsafeCalls === 0, "non-idempotent provider was invoked");
 
@@ -168,7 +200,7 @@ async function run(): Promise<void> {
   };
   const unknown = await dispatchClaimedOutboxItem(
     dispatch, workerIdentity, throwingProvider,
-    recorderFor(async (_item, outcome) => { ambiguous = outcome; }),
+    recorderFor(async (_item, outcome) => { ambiguous = outcome; }), testStartBarrier,
   );
   assert(unknown.status === "RECORDED" && ambiguous?.status === "AMBIGUOUS", "transport failure was incorrectly treated as definitive failure");
 
@@ -183,7 +215,7 @@ async function run(): Promise<void> {
         return { kind: "UNRECOGNIZED_PROVIDER_STATUS", provider: "provider-malformed" };
       },
     } as unknown as IdempotentDispatchProvider,
-    recorderFor(async (_item, outcome) => { malformedObservationOutcome = outcome; }),
+    recorderFor(async (_item, outcome) => { malformedObservationOutcome = outcome; }), testStartBarrier,
   );
   assert(
     malformedObservation.status === "RECORDED" &&
@@ -203,7 +235,7 @@ async function run(): Promise<void> {
         return { kind: "ACKNOWLEDGED", provider: "attacker-controlled-provider", providerRequestId: "remote-spoofed", response: { ok: true } };
       },
     },
-    recorderFor(async (_item, outcome) => { spoofedProviderObservation = outcome; }),
+    recorderFor(async (_item, outcome) => { spoofedProviderObservation = outcome; }), testStartBarrier,
   );
   assert(
     spoofedProvider.status === "RECORDED" &&
@@ -223,7 +255,7 @@ async function run(): Promise<void> {
         return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", code: "REJECTED", message: "failed" };
       },
     },
-    recorderFor(async (_item, outcome) => { spoofedFailureObservation = outcome; }),
+    recorderFor(async (_item, outcome) => { spoofedFailureObservation = outcome; }), testStartBarrier,
   );
   assert(
     spoofedFailure.status === "RECORDED" &&
@@ -240,7 +272,7 @@ async function run(): Promise<void> {
       supportsIdempotencyKeys: true,
       async dispatch() { throw new Error("must not be called"); },
     } as unknown as IdempotentDispatchProvider,
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(
     invalidProviderIdentity.status === "RECONCILIATION_REQUIRED",
@@ -252,7 +284,7 @@ async function run(): Promise<void> {
     dispatch,
     workerIdentity,
     { ...provider, async dispatch() { retryCalls += 1; return { kind: "ACKNOWLEDGED" as const, provider: "provider-a", providerRequestId: "remote-2", response: {} }; } },
-    recorderFor(async () => { throw new Error("database unavailable"); }),
+    recorderFor(async () => { throw new Error("database unavailable"); }), testStartBarrier,
   );
   assert(persistenceFailure.status === "OUTCOME_PERSISTENCE_FAILED" && retryCalls === 1, "persistence failure must not trigger provider replay");
 
@@ -261,7 +293,7 @@ async function run(): Promise<void> {
     { ...dispatch, executionRequestId: "different-request" },
     workerIdentity,
     { ...provider, async dispatch() { invalidCalls += 1; return { kind: "ACKNOWLEDGED" as const, provider: "provider-a", providerRequestId: "x", response: {} }; } },
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(invalid.status === "RECONCILIATION_REQUIRED" && invalidCalls === 0, "mismatched request binding reached provider");
 
@@ -278,33 +310,33 @@ async function run(): Promise<void> {
         return { kind: "ACKNOWLEDGED" as const, provider: "provider-instance-test", providerRequestId: "instance-test", response: {} };
       },
     },
-    recorderFor(async () => {}),
+    recorderFor(async () => {}), testStartBarrier,
   );
   assert(differentInstanceOwner.status === "RECORDED",
     "a valid workload identity must not be conflated with the per-instance lease owner");
 
   const missingCapability = await resolveWorkerIdentity({ capabilities: ["VERIFY"] });
   const deniedCapability = await dispatchClaimedOutboxItem(
-    dispatch, missingCapability, provider, recorderFor(async () => {}),
+    dispatch, missingCapability, provider, recorderFor(async () => {}), testStartBarrier,
   );
   assert(deniedCapability.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "worker without the request capability reached provider");
 
   const disconnected = await dispatchClaimedOutboxItem(
-    dispatch, { status: "NOT_CONNECTED" }, provider, recorderFor(async () => {}),
+    dispatch, { status: "NOT_CONNECTED" }, provider, recorderFor(async () => {}), testStartBarrier,
   );
   assert(disconnected.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "unconnected worker identity reached provider");
 
   const expiringIdentity = await resolveWorkerIdentity({ expiresAt: workerNow + 1 });
   const expired = await dispatchClaimedOutboxItem(
-    dispatch, expiringIdentity, provider, recorderFor(async () => {}), () => (workerNow + 1) * 1000,
+    dispatch, expiringIdentity, provider, recorderFor(async () => {}), testStartBarrier, () => (workerNow + 1) * 1000,
   );
   assert(expired.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "expired worker identity reached provider");
 
   const unavailableClock = await dispatchClaimedOutboxItem(
-    dispatch, workerIdentity, provider, recorderFor(async () => {}), () => Number.NaN,
+    dispatch, workerIdentity, provider, recorderFor(async () => {}), testStartBarrier, () => Number.NaN,
   );
   assert(unavailableClock.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "invalid worker clock reached provider");
@@ -314,7 +346,7 @@ async function run(): Promise<void> {
     identity: { ...workerIdentity.identity, principal: "owner:team:project:happy-worker:environment:staging" },
   } as unknown as WorkerIdentityResolution;
   const forgedResult = await dispatchClaimedOutboxItem(
-    dispatch, forged, provider, recorderFor(async () => {}),
+    dispatch, forged, provider, recorderFor(async () => {}), testStartBarrier,
   );
   assert(forgedResult.status === "RECONCILIATION_REQUIRED" && getProviderCallCount() === 2,
     "structurally forged identity object reached provider");
@@ -449,7 +481,12 @@ async function run(): Promise<void> {
 
   let heartbeatCalls = 0;
   let outcomeCalls = 0;
-  const durableBroker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> = {
+  const durableBroker = {
+    ...attemptBrokerMethods(queuedOutbox),
+    async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      outcomeCalls += 1;
+      return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+    },
     async claimNextDispatch(input: { tenantScope: WorkerTenantScope; ownerId: string }) {
       assert(input.ownerId === "worker-instance-42", "queue claim must use the server-owned worker instance ID");
       return queuedOutbox;
@@ -501,11 +538,72 @@ async function run(): Promise<void> {
   assert(heartbeatCalls === 1 && outcomeCalls === 1 && durableProviderCalls === 1,
     "durable worker lifecycle must heartbeat and persist exactly once");
 
+  let blockedProviderCalls = 0;
+  const blockedStartRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() { return queuedOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome() { throw new Error("attempt outcome RPC must own the terminal write"); },
+      async appendReconciliationEvidence() { return "unused"; },
+      async markDispatchProviderStartIntent() { return { status: "STALE" as const }; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "blocked-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        blockedProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "blocked-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+  });
+  assert(blockedStartRun.status === "PROCESSED" &&
+    blockedStartRun.result.status === "RECONCILIATION_REQUIRED" &&
+    blockedProviderCalls === 0,
+  "provider must be unreachable when the exact dispatch attempt start intent is not committed");
+
+  let unknownIntentProviderCalls = 0;
+  const unknownIntentRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() { return queuedOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome() { throw new Error("must not use unfenced outcome persistence"); },
+      async appendReconciliationEvidence() { return "unused"; },
+      async markDispatchProviderStartIntent() { throw new Error("response lost after unknown commit state"); },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "unknown-intent-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        unknownIntentProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "unknown-intent-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+  });
+  assert(unknownIntentRun.status === "PROCESSED" &&
+    unknownIntentRun.result.status === "RECONCILIATION_REQUIRED" &&
+    unknownIntentProviderCalls === 0,
+  "a lost/unknown start-intent response must never authorize provider execution");
+
   // A slow provider call must keep renewing its lease while it is in flight.
   let slowHeartbeatCalls = 0;
   let slowOutcome: PersistedDispatchOutcome | undefined;
   const slowRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+        slowOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         slowHeartbeatCalls += 1;
@@ -544,6 +642,11 @@ async function run(): Promise<void> {
   let heartbeatFailureOutcome: PersistedDispatchOutcome | undefined;
   const heartbeatFailureRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+        heartbeatFailureOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
       async claimNextDispatch() { return queuedOutbox; },
       async heartbeatLease() {
         failingHeartbeatCalls += 1;
@@ -582,6 +685,7 @@ async function run(): Promise<void> {
   let accidentalNextClaimCalls = 0;
   const exactOutboxRun = await runNextDurableDispatch({
     broker: {
+      ...attemptBrokerMethods(exactOutbox),
       async claimNextDispatch() {
         accidentalNextClaimCalls += 1;
         throw new Error("exact task dispatch must not claim a different queue item");
@@ -620,13 +724,14 @@ async function run(): Promise<void> {
 
   let reconciliationEvidenceCalls = 0;
   const ambiguousOutbox = { ...queuedOutbox, outboxId: "outbox-ambiguous-1", idempotencyKey: "ambiguous-key-1" };
-  const ambiguousBroker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> = {
+  const ambiguousBroker = {
+    ...attemptBrokerMethods(ambiguousOutbox),
     async claimNextDispatch() { return ambiguousOutbox; },
     async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
-    async recordDispatchOutcome(input) {
+    async recordDispatchOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchOutcome"]>[0]) {
       return { ...ambiguousOutbox, status: input.status, outcome: { ...input.outcome } };
     },
-    async appendReconciliationEvidence(input) {
+    async appendReconciliationEvidence(input: Parameters<WorkerDatabaseBroker["appendReconciliationEvidence"]>[0]) {
       reconciliationEvidenceCalls += 1;
       assert(input.outboxId === ambiguousOutbox.outboxId &&
         input.idempotencyKey === ambiguousOutbox.idempotencyKey &&

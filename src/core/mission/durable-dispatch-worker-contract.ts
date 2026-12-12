@@ -6,6 +6,7 @@ import type {
   WorkerTaskLease,
   WorkerTenantScope,
 } from "./worker-database-broker";
+import { isValidDispatchAttemptFence, sameDispatchAttemptFence, type DispatchAttemptFence } from "./dispatch-attempt-runtime-gate";
 import {
   reconcileProviderDispatch,
   type ProviderStatusReader,
@@ -208,7 +209,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
  */
 export async function runNextDurableDispatch(input: {
   broker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> &
-    Partial<Pick<WorkerDatabaseBroker, "claimDispatch">>;
+    Partial<Pick<WorkerDatabaseBroker, "claimDispatch" | "claimDispatchAttempt" | "markDispatchProviderStartIntent" | "heartbeatDispatchAttempt" | "recordDispatchAttemptOutcome">>;
   tenantScope: WorkerTenantScope;
   ownerId: string;
   leaseMilliseconds: number;
@@ -312,6 +313,64 @@ export async function runNextDurableDispatch(input: {
     }
   }
 
+  const attemptOperations = input.broker;
+  if (!attemptOperations.claimDispatchAttempt ||
+      !attemptOperations.markDispatchProviderStartIntent ||
+      !attemptOperations.heartbeatDispatchAttempt ||
+      !attemptOperations.recordDispatchAttemptOutcome) {
+    return { status: "CLAIM_FAILED", outboxId: outbox.outboxId };
+  }
+
+  let attemptFence: DispatchAttemptFence;
+  try {
+    const attemptClaim = await attemptOperations.claimDispatchAttempt({
+      tenantScope: input.tenantScope,
+      outboxId: outbox.outboxId,
+      ownerId: input.ownerId,
+      leaseMilliseconds: input.leaseMilliseconds,
+    });
+    if (attemptClaim.status !== "ACQUIRED") {
+      return {
+        status: "PROCESSED",
+        outboxId: outbox.outboxId,
+        result: {
+          status: "RECONCILIATION_REQUIRED",
+          reason: attemptClaim.status === "BUSY"
+            ? "DISPATCH_ATTEMPT_BUSY"
+            : attemptClaim.status === "RECONCILIATION_ONLY"
+              ? "DISPATCH_ATTEMPT_REQUIRES_RECONCILIATION"
+              : "DISPATCH_ATTEMPT_CLAIM_DENIED",
+        },
+      };
+    }
+    attemptFence = attemptClaim.fence;
+    if (!isValidDispatchAttemptFence(attemptFence, { outboxId: outbox.outboxId, ownerId: input.ownerId })) {
+      return { status: "CLAIM_FAILED", outboxId: outbox.outboxId };
+    }
+  } catch {
+    return { status: "CLAIM_FAILED", outboxId: outbox.outboxId };
+  }
+
+  let providerStartCommitted = false;
+  const commitProviderStartIntent = async (): Promise<boolean> => {
+    try {
+      const intent = await attemptOperations.markDispatchProviderStartIntent!({
+        tenantScope: input.tenantScope,
+        fence: attemptFence,
+        providerId: input.provider.providerId,
+      });
+      if (intent.status !== "COMMITTED" ||
+          !isValidDispatchAttemptFence(intent.fence, { outboxId: outbox.outboxId, ownerId: input.ownerId }) ||
+          !sameDispatchAttemptFence(attemptFence, intent.fence)) return false;
+      providerStartCommitted = true;
+      return true;
+    } catch {
+      // A lost RPC response may follow a committed transaction. Do not call
+      // the provider; the durable start marker makes later claims reconcile.
+      return false;
+    }
+  };
+
   const dispatch: ClaimedDispatch = {
     outboxId: outbox.outboxId,
     idempotencyKey: outbox.idempotencyKey,
@@ -323,9 +382,9 @@ export async function runNextDurableDispatch(input: {
   };
   const recorder: DispatchOutcomeRecorder = {
     async recordOnce(item, outcome) {
-      await input.broker.recordDispatchOutcome({
+      await attemptOperations.recordDispatchAttemptOutcome!({
         tenantScope: input.tenantScope,
-        outboxId: item.outboxId,
+        fence: attemptFence,
         leaseId: item.leaseId,
         ownerId: item.ownerId,
         fencingToken: item.fencingToken,
@@ -356,7 +415,14 @@ export async function runNextDurableDispatch(input: {
           ownerId: input.ownerId,
           fencingToken: outbox.fencingToken,
           leaseMilliseconds: input.leaseMilliseconds,
-        }).then(() => undefined).catch(() => {
+        }).then(async () => {
+          const attemptHeartbeat = await attemptOperations.heartbeatDispatchAttempt!({
+            tenantScope: input.tenantScope,
+            fence: attemptFence,
+            leaseMilliseconds: input.leaseMilliseconds,
+          });
+          if (attemptHeartbeat.status !== "RECORDED") heartbeatFailed = true;
+        }).catch(() => {
           heartbeatFailed = true;
         }).finally(() => {
           heartbeatInFlight = null;
@@ -396,6 +462,7 @@ export async function runNextDurableDispatch(input: {
       dispatch,
       leaseRenewingProvider,
       recorder,
+      commitProviderStartIntent,
       input.now,
     );
   } catch {
@@ -405,11 +472,11 @@ export async function runNextDurableDispatch(input: {
   // Identity/capability/provider-contract rejection happens before a provider
   // call. Persist that terminal routing decision so DISPATCHED rows do not
   // remain indefinitely ambiguous merely because the worker could not start.
-  if (result.status === "RECONCILIATION_REQUIRED") {
+  if (result.status === "RECONCILIATION_REQUIRED" && providerStartCommitted) {
     try {
-      await input.broker.recordDispatchOutcome({
+      await attemptOperations.recordDispatchAttemptOutcome!({
         tenantScope: input.tenantScope,
-        outboxId: outbox.outboxId,
+        fence: attemptFence,
         leaseId: outbox.leaseId,
         ownerId: input.ownerId,
         fencingToken: outbox.fencingToken,
@@ -476,6 +543,7 @@ export async function dispatchWithTrustedWorkerIdentity(
   dispatch: ClaimedDispatch,
   provider: IdempotentDispatchProvider,
   recorder: DispatchOutcomeRecorder,
+  beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
 ): Promise<DispatchWorkerResult> {
   let identity: WorkerIdentityResolution;
@@ -484,7 +552,7 @@ export async function dispatchWithTrustedWorkerIdentity(
   } catch {
     return { status: "RECONCILIATION_REQUIRED", reason: "TRUSTED_WORKER_IDENTITY_UNAVAILABLE" };
   }
-  return dispatchClaimedOutboxItem(dispatch, identity, provider, recorder, now);
+  return dispatchClaimedOutboxItem(dispatch, identity, provider, recorder, beforeProviderCall, now);
 }
 
 /**
@@ -498,6 +566,7 @@ export async function dispatchClaimedOutboxItem(
   workerIdentity: WorkerIdentityResolution,
   provider: IdempotentDispatchProvider,
   recorder: DispatchOutcomeRecorder,
+  beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
 ): Promise<DispatchWorkerResult> {
   if (
@@ -550,6 +619,14 @@ export async function dispatchClaimedOutboxItem(
 
   if (typeof provider.providerId !== "string" || !provider.providerId.trim() || provider.supportsIdempotencyKeys !== true) {
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_IDEMPOTENCY_NOT_GUARANTEED" };
+  }
+
+  try {
+    if (!(await beforeProviderCall())) {
+      return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_NOT_COMMITTED; PROVIDER_NOT_CALLED" };
+    }
+  } catch {
+    return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_UNKNOWN; PROVIDER_NOT_CALLED" };
   }
 
   let outcome: PersistedDispatchOutcome;

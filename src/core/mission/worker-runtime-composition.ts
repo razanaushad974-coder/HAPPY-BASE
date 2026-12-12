@@ -88,6 +88,22 @@ function createAuthorizedBroker(
       await authorize("record_dispatch_outcome");
       return rawBroker.recordDispatchOutcome(input);
     },
+    claimDispatchAttempt: async (input: Parameters<WorkerDatabaseBroker["claimDispatchAttempt"]>[0]) => {
+      await authorize("claim_dispatch_attempt");
+      return rawBroker.claimDispatchAttempt(input);
+    },
+    markDispatchProviderStartIntent: async (input: Parameters<WorkerDatabaseBroker["markDispatchProviderStartIntent"]>[0]) => {
+      await authorize("mark_dispatch_provider_start_intent");
+      return rawBroker.markDispatchProviderStartIntent(input);
+    },
+    heartbeatDispatchAttempt: async (input: Parameters<WorkerDatabaseBroker["heartbeatDispatchAttempt"]>[0]) => {
+      await authorize("heartbeat_dispatch_attempt");
+      return rawBroker.heartbeatDispatchAttempt(input);
+    },
+    recordDispatchAttemptOutcome: async (input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) => {
+      await authorize("record_dispatch_attempt_outcome");
+      return rawBroker.recordDispatchAttemptOutcome(input);
+    },
     appendReconciliationEvidence: async (input: Parameters<WorkerDatabaseBroker["appendReconciliationEvidence"]>[0]) => {
       await authorize("append_reconciliation_evidence");
       return rawBroker.appendReconciliationEvidence(input);
