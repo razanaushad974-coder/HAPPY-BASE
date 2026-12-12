@@ -59,7 +59,8 @@ function isJsonValue(
   depth = 0,
   budget = { remaining: 20_000 },
 ): boolean {
-  budget.remaining -= 1;
+  try {
+    budget.remaining -= 1;
   if (budget.remaining < 0 || depth > 64) return false;
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
@@ -90,8 +91,11 @@ function isJsonValue(
       }
     }
   }
-  ancestors.delete(value);
-  return valid;
+    ancestors.delete(value);
+    return valid;
+  } catch {
+    return false;
+  }
 }
 
 function validClaim(input: DispatchAttemptClaim): boolean {
@@ -105,7 +109,8 @@ function validClaim(input: DispatchAttemptClaim): boolean {
 }
 
 function validAttempt(attempt: DispatchAttempt): boolean {
-  return typeof attempt.outboxId === "string" && attempt.outboxId.trim().length > 0 &&
+  try {
+    return typeof attempt.outboxId === "string" && attempt.outboxId.trim().length > 0 &&
     Number.isSafeInteger(attempt.epoch) && attempt.epoch > 0 &&
     typeof attempt.claimToken === "string" && attempt.claimToken.trim().length > 0 &&
     typeof attempt.ownerId === "string" && attempt.ownerId.trim().length > 0 &&
@@ -123,6 +128,9 @@ function validAttempt(attempt: DispatchAttempt): boolean {
       ? attempt.outcome !== null && typeof attempt.outcome === "object" &&
         !Array.isArray(attempt.outcome) && isJsonValue(attempt.outcome)
       : attempt.outcome === null);
+  } catch {
+    return false;
+  }
 }
 
 function cloneAndFreezeJson<T>(
