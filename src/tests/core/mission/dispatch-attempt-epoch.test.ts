@@ -161,6 +161,28 @@ function run(): void {
   assert(rejectedCyclicOutcome.status === "INVALID_TRANSITION",
     "cyclic non-JSON outcome must be rejected");
 
+  const hostileOutcome = new Proxy({}, {
+    getPrototypeOf() { throw new Error("hostile proxy trap"); },
+  });
+  const rejectedHostileOutcome = completeDispatchAttempt(
+    heartbeat.attempt,
+    { epoch: 2, claimToken: "token-b", ownerId: "worker-b" },
+    15_700,
+    "COMPLETED",
+    hostileOutcome,
+  );
+  assert(rejectedHostileOutcome.status === "INVALID_TRANSITION",
+    "hostile proxy outcome must fail closed without escaping an exception");
+
+  const hostilePersistedAttempt = new Proxy(attempt1, {
+    get() { throw new Error("hostile persisted state getter"); },
+  });
+  assert(claimDispatchAttempt(
+    hostilePersistedAttempt,
+    claim("worker-z", "token-z", 20_000),
+  ).status === "INVALID_INPUT",
+  "hostile persisted attempt must fail closed without escaping an exception");
+
   console.log("Dispatch attempt epoch state-machine tests: PASS");
 }
 
