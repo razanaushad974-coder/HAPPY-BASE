@@ -457,6 +457,8 @@ set search_path = pg_catalog
 as $heartbeat_attempt$
 declare
   v_actor uuid;
+  v_mission jsonb;
+  v_task jsonb;
   v_outbox public.happy_execution_dispatch_outbox%rowtype;
   v_lease public.happy_mission_task_leases%rowtype;
   v_attempt private.happy_dispatch_attempts%rowtype;
@@ -477,6 +479,21 @@ begin
    where o.organization_id = p_organization_id and o.workspace_id = p_workspace_id
      and o.user_id = v_actor and o.outbox_id = p_outbox_id;
   if not found then return query select 'DENIED'; return; end if;
+  select r.data into v_mission from public.happy_tenant_records r
+   where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
+     and r.user_id = v_actor and r.entity_type = 'MISSION'
+     and r.record_id = v_outbox.mission_id for update;
+  if not found or coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
+    return query select 'DENIED'; return;
+  end if;
+  select r.data into v_task from public.happy_tenant_records r
+   where r.organization_id = p_organization_id and r.workspace_id = p_workspace_id
+     and r.user_id = v_actor and r.entity_type = 'TASK'
+     and r.record_id = v_outbox.task_id for update;
+  if not found or v_task->>'missionId' is distinct from v_outbox.mission_id
+     or v_task->>'status' <> 'RUNNING' then
+    return query select 'DENIED'; return;
+  end if;
   select * into v_lease from public.happy_mission_task_leases l
    where l.organization_id = p_organization_id and l.workspace_id = p_workspace_id
      and l.user_id = v_actor and l.mission_id = v_outbox.mission_id
