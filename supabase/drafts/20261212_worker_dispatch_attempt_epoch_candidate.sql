@@ -623,7 +623,6 @@ do $assert_attempt_acl$
 declare
   v_allowed regprocedure[] := array[
     'private.happy_require_worker_principal(text)'::regprocedure,
-    'private.happy_require_worker_principal(text)'::regprocedure,
     'private.happy_worker_list_authorized_tenant_scopes()'::regprocedure,
     'private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)'::regprocedure,
     'private.happy_worker_enqueue_mission_dispatch(uuid,uuid,uuid,uuid,text,text,uuid,text,bigint,text,text,text,text,text,jsonb)'::regprocedure,
