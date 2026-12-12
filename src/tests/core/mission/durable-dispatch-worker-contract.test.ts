@@ -564,6 +564,34 @@ async function run(): Promise<void> {
     blockedProviderCalls === 0,
   "provider must be unreachable when the exact dispatch attempt start intent is not committed");
 
+  let unknownIntentProviderCalls = 0;
+  const unknownIntentRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() { return queuedOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome() { throw new Error("must not use unfenced outcome persistence"); },
+      async appendReconciliationEvidence() { return "unused"; },
+      async markDispatchProviderStartIntent() { throw new Error("response lost after unknown commit state"); },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "unknown-intent-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        unknownIntentProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "unknown-intent-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+  });
+  assert(unknownIntentRun.status === "PROCESSED" &&
+    unknownIntentRun.result.status === "RECONCILIATION_REQUIRED" &&
+    unknownIntentProviderCalls === 0,
+  "a lost/unknown start-intent response must never authorize provider execution");
+
   // A slow provider call must keep renewing its lease while it is in flight.
   let slowHeartbeatCalls = 0;
   let slowOutcome: PersistedDispatchOutcome | undefined;
