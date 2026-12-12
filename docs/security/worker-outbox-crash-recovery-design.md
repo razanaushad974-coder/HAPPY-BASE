@@ -6,11 +6,11 @@
 
 ## Why this is required
 
-The current worker creates a fresh random `ownerId` for each `runOneReadyTask` and `runOnePendingDispatch` call. The current `happy_worker_claim_next_dispatch_outbox` RPC selects only a lease whose `owner_id = p_owner_id` and whose `expires_at > clock_timestamp()`.
+The current AWS ECS worker now creates one random immutable `ownerId` per worker process and reuses it for both `runOneReadyTask` and `runOnePendingDispatch`. This fixes the earlier same-process mismatch where separate random IDs prevented a worker from claiming the outbox it had just created. The current `happy_worker_claim_next_dispatch_outbox` RPC still selects only a lease whose `owner_id = p_owner_id` and whose `expires_at > clock_timestamp()`.
 
 If a worker commits a PENDING outbox row and exits before claiming it for dispatch, a restarted process has a different owner ID and cannot claim the row. After lease expiry, the RPC still excludes it. The task-claim RPC rejects a RUNNING task when an outbox exists, requiring reconciliation. The result is durable intent with no safe path to a new dispatcher.
 
-A stable process ID helps within one process lifetime but does not solve process restart. Simply dropping the owner predicate or expiry check is unsafe: an old process could still dispatch or record an outcome after a replacement takes over.
+Stable process identity solves only same-process ownership reuse; it does not solve process restart or expired-lease takeover. Simply dropping the owner predicate or expiry check is unsafe: an old process could still dispatch or record an outcome after a replacement takes over.
 
 ## Required design: separate task lease from dispatch-attempt lease
 
