@@ -110,6 +110,17 @@ if [[ "$s3" == RECOVERED && "$s4" == BUSY ]]; then token="$t3"; elif [[ "$s4" ==
 revoked="$(local_sql -At -c "select (revoked_at is not null)::text from private.happy_dispatch_recovery_capabilities where capability_digest=extensions.digest(convert_to('$expired_token','UTF8'),'sha256')")"
 [[ "$revoked" == true ]] || { echo "Expired capability not revoked" >&2; exit 1; }
 
+# A valid database LOGIN cannot borrow another principal or cross its exact
+# organization/workspace/user grant boundary, even with a live capability.
+set +e
+worker_sql -c "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('44444444-4444-4444-8444-444444444444','$org','$workspace','$user','$outbox','$token','model-b-test-provider')" >"$tmp/wrong-principal.out" 2>"$tmp/wrong-principal.err"
+wrong_principal_exit=$?
+worker_sql -c "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','55555555-5555-4555-8555-555555555555','$outbox','$token','model-b-test-provider')" >"$tmp/wrong-tenant.out" 2>"$tmp/wrong-tenant.err"
+wrong_tenant_exit=$?
+set -e
+[[ "$wrong_principal_exit" -ne 0 ]] || { echo "Wrong worker principal was accepted" >&2; exit 1; }
+[[ "$wrong_tenant_exit" -ne 0 ]] || { echo "Cross-user tenant scope was accepted" >&2; exit 1; }
+
 mark_start() {
  psql "$worker_url" -XAt -c "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','$user','$outbox','$token','model-b-test-provider')" >"$1"
 }
