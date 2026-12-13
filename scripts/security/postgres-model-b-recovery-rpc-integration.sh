@@ -58,7 +58,7 @@ update public.happy_mission_task_leases set expires_at=clock_timestamp()-interva
  where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user'
  and mission_id=:'mission' and task_id=:'task' and lease_id=(select lease_id from public.happy_execution_dispatch_outbox where outbox_id=:'outbox');
 insert into private.happy_dispatch_attempts(organization_id,workspace_id,user_id,outbox_id,attempt_id,epoch,claim_token,owner_id,expires_at)
-values (:'org',:'workspace',:'user',:'outbox',gen_random_uuid(),1,gen_random_uuid()::text,'original-worker-instance',clock_timestamp()-interval '1 minute');
+values (:'org',:'workspace',:'user',:'outbox',gen_random_uuid(),1,gen_random_uuid(),'original-worker-instance',clock_timestamp()-interval '1 minute');
 SQL
 
 issue() {
