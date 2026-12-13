@@ -64,6 +64,7 @@ create policy happy_tenant_records_mission_graph_owner_select
   for select to happy_mission_graph_rpc_owner
   using (
     user_id = private.happy_current_authenticated_user_id()
+    and entity_type in ('MISSION','TASK','VERIFICATION_REQUEST','VERIFICATION','EVIDENCE')
     and public.happy_has_active_tenant_scope(organization_id, workspace_id)
   );
 
@@ -74,6 +75,7 @@ create policy happy_tenant_records_mission_graph_owner_insert
   for insert to happy_mission_graph_rpc_owner
   with check (
     user_id = private.happy_current_authenticated_user_id()
+    and entity_type in ('MISSION','TASK')
     and version = 1
     and public.happy_has_active_tenant_scope(organization_id, workspace_id)
   );
@@ -85,10 +87,12 @@ create policy happy_tenant_records_mission_graph_owner_update
   for update to happy_mission_graph_rpc_owner
   using (
     user_id = private.happy_current_authenticated_user_id()
+    and entity_type in ('MISSION','TASK')
     and public.happy_has_active_tenant_scope(organization_id, workspace_id)
   )
   with check (
     user_id = private.happy_current_authenticated_user_id()
+    and entity_type in ('MISSION','TASK')
     and public.happy_has_active_tenant_scope(organization_id, workspace_id)
   );
 
