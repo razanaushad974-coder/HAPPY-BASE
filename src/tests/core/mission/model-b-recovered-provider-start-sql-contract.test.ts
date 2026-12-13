@@ -19,7 +19,7 @@ assert.match(sql, /select \* into v_cap[\s\S]*for update/i);
 assert.match(sql, /set provider_started_at=clock_timestamp\(\)/i);
 assert.match(sql, /set consumed_at=clock_timestamp\(\)/i);
 assert.match(sql, /return query select 'COMMITTED'/i);
-assert.match(sql, /only response that permits a provider[\\s\\S]*call/i);
+assert.match(sql, /only response that permits a provider[\s\S]*call/i);
 assert.doesNotMatch(sql, /update public\.happy_mission_task_leases|update public\.happy_execution_dispatch_outbox/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
 assert.match(sql, /v_count <> 25/i);
