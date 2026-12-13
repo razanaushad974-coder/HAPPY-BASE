@@ -450,6 +450,9 @@ begin
       raise exception 'PASSED_VERIFICATION_REQUIRED' using errcode = '42501';
     end if;
 
+    -- Verification request/result/evidence records are immutable through the
+    -- generic tenant RPCs. Read them without row locks: the mission RPC owner
+    -- intentionally has UPDATE RLS only for MISSION/TASK rows.
     select * into v_request
       from public.happy_tenant_records
      where organization_id = p_organization_id
@@ -457,10 +460,7 @@ begin
        and user_id = v_actor
        and entity_type = 'VERIFICATION_REQUEST'
        and record_id = p_verification_request_id
-     for share;
-    raise notice 'VERIFY DEBUG request=% actor=% mission=% task=% found=% request_mission=% request_task=%',
-      p_verification_request_id, v_actor, p_mission_id, p_task_id, found,
-      v_request.data->>'missionId', v_request.data->>'taskId';
+     ;
     if not found
        or v_request.data->>'missionId' is distinct from p_mission_id
        or v_request.data->>'taskId' is distinct from p_task_id then
@@ -474,7 +474,7 @@ begin
        and user_id = v_actor
        and entity_type = 'VERIFICATION'
        and record_id = p_verification_request_id
-     for share;
+     ;
     if not found
        or v_verification.data->>'requestId' is distinct from p_verification_request_id
        or v_verification.data->>'status' is distinct from 'PASSED'
@@ -493,7 +493,7 @@ begin
          and user_id = v_actor
          and entity_type = 'EVIDENCE'
          and record_id = v_evidence_id
-       for share;
+       ;
       if not found
          or v_evidence.data->>'verificationRequestId' is distinct from p_verification_request_id
          or v_evidence.data->>'missionId' is distinct from p_mission_id
