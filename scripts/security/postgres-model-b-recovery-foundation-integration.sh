@@ -247,3 +247,4 @@ select 'MODEL_B_RECOVERY_FOUNDATION_SCHEMA_AND_ACL: PASS';
 SQL
 
 echo "Model B immutable epoch and capability foundation PostgreSQL 17 integration: PASS"
+bash "$ROOT_DIR/scripts/security/postgres-model-b-recovery-rpc-integration.sh"
