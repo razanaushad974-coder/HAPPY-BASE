@@ -18,7 +18,7 @@ assert.match(sql, /v_head\.expires_at > clock_timestamp\(\)[\s\S]*'BUSY'/i);
 assert.match(sql, /v_head\.provider_started_at is not null or v_head\.outcome_status is not null[\s\S]*'RECONCILIATION_REQUIRED'/i);
 assert.match(sql, /if not found then[\s\S]*'RECONCILIATION_REQUIRED'/i);
 assert.match(sql, /update private\.happy_dispatch_recovery_capabilities[\s\S]*revoked_at = v_now/i);
-assert.match(sql, /v_token := replace\(gen_random_uuid\(\)::text, '-',''\)/i);
+assert.match(sql, /v_token := replace\\(gen_random_uuid\\(\\)::text, '-',\\s*''\\)/i);
 assert.match(sql, /extensions\.digest\(convert_to\(v_token, 'UTF8'\), 'sha256'\)/i);
 assert.match(sql, /owner_id = session_user::text/i);
 assert.match(sql, /epoch = a\.epoch \+ 1/i);
