@@ -3,6 +3,10 @@ set -euo pipefail
 trap 'rc=$?; printf "ERROR: Model B recovery foundation integration line %s failed (exit %s): %s\\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ -z "${DB_URL:-}" ]]; then
+  command -v supabase >/dev/null 2>&1 || { echo "Supabase CLI is required to discover the disposable local DB URL." >&2; exit 1; }
+  eval "$(supabase status --output env)"
+fi
 : "${DB_URL:?DB_URL must point to the disposable local Supabase database}"
 psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
 
