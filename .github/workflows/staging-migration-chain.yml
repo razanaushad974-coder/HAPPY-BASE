@@ -59,6 +59,8 @@ jobs:
 
       - name: Validate migration generator shell syntax
         run: bash -n scripts/security/generate-staging-migration-chain.sh
+      - name: Validate atomic mission graph harness shell syntax
+        run: bash -n scripts/security/supabase-local-atomic-mission-graph-integration.sh
 
       - name: Generate three additive ledger migrations through Supabase CLI
         run: bash scripts/security/generate-staging-migration-chain.sh
