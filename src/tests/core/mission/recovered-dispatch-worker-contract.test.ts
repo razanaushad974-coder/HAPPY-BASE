@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import {
+  runNextRecoveredDispatch,
+  type IdempotentDispatchProvider,
+} from "../../../core/mission/durable-dispatch-worker-contract";
+import {
+  TrustedWorkerIdentityProvider,
+  type VerifiedWorkerCredentialClaims,
+} from "../../../core/mission/trusted-worker-identity";
+import type { WorkerDatabaseBroker, WorkerTenantScope } from "../../../core/mission/worker-database-broker";
+import type { DispatchAttemptFence } from "../../../core/mission/dispatch-attempt-runtime-gate";
+
+const now = 1_800_000_000;
+const claims: VerifiedWorkerCredentialClaims = {
+  issuer: "https://issuer.example.test",
+  subject: "owner:project:environment:recovery-worker",
+  audience: "happy-worker-broker",
+  issuedAt: now - 10,
+  notBefore: now - 10,
+  expiresAt: now + 300,
+  tokenId: "recovery-worker-token",
+  environment: "staging",
+  capabilities: ["API"],
+};
+const identityProvider = new TrustedWorkerIdentityProvider(
+  { getCredential: async () => "opaque-platform-credential" },
+  { verifyCredential: async () => claims },
+  {
+    issuer: claims.issuer,
+    audience: claims.audience,
+    environment: claims.environment,
+    allowedSubjects: [claims.subject],
+    allowedCapabilities: ["API"],
+    maxCredentialLifetimeSeconds: 600,
+  },
+  () => now * 1000,
+);
+
+const tenantScope: WorkerTenantScope = {
+  workerPrincipalId: "principal-1",
+  organizationId: "org-1",
+  workspaceId: "workspace-1",
+  userId: "user-1",
+};
+const fence: DispatchAttemptFence = Object.freeze({
+  outboxId: "outbox-1",
+  attemptId: "attempt-2",
+  epoch: 2,
+  claimToken: "claim-token-2",
+  ownerId: "happy_worker_staging_login",
+  expiresAt: new Date((now + 60) * 1000).toISOString(),
+});
+const capability = Object.freeze({
+  token: "a".repeat(64),
+  expiresAt: new Date((now + 300) * 1000).toISOString(),
+});
+const candidate = Object.freeze({
+  status: "RECOVERY_CANDIDATE" as const,
+  outboxId: "outbox-1",
+  missionId: "mission-1",
+  taskId: "task-1",
+  executionRequestId: "request-1",
+  leaseId: "original-lease-1",
+  fencingToken: 9,
+  attemptEpoch: 1,
+  attemptExpiresAt: new Date((now - 10) * 1000).toISOString(),
+  idempotencyKey: "happy-dispatch:v1:recovery-test",
+  payloadDigest: "sha256:" + "b".repeat(64),
+  request: Object.freeze({
+    id: "request-1",
+    missionId: "mission-1",
+    taskId: "task-1",
+    capability: "API" as const,
+    action: "POST",
+    input: Object.freeze({ path: "/resource" }),
+    requiresApproval: true as const,
+    approved: true as const,
+    risk: "HIGH" as const,
+    createdAt: new Date((now - 100) * 1000).toISOString(),
+  }),
+});
+
+async function run() {
+  const order: string[] = [];
+  let providerCalls = 0;
+  let outcomes = 0;
+  let startStatus: "COMMITTED" | "DENIED" = "COMMITTED";
+  const provider: IdempotentDispatchProvider = {
+    providerId: "provider-1",
+    supportsIdempotencyKeys: true,
+    async dispatch(request, options) {
+      order.push("provider");
+      providerCalls += 1;
+      assert(request.id === "request-1" && options.outboxId === "outbox-1",
+        "recovered provider call must use the persisted request and outbox");
+      return {
+        kind: "ACKNOWLEDGED",
+        provider: "provider-1",
+        providerRequestId: "provider-request-1",
+        response: { accepted: true },
+      };
+    },
+  };
+  const broker = {
+    async listRecoverableDispatches(input: { tenantScope: WorkerTenantScope; limit: number }) {
+      assert(input.limit === 20, "recovery discovery must use a bounded default page");
+      order.push("discover");
+      return [candidate];
+    },
+    async recoverDispatchAttempt(input: { tenantScope: WorkerTenantScope; outboxId: string; leaseMilliseconds: number }) {
+      assert(input.outboxId === "outbox-1", "recovery must use the discovered outbox selector");
+      order.push("recover");
+      return { status: "RECOVERED" as const, fence, capability };
+    },
+    async markRecoveredProviderStartIntent() {
+      order.push("start-barrier");
+      return startStatus === "COMMITTED"
+        ? { status: "COMMITTED" as const, fence }
+        : { status: "DENIED" as const };
+    },
+    async heartbeatRecoveredDispatchAttempt() {
+      order.push("recovered-heartbeat");
+      return { status: "RECORDED" as const };
+    },
+    async recordRecoveredDispatchOutcome(input: { status: string }) {
+      order.push("recovered-outcome");
+      outcomes += 1;
+      assert(input.status === "ACKNOWLEDGED", "recovered outcome must persist the provider result");
+      return {} as never;
+    },
+  } as unknown as Pick<WorkerDatabaseBroker,
+    "listRecoverableDispatches" | "recoverDispatchAttempt" |
+    "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
+    "recordRecoveredDispatchOutcome">;
+
+  const result = await runNextRecoveredDispatch({
+    broker,
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    identityProvider,
+    provider,
+    now: () => now * 1000,
+  });
+  assert(result.status === "PROCESSED" && result.result.status === "RECORDED" &&
+    result.result.outcome === "ACKNOWLEDGED",
+    "recovered dispatch must record the provider outcome behind the DB start barrier");
+  assert(providerCalls === 1 && outcomes === 1,
+    "recovered dispatch must call the provider once and persist one outcome");
+  assert(order.indexOf("start-barrier") < order.indexOf("provider") &&
+    order.indexOf("provider") < order.indexOf("recovered-outcome"),
+    "provider call must occur strictly between committed start intent and outcome persistence");
+  assert(!order.includes("original-task-lease-heartbeat"),
+    "recovery must never heartbeat or transfer the original task lease");
+
+  startStatus = "DENIED";
+  const blocked = await runNextRecoveredDispatch({
+    broker,
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    identityProvider,
+    provider,
+    now: () => now * 1000,
+  });
+  assert(blocked.status === "PROCESSED" &&
+    blocked.result.status === "RECONCILIATION_REQUIRED",
+    "uncommitted start barrier must return reconciliation-required");
+  assert(providerCalls === 1 && outcomes === 1,
+    "a denied start barrier must never invoke the provider or record a fabricated outcome");
+
+  console.log("Model B recovered dispatch worker contract: PASS");
+}
+
+void run();
