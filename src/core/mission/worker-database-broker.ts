@@ -220,15 +220,30 @@ export type DispatchRecoveryIntentResult =
   | { readonly status: "COMMITTED"; readonly fence: DispatchAttemptFence }
   | { readonly status: "ALREADY_COMMITTED" | "STALE" | "EXPIRED" | "RECONCILIATION_REQUIRED" | "DENIED" };
 
-export interface RecoverableDispatchCandidate {
-  readonly status: "RECOVERY_CANDIDATE" | "RECONCILIATION_REQUIRED" | "BUSY";
-  readonly outboxId: string;
-  readonly missionId: string;
-  readonly taskId: string;
-  readonly executionRequestId: string;
-  readonly attemptEpoch: number | null;
-  readonly attemptExpiresAt: string | null;
-}
+export type RecoverableDispatchCandidate =
+  | {
+      readonly status: "RECOVERY_CANDIDATE";
+      readonly outboxId: string;
+      readonly missionId: string;
+      readonly taskId: string;
+      readonly executionRequestId: string;
+      readonly leaseId: string;
+      readonly fencingToken: number;
+      readonly attemptEpoch: number;
+      readonly attemptExpiresAt: string;
+      readonly idempotencyKey: string;
+      readonly payloadDigest: string;
+      readonly request: ExecutionRequest;
+    }
+  | {
+      readonly status: "RECONCILIATION_REQUIRED" | "BUSY";
+      readonly outboxId: string;
+      readonly missionId: string;
+      readonly taskId: string;
+      readonly executionRequestId: string;
+      readonly attemptEpoch: number | null;
+      readonly attemptExpiresAt: string | null;
+    };
 
 /**
  * Fixed-operation broker contract. Implementations must use a dedicated
