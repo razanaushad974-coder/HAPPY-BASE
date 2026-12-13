@@ -177,7 +177,7 @@ begin
      and r.entity_type = 'MISSION'
      and r.record_id = v_outbox.mission_id
    for update;
-  if not found or v_mission->>'status' not in ('RUNNING','VERIFYING') then
+  if not found or coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
     raise exception 'MISSION_NOT_EXECUTABLE' using errcode = '55000';
   end if;
 
