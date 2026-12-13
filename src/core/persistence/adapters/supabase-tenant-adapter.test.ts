@@ -151,6 +151,15 @@ async function main(): Promise<void> {
     retryCount: 0, maxRetries: 3, requiresApproval: false,
     verificationRequired: false, createdAt: mission.createdAt, updatedAt: mission.updatedAt,
   } as MissionTask;
+  const genericMutationCallCount = calls.length;
+  await assert.rejects(() => adapter.create(scope, "MISSION", mission.id, mission));
+  await assert.rejects(() => adapter.create(scope, "TASK", task.id, task));
+  await assert.rejects(() => adapter.update(scope, "MISSION", mission.id, 1, mission));
+  await assert.rejects(() => adapter.update(scope, "TASK", task.id, 1, task));
+  await assert.rejects(() => adapter.delete(scope, "MISSION", mission.id, 1));
+  await assert.rejects(() => adapter.delete(scope, "TASK", task.id, 1));
+  assert.equal(calls.length, genericMutationCallCount, "generic mission/task writes must fail before reaching PostgREST");
+
   await adapter.createMissionGraph(scope, mission, [task]);
   const createGraphArgs = calls.find((call) => call.method === "happy_create_mission_graph")?.args[0] as Record<string, unknown>;
   assert.equal(createGraphArgs.p_organization_id, scope.organizationId);
