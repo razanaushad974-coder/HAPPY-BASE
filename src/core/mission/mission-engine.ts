@@ -279,6 +279,13 @@ export class MissionEngine {
     ) {
       missionStatus = "VERIFYING";
     }
+    else if (
+      mission.status === "BLOCKED" &&
+      failedTaskIds.length === 0 &&
+      blockedTaskIds.length === 0
+    ) {
+      missionStatus = "READY";
+    }
 
     return {
       mission: {
