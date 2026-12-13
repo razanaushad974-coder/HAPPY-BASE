@@ -45,6 +45,16 @@ function validateEntity(entityType: EntityType): void {
   if (!ENTITY_TYPES.has(entityType)) throw new TenantPersistenceError("INVALID_RECORD_DATA");
 }
 
+function validateGenericMutationEntity(entityType: EntityType): void {
+  validateEntity(entityType);
+  if (entityType === "MISSION" || entityType === "TASK") {
+    throw new TenantPersistenceError(
+      "INVALID_RECORD_DATA",
+      "MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC",
+    );
+  }
+}
+
 function mapError(error: { code?: string; message?: string } | null): never {
   const code = error?.code;
   if (code === "23505") throw new TenantPersistenceError("RECORD_ALREADY_EXISTS");
@@ -140,7 +150,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
 
   async create<T>(scope: CompleteScope, entityType: EntityType, id: string, data: T): Promise<TenantPersistedRecord<T>> {
     completeScope(scope);
-    validateEntity(entityType);
+    validateGenericMutationEntity(entityType);
     const serialized = serialize(id, data);
     const { data: row, error } = await this.client.rpc("happy_create_tenant_record", {
       p_organization_id: scope.organizationId,
@@ -155,7 +165,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
 
   async update<T>(scope: CompleteScope, entityType: EntityType, id: string, expectedVersion: number, data: T): Promise<TenantPersistedRecord<T>> {
     completeScope(scope);
-    validateEntity(entityType);
+    validateGenericMutationEntity(entityType);
     const serialized = serialize(id, data);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new TenantPersistenceError("VERSION_CONFLICT");
     const { data: row, error } = await this.client.rpc("happy_update_tenant_record", {
@@ -172,7 +182,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
 
   async delete(scope: CompleteScope, entityType: EntityType, id: string, expectedVersion: number): Promise<boolean> {
     completeScope(scope);
-    validateEntity(entityType);
+    validateGenericMutationEntity(entityType);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new TenantPersistenceError("VERSION_CONFLICT");
     const { data, error } = await this.client.rpc("happy_delete_tenant_record", {
       p_organization_id: scope.organizationId,
