@@ -37,7 +37,10 @@ returns table (
   task_id text,
   execution_request_id text,
   attempt_epoch bigint,
-  attempt_expires_at timestamptz
+  attempt_expires_at timestamptz,
+  idempotency_key text,
+  payload_digest text,
+  payload jsonb
 )
 language plpgsql
 security definer
@@ -69,7 +72,16 @@ begin
     o.task_id,
     o.execution_request_id,
     a.epoch,
-    a.expires_at
+    a.expires_at,
+    case when a.outbox_id is not null and a.provider_started_at is null
+      and a.outcome_status is null and a.expires_at <= clock_timestamp()
+      then o.idempotency_key end,
+    case when a.outbox_id is not null and a.provider_started_at is null
+      and a.outcome_status is null and a.expires_at <= clock_timestamp()
+      then o.payload_digest end,
+    case when a.outbox_id is not null and a.provider_started_at is null
+      and a.outcome_status is null and a.expires_at <= clock_timestamp()
+      then o.payload end
   from public.happy_execution_dispatch_outbox o
   join public.happy_tenant_records m
     on m.organization_id = o.organization_id
