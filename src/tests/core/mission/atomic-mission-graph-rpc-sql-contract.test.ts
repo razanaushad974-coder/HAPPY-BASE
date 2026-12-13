@@ -40,15 +40,18 @@ assert.doesNotMatch(sql, /grant execute on function public\.happy_(?:create_miss
 assert.doesNotMatch(sql, /grant .* to service_role/i);
 
 assert.match(acl, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
-assert.match(acl, /happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /happy_mission_graph_rpc_owner/i);
 assert.match(acl, /NOLOGIN[\s\S]*NOINHERIT[\s\S]*NOSUPERUSER/i);
-assert.match(acl, /alter function public\.happy_create_mission_graph[\s\S]*owner to happy_tenant_scope_rpc_owner/i);
-assert.match(acl, /alter function public\.happy_transition_mission_task_atomic[\s\S]*owner to happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /alter function public\.happy_create_mission_graph[\s\S]*owner to happy_mission_graph_rpc_owner/i);
+assert.match(acl, /alter function public\.happy_transition_mission_task_atomic[\s\S]*owner to happy_mission_graph_rpc_owner/i);
 assert.match(acl, /grant execute on function public\.happy_create_mission_graph[\s\S]*to authenticated/i);
 assert.match(acl, /grant execute on function public\.happy_transition_mission_task_atomic[\s\S]*to authenticated/i);
 assert.match(acl, /from public, anon, authenticated, service_role/i);
 assert.match(acl, /has_function_privilege\('service_role'/i);
 assert.match(acl, /has_table_privilege\('authenticated',[\s\S]*'INSERT'/i);
-assert.match(acl, /revoke create on schema public from happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /revoke create on schema public from happy_mission_graph_rpc_owner/i);
+assert.match(acl, /grant update \(data, version, updated_at\)/i);
+assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'DELETE'/i);
+assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'private\.organizations',[\s\S]*'SELECT'/i);
 
 console.log("Atomic mission graph RPC SQL + owner/ACL contract: PASS");
