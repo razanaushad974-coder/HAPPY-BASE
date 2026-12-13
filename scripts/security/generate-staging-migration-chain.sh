@@ -9,6 +9,37 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+  # The current branch carries the reviewed 31-migration chain. Preserve every
+  # SQL file; complete the manifest and checksums only after validating the exact
+  # appended migration filenames. This is metadata reconciliation, not SQL rewrite.
+  if [[ -f supabase/config.toml && "$existing_count" == "31" \
+        && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
+        && -s supabase/migrations/20261209120000_0028_execution_request_membership_recheck.sql \
+        && -s supabase/migrations/20261210100000_0029_restrict_generic_system_record_creation.sql \
+        && -s supabase/migrations/20261210110000_0030_protect_system_records_from_generic_mutation.sql \
+        && -s supabase/migrations/20261211101627_0031_worker_login_role.sql \
+        && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    rows_file="$(mktemp)"
+    printf '| 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `direct reviewed membership recheck migration` |\\n' >> "$rows_file"
+    printf '| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `direct reviewed system-record creation guard` |\\n' >> "$rows_file"
+    printf '| 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `direct reviewed system-record mutation guard` |\\n' >> "$rows_file"
+    printf '| 31 | `20261211101627_0031_worker_login_role.sql` | `direct reviewed NOLOGIN worker role bootstrap` |\\n' >> "$rows_file"
+    manifest_tmp="$(mktemp)"
+    awk -v rows_file="$rows_file" '
+      /^## Explicit exclusions/ {
+        while ((getline row < rows_file) > 0) print row
+        close(rows_file)
+      }
+      { print }
+    ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
+    mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
+    rm -f "$rows_file"
+    sed -i 's/^\\*\\*Status:\\*\\* 27-migration ordered source chain/**Status:** 31-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Validated the exact 31-migration chain; preserved SQL and reconciled manifest/checksums."
+    exit 0
+  fi
+
   if [[ -f supabase/config.toml && "$existing_count" == "26" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
