@@ -161,7 +161,7 @@ begin
    where n.nspname='private'
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
   if v_count <> 23 then
-    raise exception 'Worker RPC allowlist must contain exactly 23 functions after recovery discovery';
+    raise exception 'Worker RPC allowlist count after recovery discovery: %, expected 23', v_count;
   end if;
   if has_table_privilege('happy_worker_dispatch',
        'private.happy_dispatch_attempts','SELECT')
