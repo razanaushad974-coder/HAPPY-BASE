@@ -535,6 +535,9 @@ begin
     v_expected_mission_status := 'RUNNING';
   elsif v_verifying_count > 0 then
     v_expected_mission_status := 'VERIFYING';
+  elsif v_mission.data->>'status' = 'BLOCKED'
+        and v_failed_count = 0 and v_blocked_count = 0 then
+    v_expected_mission_status := 'READY';
   end if;
 
   if p_next_mission->>'status' is distinct from v_expected_mission_status
