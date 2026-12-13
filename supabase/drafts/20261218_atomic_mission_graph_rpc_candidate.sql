@@ -207,21 +207,14 @@ begin
         from jsonb_array_elements(p_tasks) as tasks(task)
         cross join lateral jsonb_array_elements_text(task->'dependencyIds') as deps(value)
     ),
-    walk(start_id, node_id, path, is_cycle) as (
-      select task_id, dependency_id,
-             array[task_id, dependency_id],
-             task_id = dependency_id
-        from edges
-      union all
-      select walk.start_id, edges.dependency_id,
-             walk.path || edges.dependency_id,
-             edges.dependency_id = any(walk.path)
-        from walk
-        join edges on edges.task_id = walk.node_id
-       where not walk.is_cycle
-         and cardinality(walk.path) <= v_task_count
+    reach(start_id, node_id) as (
+      select task_id, dependency_id from edges
+      union
+      select reach.start_id, edges.dependency_id
+        from reach
+        join edges on edges.task_id = reach.node_id
     )
-    select 1 from walk where is_cycle
+    select 1 from reach where start_id = node_id
   ) then
     raise exception 'MISSION_DEPENDENCY_CYCLE' using errcode = '22023';
   end if;
