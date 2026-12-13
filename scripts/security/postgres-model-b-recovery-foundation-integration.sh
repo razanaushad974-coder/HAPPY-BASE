@@ -248,4 +248,4 @@ SQL
 
 bash -n "$ROOT_DIR/scripts/security/postgres-model-b-recovery-rpc-integration.sh"
 echo "Model B immutable epoch and capability foundation PostgreSQL 17 integration: PASS"
-bash "$ROOT_DIR/scripts/security/postgres-model-b-recovery-rpc-integration.sh"
+DB_URL="$DB_URL" bash "$ROOT_DIR/scripts/security/postgres-model-b-recovery-rpc-integration.sh"
