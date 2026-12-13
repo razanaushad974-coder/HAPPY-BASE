@@ -189,7 +189,7 @@ transition_task() {
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
     -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
     -v mission_id="$mission_id" -v task_id="$task_id" \
-    -v verification_request_id="$verification_request_id" \
+    -v verification_id="$verification_id" \
     -v created_at="$created_at" -v from_status="$from_status" -v to_status="$to_status" \
     -v mission_status="$mission_status" -v progress="$progress" -v completed_json="$completed_json" \
     -v expected_mission_version="$expected_mission_version" -v expected_task_version="$expected_task_version" <<'SQL'
@@ -217,7 +217,7 @@ SELECT public.happy_transition_mission_task_atomic(
     'requiresApproval', false, 'verificationRequired', true,
     'createdAt', :'created_at', 'updatedAt', clock_timestamp()::text
   ),
-  CASE WHEN :'to_status' = 'COMPLETED' THEN :'verification_request_id' ELSE NULL END
+  NULLIF(:'verification_id','')
 );
 COMMIT;
 SQL
