@@ -458,6 +458,9 @@ begin
        and entity_type = 'VERIFICATION_REQUEST'
        and record_id = p_verification_request_id
      for share;
+    raise notice 'VERIFY DEBUG request=% actor=% mission=% task=% found=% request_mission=% request_task=%',
+      p_verification_request_id, v_actor, p_mission_id, p_task_id, found,
+      v_request.data->>'missionId', v_request.data->>'taskId';
     if not found
        or v_request.data->>'missionId' is distinct from p_mission_id
        or v_request.data->>'taskId' is distinct from p_task_id then
