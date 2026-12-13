@@ -84,7 +84,9 @@ async function run() {
   const order: string[] = [];
   let providerCalls = 0;
   let outcomes = 0;
-  let startStatus: "COMMITTED" | "DENIED" = "COMMITTED";
+  let startStatus: "COMMITTED" | "DENIED" | "ALREADY_COMMITTED" = "COMMITTED";
+  let loseStartAcknowledgement = false;
+  let failOutcomePersistence = false;
   const provider: IdempotentDispatchProvider = {
     providerId: "provider-1",
     supportsIdempotencyKeys: true,
@@ -114,9 +116,10 @@ async function run() {
     },
     async markRecoveredProviderStartIntent() {
       order.push("start-barrier");
-      return startStatus === "COMMITTED"
-        ? { status: "COMMITTED" as const, fence }
-        : { status: "DENIED" as const };
+      if (loseStartAcknowledgement) throw new Error("START_INTENT_ACKNOWLEDGEMENT_LOST");
+      if (startStatus === "COMMITTED") return { status: "COMMITTED" as const, fence };
+      if (startStatus === "ALREADY_COMMITTED") return { status: "ALREADY_COMMITTED" as const };
+      return { status: "DENIED" as const };
     },
     async heartbeatRecoveredDispatchAttempt() {
       order.push("recovered-heartbeat");
@@ -124,8 +127,9 @@ async function run() {
     },
     async recordRecoveredDispatchOutcome(input: { status: string }) {
       order.push("recovered-outcome");
-      outcomes += 1;
       assert(input.status === "ACKNOWLEDGED", "recovered outcome must persist the provider result");
+      if (failOutcomePersistence) throw new Error("OUTCOME_ACKNOWLEDGEMENT_LOST");
+      outcomes += 1;
       return {} as never;
     },
   } as unknown as Pick<WorkerDatabaseBroker,
@@ -166,6 +170,56 @@ async function run() {
     "uncommitted start barrier must return reconciliation-required");
   assert(providerCalls === 1 && outcomes === 1,
     "a denied start barrier must never invoke the provider or record a fabricated outcome");
+
+  // An already-committed start barrier is deliberately non-authorizing.
+  startStatus = "ALREADY_COMMITTED";
+  const alreadyStarted = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(alreadyStarted.status === "PROCESSED" &&
+    alreadyStarted.result.status === "RECONCILIATION_REQUIRED",
+    "ALREADY_COMMITTED must require reconciliation and never authorize a provider replay");
+  assert(providerCalls === 1 && outcomes === 1,
+    "a previously committed start barrier must not call the provider again");
+
+  // A lost start-intent acknowledgement is ambiguous: the provider is not called.
+  startStatus = "COMMITTED";
+  loseStartAcknowledgement = true;
+  const lostStartAck = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(lostStartAck.status === "PROCESSED" &&
+    lostStartAck.result.status === "RECONCILIATION_REQUIRED",
+    "a lost start-intent acknowledgement must stop before the provider call");
+  assert(providerCalls === 1 && outcomes === 1,
+    "unknown start-intent commit state must never trigger provider execution");
+
+  // Once the provider may have acted, failed outcome persistence must not replay it.
+  loseStartAcknowledgement = false;
+  failOutcomePersistence = true;
+  const persistenceFailure = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(persistenceFailure.status === "PROCESSED" &&
+    persistenceFailure.result.status === "OUTCOME_PERSISTENCE_FAILED",
+    "outcome persistence failure must explicitly require reconciliation");
+  assert(providerCalls === 2 && outcomes === 1,
+    "provider result persistence failure must not be represented as a recorded outcome");
+
+  failOutcomePersistence = false;
+  startStatus = "ALREADY_COMMITTED";
+  const afterPersistenceFailure = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(afterPersistenceFailure.status === "PROCESSED" &&
+    afterPersistenceFailure.result.status === "RECONCILIATION_REQUIRED",
+    "a subsequent poll after an uncertain provider result must remain reconciliation-only");
+  assert(providerCalls === 2 && outcomes === 1,
+    "a subsequent poll must never replay a provider call whose outcome was not persisted");
 
   console.log("Model B recovered dispatch worker contract: PASS");
 }
