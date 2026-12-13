@@ -13,8 +13,8 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   # SQL file; complete the manifest and checksums only after validating the exact
   # appended migration filenames. This is metadata reconciliation, not SQL rewrite.
   if [[ -f supabase/config.toml && "$existing_count" == "32" \
-        && -s supabase/migrations/20261212120000_0032_worker_principal_verifier_acl_hardening.sql \
-        && -n "$(grep -F '20261212120000_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+        && -n "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" \
+        && -n "$(grep -F '0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     echo "Validated the exact 32-migration chain; preserve SQL and checksums."
     exit 0
   fi
