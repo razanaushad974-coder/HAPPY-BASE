@@ -12,6 +12,13 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   # The current branch carries the reviewed 31-migration chain. Preserve every
   # SQL file; complete the manifest and checksums only after validating the exact
   # appended migration filenames. This is metadata reconciliation, not SQL rewrite.
+  if [[ -f supabase/config.toml && "$existing_count" == "32" \
+        && -s supabase/migrations/20261212120000_0032_worker_principal_verifier_acl_hardening.sql \
+        && -n "$(grep -F '20261212120000_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    echo "Validated the exact 32-migration chain; preserve SQL and checksums."
+    exit 0
+  fi
+
   if [[ -f supabase/config.toml && "$existing_count" == "31" \
         && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
         && -s supabase/migrations/20261209120000_0028_execution_request_membership_recheck.sql \
@@ -19,6 +26,17 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
         && -s supabase/migrations/20261210110000_0030_protect_system_records_from_generic_mutation.sql \
         && -s supabase/migrations/20261211101627_0031_worker_login_role.sql \
         && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    # Append ACL hardening only after the pre-existing 31-file checksum gate passes.
+    if [[ -s supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql \
+          && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" ]]; then
+      supabase migration new "0032_worker_principal_verifier_acl_hardening"
+      hardening_file="$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)"
+      [[ -n "$hardening_file" ]] || { echo "Supabase CLI did not create migration 0032." >&2; exit 4; }
+      cp supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql "$hardening_file"
+      generated_hardening="$(basename "$hardening_file")"
+      sed -i "/^## Explicit exclusions/i | 32 | `$generated_hardening` | `20261213_worker_principal_verifier_acl_hardening.sql` |" docs/security/supabase-staging-migration-chain.md
+    fi
+
     rows_file="$(mktemp)"
     grep -Fq '20261209120000_0028_execution_request_membership_recheck.sql' docs/security/supabase-staging-migration-chain.md || printf '%s\\n' '| 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `direct reviewed membership recheck migration` |' >> "$rows_file"
     grep -Fq '20261210100000_0029_restrict_generic_system_record_creation.sql' docs/security/supabase-staging-migration-chain.md || printf '%s\\n' '| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `direct reviewed system-record creation guard` |' >> "$rows_file"
@@ -34,7 +52,8 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
     mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
     rm -f "$rows_file"
-    sed -i 's/27-migration ordered source chain/31-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    sed -i 's/27-migration ordered source chain/32-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    sed -i 's/31-migration ordered source chain/32-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Validated the exact 31-migration chain; preserved SQL and reconciled manifest/checksums."
     exit 0
