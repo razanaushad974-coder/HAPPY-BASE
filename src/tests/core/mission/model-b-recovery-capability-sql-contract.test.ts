@@ -27,7 +27,11 @@ assert.match(candidate, /for select to happy_worker_scheduler_rpc_owner/i);
 assert.match(candidate, /for insert to happy_worker_scheduler_rpc_owner/i);
 assert.match(candidate, /for update to happy_worker_scheduler_rpc_owner/i);
 assert.match(candidate, /create policy happy_worker_recovery_capability_update[\s\S]*for update to happy_worker_scheduler_rpc_owner[\s\S]*using \(\s*private\.happy_worker_tenant_scope_policy/i);
-assert.doesNotMatch(candidate, /create policy happy_worker_recovery_capability_update[\s\S]*using \([\s\S]*consumed_at is null/);
+const recoveryUpdatePolicy = candidate.match(
+  /create policy happy_worker_recovery_capability_update[\s\S]*?using \(([\s\S]*?)\)\s*with check/i,
+)?.[1];
+assert.ok(recoveryUpdatePolicy, "Recovery capability UPDATE policy must be present");
+assert.doesNotMatch(recoveryUpdatePolicy, /consumed_at\s+is\s+null/i);
 assert.match(candidate, /grant update \(consumed_at, revoked_at, updated_at\)/i);
 assert.match(candidate, /from public, anon, authenticated, service_role, happy_worker_dispatch/i);
 assert.match(candidate, /must remain inaccessible outside its RPC owner/i);
