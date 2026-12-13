@@ -20,6 +20,8 @@ assert.match(sql, /entity_type, record_id, version, data[\s\S]*'MISSION'[\s\S]*'
 assert.match(sql, /jsonb_array_elements\(p_tasks\)/i);
 assert.match(sql, /MISSION_TASK_GRAPH_MISMATCH/i);
 assert.match(sql, /MISSION_DEPENDENCY_OUTSIDE_GRAPH/i);
+assert.match(sql, /MISSION_DEPENDENCY_CYCLE/i);
+assert.match(sql, /with recursive edges\(task_id, dependency_id\)/i);
 assert.match(sql, /for update/i);
 assert.match(sql, /p_expected_mission_version/i);
 assert.match(sql, /p_expected_task_version/i);
