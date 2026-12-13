@@ -389,8 +389,8 @@ begin
     join pg_catalog.pg_namespace n on n.oid=p.pronamespace
    where n.nspname='private'
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
-  if v_count <> 27 then
-    raise exception 'Worker RPC allowlist must contain exactly 27 functions after recovered outcome';
+  if v_count <> 26 then
+    raise exception 'Worker RPC allowlist must contain exactly 26 functions after recovered outcome';
   end if;
   if not has_function_privilege('happy_worker_dispatch',
        'private.happy_worker_record_recovered_dispatch_outcome(uuid,uuid,uuid,uuid,uuid,text,text,jsonb)',
