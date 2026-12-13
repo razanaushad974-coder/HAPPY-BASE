@@ -21,6 +21,10 @@ assert.match(sql, /grant update \(outcome_status, outcome, updated_at\)[\s\S]*ha
 assert.match(sql, /set outcome_status=p_status,[\s\S]*outcome=p_outcome/i);
 assert.match(sql, /outcome_status is null/i);
 assert.match(sql, /update public\.happy_execution_dispatch_outbox/i);
+assert.match(sql, /MISSION_NOT_EXECUTABLE/i);
+assert.match(sql, /v_request\.requires_approval is distinct from true/i);
+assert.match(sql, /v_request\.risk is distinct from 'HIGH'/i);
+assert.match(sql, /v_request\.idempotency_key is distinct from v_outbox\.idempotency_key/i);
 assert.match(sql, /TASK_VERSION_CONFLICT/i);
 assert.match(sql, /EXECUTION_REQUEST_STATE_CONFLICT/i);
 assert.match(sql, /MISSION_VERSION_CONFLICT/i);
