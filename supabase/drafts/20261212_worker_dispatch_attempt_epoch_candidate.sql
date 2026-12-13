@@ -71,6 +71,7 @@ create table if not exists private.happy_dispatch_attempt_epochs (
   primary key (organization_id, workspace_id, user_id, outbox_id, epoch),
   unique (
     organization_id, workspace_id, user_id, outbox_id,
+    mission_id, task_id, execution_request_id,
     attempt_id, epoch, claim_token, owner_id,
     original_lease_id, original_fencing_token
   ),
