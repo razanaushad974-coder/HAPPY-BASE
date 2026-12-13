@@ -852,7 +852,23 @@ begin
        'private.happy_require_worker_principal(text)', 'EXECUTE')
      or has_function_privilege('service_role',
        'private.happy_require_worker_principal(text)', 'EXECUTE') then
-    raise exception 'Trusted worker principal verifier must remain private to approved definer owners';
+    raise exception 'Trusted worker principal verifier effective ACL mismatch: worker_dispatch=%, anon=%, authenticated=%, service_role=%, scheduler_owner=%, memberships=%',
+      has_function_privilege('happy_worker_dispatch',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('anon',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('authenticated',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('service_role',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('happy_worker_scheduler_rpc_owner',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      (select string_agg(member.rolname || '->' || parent.rolname, ',')
+         from pg_catalog.pg_auth_members m
+         join pg_catalog.pg_roles parent on parent.oid=m.roleid
+         join pg_catalog.pg_roles member on member.oid=m.member
+        where member.rolname in ('happy_worker_dispatch','anon','authenticated','service_role')
+          and parent.rolname in ('happy_worker_scheduler_rpc_owner','happy_worker_registry_owner'));
   end if;
   if has_function_privilege('anon', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')
      or has_function_privilege('authenticated', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')
