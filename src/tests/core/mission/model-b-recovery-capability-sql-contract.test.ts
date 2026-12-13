@@ -11,6 +11,7 @@ assert.match(candidate, /capability_digest bytea not null unique/i);
 assert.match(candidate, /octet_length\(capability_digest\) = 32/i);
 assert.doesNotMatch(candidate, /capability_token\s+text|raw_token\s+text|token_value\s+text/i);
 assert.match(candidate, /references private\.happy_dispatch_attempt_epochs[\s\S]*attempt_id, epoch, claim_token, owner_id[\s\S]*original_lease_id, original_fencing_token/i);
+assert.match(candidate, /mission_id, task_id, execution_request_id[\s\S]*references private\.happy_dispatch_attempt_epochs/i);
 assert.match(candidate, /DISPATCH_ATTEMPT_EPOCH_LEDGER_APPEND_ONLY/i);
 assert.match(candidate, /references public\.happy_execution_dispatch_outbox[\s\S]*on delete restrict/i);
 assert.match(candidate, /foreign key \(execution_request_id\)[\s\S]*references private\.execution_requests\(request_id\)[\s\S]*on delete restrict/i);
