@@ -95,6 +95,9 @@ begin
      and r.record_id = v_outbox.mission_id
    for update;
   if not found then raise exception 'MISSION_NOT_FOUND' using errcode = 'P0002'; end if;
+  if coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
+    raise exception 'MISSION_NOT_EXECUTABLE' using errcode = '55000';
+  end if;
 
   select r.data, r.version into v_task, v_task_version
     from public.happy_tenant_records r
@@ -153,6 +156,9 @@ begin
      or v_request.decided_by is null
      or v_request.decided_by in (v_request.requester_user_id,v_request.executor_user_id)
      or v_request.decided_at is null
+     or v_request.requires_approval is distinct from true
+     or v_request.risk is distinct from 'HIGH'
+     or v_request.idempotency_key is distinct from v_outbox.idempotency_key
      or v_request.status not in ('READY','RUNNING') then
     raise exception 'PERSISTED_APPROVED_EXECUTION_REQUEST_REQUIRED' using errcode = '42501';
   end if;
