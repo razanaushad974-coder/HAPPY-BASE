@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Mission, MissionTask } from "../../mission/types";
 import { SupabaseTenantPersistenceAdapter, type SupabaseTenantPersistenceClient } from "./supabase-tenant-adapter";
 
 type Row = {
@@ -66,6 +67,34 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
         rows.splice(index, 1);
         return { data: true, error: null };
       }
+      if (name === "happy_create_mission_graph") {
+        const mission = args.p_mission as { id: string };
+        const tasks = args.p_tasks as unknown[];
+        return {
+          data: {
+            mission: {
+              organization_id: args.p_organization_id,
+              workspace_id: args.p_workspace_id,
+              user_id: "user-1",
+              record_id: mission.id,
+              version: 1,
+            },
+            task_count: tasks.length,
+          },
+          error: null,
+        };
+      }
+      if (name === "happy_transition_mission_task_atomic") {
+        const missionId = String(args.p_mission_id);
+        const taskId = String(args.p_task_id);
+        return {
+          data: {
+            mission: { version: Number(args.p_expected_mission_version) + 1, data: { id: missionId } },
+            task: { version: Number(args.p_expected_task_version) + 1, data: { id: taskId, missionId } },
+          },
+          error: null,
+        };
+      }
       return { data: null, error: { code: "P0002" } };
     },
   } as unknown as SupabaseTenantPersistenceClient;
@@ -107,6 +136,40 @@ async function main(): Promise<void> {
   assert.equal(await adapter.get(scope, "MEMORY", "mem-1"), undefined);
   await assert.rejects(() => adapter.get({ ...scope, userId: "" }, "MEMORY", "mem-1"));
   await assert.rejects(() => adapter.transaction(scope, async () => "not atomic"));
+
+  const mission = {
+    id: "mission-atomic", goal: "atomic persistence", planId: "plan-1",
+    status: "READY", taskIds: ["task-atomic"], rootTaskIds: ["task-atomic"],
+    completedTaskIds: [], failedTaskIds: [], blockedTaskIds: [],
+    progressPercent: 0, createdAt: "2026-12-13T00:00:00.000Z",
+    updatedAt: "2026-12-13T00:00:00.000Z",
+  } as Mission;
+  const task = {
+    id: "task-atomic", missionId: mission.id, action: "CREATE",
+    title: "Atomic task", description: "Create task",
+    status: "PENDING", dependencyIds: [], dependentTaskIds: [], order: 1,
+    retryCount: 0, maxRetries: 3, requiresApproval: false,
+    verificationRequired: false, createdAt: mission.createdAt, updatedAt: mission.updatedAt,
+  } as MissionTask;
+  await adapter.createMissionGraph(scope, mission, [task]);
+  const createGraphArgs = calls.find((call) => call.method === "happy_create_mission_graph")?.args[0] as Record<string, unknown>;
+  assert.equal(createGraphArgs.p_organization_id, scope.organizationId);
+  assert.equal(createGraphArgs.p_workspace_id, scope.workspaceId);
+  assert.deepEqual(createGraphArgs.p_mission, mission);
+  assert.deepEqual(createGraphArgs.p_tasks, [task]);
+
+  await adapter.transitionMissionTask(scope, {
+    missionId: mission.id, taskId: task.id,
+    expectedMissionVersion: 1, expectedTaskVersion: 1,
+    nextMission: { ...mission, status: "RUNNING" },
+    nextTask: { ...task, status: "RUNNING" },
+  });
+  const transitionArgs = calls.find((call) => call.method === "happy_transition_mission_task_atomic")?.args[0] as Record<string, unknown>;
+  assert.equal(transitionArgs.p_expected_mission_version, 1);
+  assert.equal(transitionArgs.p_expected_task_version, 1);
+  assert.equal(transitionArgs.p_verification_request_id, null);
+
+  await assert.rejects(() => adapter.createMissionGraph(scope, mission, [task, task]));
   console.log("Supabase authenticated tenant persistence adapter: PASS");
 }
 
