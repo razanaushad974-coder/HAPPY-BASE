@@ -172,10 +172,12 @@ export async function runNextRecoverableDispatch(input: {
     let heartbeatFailed = false;
     let heartbeatStopped = false;
     let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
+    let wakeHeartbeat: (() => void) | undefined;
     const heartbeatInterval = Math.max(1_000, Math.floor(input.leaseMilliseconds / 3));
     const heartbeatLoop = (async () => {
       while (!heartbeatStopped) {
         await new Promise<void>((resolve) => {
+          wakeHeartbeat = resolve;
           heartbeatTimer = setTimeout(resolve, heartbeatInterval);
         });
         if (heartbeatStopped) return;
@@ -210,6 +212,7 @@ export async function runNextRecoverableDispatch(input: {
     } finally {
       heartbeatStopped = true;
       if (heartbeatTimer !== undefined) clearTimeout(heartbeatTimer);
+      wakeHeartbeat?.();
     }
     await heartbeatLoop;
     if (heartbeatFailed) {
