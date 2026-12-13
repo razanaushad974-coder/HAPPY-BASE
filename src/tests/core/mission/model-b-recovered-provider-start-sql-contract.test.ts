@@ -22,7 +22,7 @@ assert.match(sql, /return query select 'COMMITTED'/i);
 assert.match(sql, /only response that permits a provider[\s\S]*call/i);
 assert.doesNotMatch(sql, /update public\.happy_mission_task_leases|update public\.happy_execution_dispatch_outbox/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
-assert.match(sql, /v_count <> 25/i);
+assert.match(sql, /v_count <> 24/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 
 console.log("Model B recovered provider-start SQL contract: PASS");
