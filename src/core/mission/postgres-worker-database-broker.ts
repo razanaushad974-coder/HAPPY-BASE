@@ -532,8 +532,13 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         mission_id: string;
         task_id: string;
         execution_request_id: string;
+        lease_id: string;
+        fencing_token: number | string;
         attempt_epoch: number | string | null;
         attempt_expires_at: string | Date | null;
+        idempotency_key: string | null;
+        payload_digest: string | null;
+        payload: unknown;
       }>(
         "select * from private.happy_worker_list_dispatch_recovery_candidates($1,$2,$3,$4,$5)",
         [...scope, input.limit],
@@ -549,14 +554,36 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         const status = enumValue(row.candidate_status, [
           "RECOVERY_CANDIDATE", "RECONCILIATION_REQUIRED", "BUSY",
         ] as const);
+        const missionId = nonEmpty(row.mission_id, "mission_id");
+        const taskId = nonEmpty(row.task_id, "task_id");
+        const executionRequestId = nonEmpty(row.execution_request_id, "execution_request_id");
+        const attemptEpoch = row.attempt_epoch === null ? null : positiveInteger(integer(row.attempt_epoch, "attempt_epoch"), "attempt_epoch");
+        const attemptExpiresAt = row.attempt_expires_at === null ? null : iso(row.attempt_expires_at, "attempt_expires_at");
+        if (status !== "RECOVERY_CANDIDATE") {
+          return Object.freeze({ status, outboxId, missionId, taskId, executionRequestId, attemptEpoch, attemptExpiresAt });
+        }
+        if (!row.idempotency_key || !row.payload_digest || !row.payload ||
+            typeof row.payload_digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(row.payload_digest) ||
+            !row.lease_id || !row.fencing_token || attemptEpoch === null || attemptExpiresAt === null) {
+          throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+        }
+        const request = mapApprovedExecutionRequest(row.payload);
+        if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId) {
+          throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+        }
         return Object.freeze({
           status,
           outboxId,
-          missionId: nonEmpty(row.mission_id, "mission_id"),
-          taskId: nonEmpty(row.task_id, "task_id"),
-          executionRequestId: nonEmpty(row.execution_request_id, "execution_request_id"),
-          attemptEpoch: row.attempt_epoch === null ? null : positiveInteger(integer(row.attempt_epoch, "attempt_epoch"), "attempt_epoch"),
-          attemptExpiresAt: row.attempt_expires_at === null ? null : iso(row.attempt_expires_at, "attempt_expires_at"),
+          missionId,
+          taskId,
+          executionRequestId,
+          leaseId: nonEmpty(row.lease_id, "lease_id"),
+          fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
+          attemptEpoch,
+          attemptExpiresAt,
+          idempotencyKey: nonEmpty(row.idempotency_key, "idempotency_key"),
+          payloadDigest: row.payload_digest,
+          request,
         });
       }));
     });
