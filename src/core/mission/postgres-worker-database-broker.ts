@@ -600,8 +600,12 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         ownerId: nonEmpty(row.owner_id, "owner_id"),
         expiresAt: iso(row.expires_at, "expires_at"),
       });
+      const recoveryToken = nonEmpty(row.recovery_capability, "recovery_capability");
+      if (!/^[0-9a-f]{64}$/.test(recoveryToken)) {
+        throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
+      }
       const capability: DispatchRecoveryCapability = Object.freeze({
-        token: nonEmpty(row.recovery_capability, "recovery_capability"),
+        token: recoveryToken,
         expiresAt: iso(row.capability_expires_at, "capability_expires_at"),
       });
       return { status: "RECOVERED", fence, capability };
