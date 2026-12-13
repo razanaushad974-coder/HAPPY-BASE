@@ -59,6 +59,8 @@ begin
 
   v_mission_id := nullif(btrim(p_mission->>'id'), '');
   if v_mission_id is null
+     or nullif(btrim(p_mission->>'goal'), '') is null
+     or nullif(btrim(p_mission->>'planId'), '') is null
      or jsonb_typeof(p_mission->'taskIds') is distinct from 'array'
      or jsonb_typeof(p_mission->'rootTaskIds') is distinct from 'array'
      or jsonb_typeof(p_mission->'completedTaskIds') is distinct from 'array'
@@ -92,6 +94,7 @@ begin
            or nullif(btrim(task->>'id'), '') is null
            or task->>'missionId' is distinct from v_mission_id
            or task->>'status' is distinct from 'PENDING'
+           or nullif(btrim(task->>'action'), '') is null
            or task->>'action' not in (
              'UNDERSTAND','RESEARCH','CREATE','MODIFY','BUILD','TEST','REQUEST',
              'CALL','GET','POST','PUT','PATCH','DELETE','VERIFY','DEPLOY',
