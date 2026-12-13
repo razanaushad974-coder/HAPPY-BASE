@@ -47,10 +47,12 @@ create table if not exists private.happy_dispatch_recovery_capabilities (
   -- Bind authority to the immutable epoch, never merely to the mutable head.
   foreign key (
     organization_id, workspace_id, user_id, outbox_id,
+    mission_id, task_id, execution_request_id,
     attempt_id, epoch, claim_token, owner_id,
     original_lease_id, original_fencing_token
   ) references private.happy_dispatch_attempt_epochs (
     organization_id, workspace_id, user_id, outbox_id,
+    mission_id, task_id, execution_request_id,
     attempt_id, epoch, claim_token, owner_id,
     original_lease_id, original_fencing_token
   ) on delete restrict,
