@@ -112,12 +112,13 @@ drop policy if exists happy_worker_recovery_capability_update
 create policy happy_worker_recovery_capability_update
   on private.happy_dispatch_recovery_capabilities
   for update to happy_worker_scheduler_rpc_owner
+  -- UPDATE ... FOR UPDATE must still be able to lock a consumed capability
+  -- while delivering its outcome. The immutable guard trigger below rejects
+  -- every mutation once consumed/revoked, and column grants remain narrow.
   using (
     private.happy_worker_tenant_scope_policy(
       organization_id, workspace_id, user_id, 'CONTROL'
     )
-    and consumed_at is null
-    and revoked_at is null
   )
   with check (
     private.happy_worker_tenant_scope_policy(
