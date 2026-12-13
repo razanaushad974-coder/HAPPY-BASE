@@ -75,7 +75,15 @@ const session = {
           rows = [{
             candidate_status: "RECOVERY_CANDIDATE", outbox_id: "outbox-1",
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
+            lease_id: "lease-1", fencing_token: "4",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
+            idempotency_key: "idem-1", payload_digest: "sha256:" + "a".repeat(64),
+            payload: {
+              id: "request-1", missionId: "mission-1", taskId: "task-1",
+              capability: "FILE", action: "READ", input: { path: "report.txt" },
+              requiresApproval: true, approved: true, risk: "HIGH",
+              createdAt: "2026-11-22T00:00:00.000Z",
+            },
           }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
           rows = [{
@@ -214,7 +222,11 @@ async function run() {
   assert(recoveryCandidates.length === 1 && recoveryCandidates[0].outboxId === "outbox-1" &&
     recoveryCandidates[0].status === "RECOVERY_CANDIDATE" &&
     recoveryCandidates[0].executionRequestId === "request-1" &&
+    recoveryCandidates[0].status === "RECOVERY_CANDIDATE" &&
     recoveryCandidates[0].attemptEpoch === 1 &&
+    recoveryCandidates[0].request.id === "request-1" &&
+    recoveryCandidates[0].leaseId === "lease-1" &&
+    recoveryCandidates[0].fencingToken === 4 &&
     Object.isFrozen(recoveryCandidates) && Object.isFrozen(recoveryCandidates[0]),
     "recovery discovery must return a bounded immutable selector list");
 
