@@ -31,7 +31,7 @@ assert.match(sql, /MISSION_VERSION_CONFLICT/i);
 assert.doesNotMatch(sql, /happy_worker_record_dispatch_outcome\(/i);
 assert.doesNotMatch(sql, /p_owner_id|p_lease_id|p_fencing_token/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
-assert.match(sql, /v_count <> 27/i);
+assert.match(sql, /v_count <> 26/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 
 console.log("Model B recovered outcome SQL contract: PASS");
