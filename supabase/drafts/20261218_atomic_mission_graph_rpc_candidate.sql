@@ -495,28 +495,25 @@ begin
          count(*) filter (where effective_status = 'BLOCKED'),
          count(*) filter (where effective_status = 'RUNNING'),
          count(*) filter (where effective_status = 'VERIFYING'),
-         coalesce(jsonb_agg(record_id order by array_position(
-           array(select jsonb_array_elements_text(v_mission.data->'taskIds')), record_id
-         )) filter (where effective_status = 'COMPLETED'), '[]'::jsonb),
-         coalesce(jsonb_agg(record_id order by array_position(
-           array(select jsonb_array_elements_text(v_mission.data->'taskIds')), record_id
-         )) filter (where effective_status = 'FAILED'), '[]'::jsonb),
-         coalesce(jsonb_agg(record_id order by array_position(
-           array(select jsonb_array_elements_text(v_mission.data->'taskIds')), record_id
-         )) filter (where effective_status = 'BLOCKED'), '[]'::jsonb)
+         coalesce(jsonb_agg(record_id order by task_ordinal) filter (where effective_status = 'COMPLETED'), '[]'::jsonb),
+         coalesce(jsonb_agg(record_id order by task_ordinal) filter (where effective_status = 'FAILED'), '[]'::jsonb),
+         coalesce(jsonb_agg(record_id order by task_ordinal) filter (where effective_status = 'BLOCKED'), '[]'::jsonb)
     into v_total, v_completed_count, v_failed_count, v_blocked_count,
          v_running_count, v_verifying_count,
          v_expected_completed, v_expected_failed, v_expected_blocked
     from (
-      select record_id,
-             case when record_id = p_task_id then v_next_task_status
-                  else data->>'status' end as effective_status
-        from public.happy_tenant_records
-       where organization_id = p_organization_id
-         and workspace_id = p_workspace_id
-         and user_id = v_actor
-         and entity_type = 'TASK'
-         and record_id in (select jsonb_array_elements_text(v_mission.data->'taskIds'))
+      select tenant_task.record_id,
+             case when tenant_task.record_id = p_task_id then v_next_task_status
+                  else tenant_task.data->>'status' end as effective_status,
+             declared.task_ordinal
+        from public.happy_tenant_records tenant_task
+        join jsonb_array_elements_text(v_mission.data->'taskIds')
+          with ordinality as declared(task_id, task_ordinal)
+          on declared.task_id = tenant_task.record_id
+       where tenant_task.organization_id = p_organization_id
+         and tenant_task.workspace_id = p_workspace_id
+         and tenant_task.user_id = v_actor
+         and tenant_task.entity_type = 'TASK'
     ) graph;
 
   if v_total <> jsonb_array_length(v_mission.data->'taskIds') or v_total < 1 then
