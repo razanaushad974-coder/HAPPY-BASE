@@ -34,7 +34,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
       [[ -n "$hardening_file" ]] || { echo "Supabase CLI did not create migration 0032." >&2; exit 4; }
       cp supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql "$hardening_file"
       generated_hardening="$(basename "$hardening_file")"
-      sed -i "/^## Explicit exclusions/i | 32 | `$generated_hardening` | `20261213_worker_principal_verifier_acl_hardening.sql` |" docs/security/supabase-staging-migration-chain.md
+      sed -i "/^## Explicit exclusions/i | 32 | ${generated_hardening} | 20261213_worker_principal_verifier_acl_hardening.sql |" docs/security/supabase-staging-migration-chain.md
     fi
 
     rows_file="$(mktemp)"
@@ -55,7 +55,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     sed -i 's/27-migration ordered source chain/32-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
     sed -i 's/31-migration ordered source chain/32-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
-    echo "Validated the exact 31-migration chain; preserved SQL and reconciled manifest/checksums."
+    echo "Validated the exact 32-migration chain; appended reviewed ACL hardening and reconciled manifest/checksums."
     exit 0
   fi
 
