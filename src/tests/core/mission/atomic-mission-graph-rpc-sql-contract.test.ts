@@ -5,9 +5,12 @@ const sql = readFileSync(
   "supabase/drafts/20261218_atomic_mission_graph_rpc_candidate.sql",
   "utf8",
 );
+const acl = readFileSync(
+  "supabase/drafts/20261219_atomic_mission_graph_rpc_owner_privileges_candidate.sql",
+  "utf8",
+);
 
-// This is a design-only candidate. The test protects its security and atomicity
-// contract without implying that the SQL has been deployed or activated.
+// Design-only contract checks; these tests do not imply SQL deployment.
 assert.match(sql, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
 assert.match(sql, /create or replace function public\.happy_create_mission_graph/i);
 assert.match(sql, /create or replace function public\.happy_transition_mission_task_atomic/i);
@@ -30,4 +33,16 @@ assert.match(sql, /revoke all on function public\.happy_transition_mission_task_
 assert.doesNotMatch(sql, /grant execute on function public\.happy_(?:create_mission_graph|transition_mission_task_atomic)/i);
 assert.doesNotMatch(sql, /grant .* to service_role/i);
 
-console.log("Atomic mission graph RPC SQL contract: PASS");
+assert.match(acl, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
+assert.match(acl, /happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /NOLOGIN[\s\S]*NOINHERIT[\s\S]*NOSUPERUSER/i);
+assert.match(acl, /alter function public\.happy_create_mission_graph[\s\S]*owner to happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /alter function public\.happy_transition_mission_task_atomic[\s\S]*owner to happy_tenant_scope_rpc_owner/i);
+assert.match(acl, /grant execute on function public\.happy_create_mission_graph[\s\S]*to authenticated/i);
+assert.match(acl, /grant execute on function public\.happy_transition_mission_task_atomic[\s\S]*to authenticated/i);
+assert.match(acl, /from public, anon, authenticated, service_role/i);
+assert.match(acl, /has_function_privilege\('service_role'/i);
+assert.match(acl, /has_table_privilege\('authenticated',[\s\S]*'INSERT'/i);
+assert.match(acl, /revoke create on schema public from happy_tenant_scope_rpc_owner/i);
+
+console.log("Atomic mission graph RPC SQL + owner/ACL contract: PASS");
