@@ -419,12 +419,10 @@ $outcome$;
      and l.task_id = v_outbox.task_id
    for update;
   if not found
-     or v_lease.lease_id <> p_lease_id
      or v_lease.lease_id <> v_outbox.lease_id
-     or v_lease.owner_id <> p_owner_id
-     or v_lease.fencing_token <> p_fencing_token
      or v_lease.fencing_token <> v_outbox.fencing_token then
-    raise exception 'STALE_LEASE_OUTCOME' using errcode = '55000';
+    raise exception 'ORIGINAL_LEASE_OUTBOX_BINDING_MISMATCH'
+      using errcode = '55000';
   end if;
 
   select * into v_outbox
