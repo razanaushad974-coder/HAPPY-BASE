@@ -74,9 +74,6 @@ IFS='|' read -r s2 t2 <<< "$(cat "$tmp/i2")"
 if [[ "$s1" == RECOVERED && "$s2" == BUSY ]]; then token1="$t1"; elif [[ "$s2" == RECOVERED && "$s1" == BUSY ]]; then token1="$t2"; else echo "Expected one recovery winner (A=$s1 B=$s2)" >&2; exit 1; fi
 [[ "$token1" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid capability token" >&2; exit 1; }
 
-revoked_start_status="$(worker_sql -Atc "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','$user','$outbox','$first_recovery_token','model-b-test-provider')")"
-[[ "$revoked_start_status" == "DENIED" ]] || { echo "Revoked capability was not denied: $revoked_start_status" >&2; exit 1; }
-
 expired_token="$(printf 'b%.0s' {1..64})"
 local_sql -v org="$org" -v workspace="$workspace" -v user="$user" -v outbox="$outbox" \
   -v principal="$principal" -v token="$token1" -v expired="$expired_token" <<'SQL'
@@ -96,6 +93,8 @@ select gen_random_uuid(),extensions.digest(convert_to(:'expired','UTF8'),'sha256
  n.ts-interval '10 minutes',n.ts-interval '5 minutes',t.attempt_id,t.epoch,t.claim_token,t.owner_id
 from s cross join t cross join n;
 SQL
+revoked_start_status="$(worker_sql -Atc "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','$user','$outbox','$token1','model-b-test-provider')")"
+[[ "$revoked_start_status" == "DENIED" ]] || { echo "Revoked capability was not denied: $revoked_start_status" >&2; exit 1; }
 expired_status="$(worker_sql -Atc "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','$user','$outbox','$expired_token','model-b-test-provider')")"
 [[ "$expired_status" == EXPIRED ]] || { echo "Expired capability accepted: $expired_status" >&2; exit 1; }
 
@@ -175,7 +174,7 @@ fi
 
 final_state="$(local_sql -At -F '|' -v org="$org" -v workspace="$workspace" -v user="$user" -v outbox="$outbox" \
  -v mission="$mission" -v task="$task" -v request="$request" -v lease="$lease" \
- -v owner="$original_owner" -v fence="$fence" -v token1="$first_recovery_token" \
+ -v owner="$original_owner" -v fence="$fence" -v token1="$token1" \
  -v expired="$expired_token" -v token="$token" <<'SQL'
 select a.epoch,a.outcome_status,o.status,t.data->>'status',r.status,m.data->>'status',
  (l.expires_at<clock_timestamp())::text,(l.owner_id=:'owner')::text,(l.fencing_token=:'fence'::bigint)::text,
@@ -198,7 +197,7 @@ SQL
 
 # Consume and revoke are irreversible one-way capability transitions.
 set +e
-local_sql -v token="$first_recovery_token" -c "update private.happy_dispatch_recovery_capabilities set revoked_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unrevoke.out" 2>"$tmp/unrevoke.err"
+local_sql -v token="$token1" -c "update private.happy_dispatch_recovery_capabilities set revoked_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unrevoke.out" 2>"$tmp/unrevoke.err"
 unrevoke_exit=$?
 local_sql -v token="$token" -c "update private.happy_dispatch_recovery_capabilities set consumed_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unconsume.out" 2>"$tmp/unconsume.err"
 unconsume_exit=$?
