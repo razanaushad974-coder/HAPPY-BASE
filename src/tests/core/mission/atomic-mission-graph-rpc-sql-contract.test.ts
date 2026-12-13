@@ -25,6 +25,7 @@ assert.match(sql, /jsonb_array_elements\(p_tasks\)/i);
 assert.match(sql, /MISSION_TASK_GRAPH_MISMATCH/i);
 assert.match(sql, /MISSION_DEPENDENCY_OUTSIDE_GRAPH/i);
 assert.match(sql, /MISSION_DEPENDENCY_CYCLE/i);
+assert.match(sql, /MISSION_APPROVAL_REQUIRED/i);
 assert.match(sql, /'WAITING_APPROVAL','READY'/i);
 assert.match(sql, /task->>'status' is distinct from 'PENDING'/i);
 assert.match(sql, /task->>'action' not in[\s\S]*'DB_TRANSACTION'/i);
