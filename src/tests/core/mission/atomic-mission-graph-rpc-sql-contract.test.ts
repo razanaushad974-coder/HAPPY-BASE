@@ -9,6 +9,10 @@ const acl = readFileSync(
   "supabase/drafts/20261219_atomic_mission_graph_rpc_owner_privileges_candidate.sql",
   "utf8",
 );
+const genericGuard = readFileSync(
+  "supabase/drafts/20261220_generic_tenant_record_mission_guard_candidate.sql",
+  "utf8",
+);
 
 // Design-only contract checks; these tests do not imply SQL deployment.
 assert.match(sql, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
@@ -69,5 +73,11 @@ assert.match(acl, /entity_type in \('MISSION','TASK','VERIFICATION_REQUEST','VER
 assert.match(acl, /entity_type in \('MISSION','TASK'\)/i);
 assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'DELETE'/i);
 assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'private\.organizations',[\s\S]*'SELECT'/i);
+
+assert.match(genericGuard, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
+assert.match(genericGuard, /create or replace function public\.happy_create_tenant_record/i);
+assert.match(genericGuard, /create or replace function public\.happy_update_tenant_record/i);
+assert.match(genericGuard, /create or replace function public\.happy_delete_tenant_record/i);
+assert.equal((genericGuard.match(/MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC/g) || []).length, 3);
 
 console.log("Atomic mission graph RPC SQL + owner/ACL contract: PASS");
