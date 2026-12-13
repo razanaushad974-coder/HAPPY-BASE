@@ -1,11 +1,12 @@
 import type { TenantScope } from "../state/types";
+import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
 import type { Mission, MissionTask } from "./types";
 
 /**
  * Specialized single-RPC persistence boundary for mission graphs.
  * Implementations must make each operation atomic inside PostgreSQL.
  */
-export interface AtomicMissionGraphPersistence {
+export interface AtomicMissionGraphPersistence extends AsyncTenantPersistenceAdapter {
   createMissionGraph(
     scope: TenantScope & { userId: string },
     mission: Mission,
