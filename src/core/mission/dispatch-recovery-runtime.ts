@@ -73,10 +73,6 @@ function validOutcome(value: unknown): value is DispatchAttemptOutcome {
   }
 }
 
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 /**
  * Discovers a bounded page and attempts at most one provider dispatch.
  * Unknown claim/start/outcome RPC responses are hard stops for that dispatch.
@@ -175,10 +171,13 @@ export async function runNextRecoverableDispatch(input: {
     const controller = new AbortController();
     let heartbeatFailed = false;
     let heartbeatStopped = false;
+    let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
     const heartbeatInterval = Math.max(1_000, Math.floor(input.leaseMilliseconds / 3));
     const heartbeatLoop = (async () => {
       while (!heartbeatStopped) {
-        await delay(heartbeatInterval);
+        await new Promise<void>((resolve) => {
+          heartbeatTimer = setTimeout(resolve, heartbeatInterval);
+        });
         if (heartbeatStopped) return;
         try {
           const heartbeat = await broker.heartbeatRecoveredDispatchAttempt!({
@@ -210,6 +209,7 @@ export async function runNextRecoverableDispatch(input: {
       outcome = { status: "AMBIGUOUS", outcome: { reason: "PROVIDER_RESULT_UNKNOWN_OR_ABORTED" } };
     } finally {
       heartbeatStopped = true;
+      if (heartbeatTimer !== undefined) clearTimeout(heartbeatTimer);
     }
     await heartbeatLoop;
     if (heartbeatFailed) {
