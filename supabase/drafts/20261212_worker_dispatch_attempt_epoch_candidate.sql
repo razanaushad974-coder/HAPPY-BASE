@@ -84,6 +84,26 @@ alter table private.happy_dispatch_attempt_epochs enable row level security;
 revoke all on private.happy_dispatch_attempt_epochs
   from public, anon, authenticated, service_role, happy_worker_dispatch;
 
+create or replace function private.happy_guard_dispatch_attempt_epoch()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $attempt_epoch_guard$
+begin
+  raise exception 'DISPATCH_ATTEMPT_EPOCH_LEDGER_APPEND_ONLY'
+    using errcode = '55000';
+end;
+$attempt_epoch_guard$;
+
+revoke all on function private.happy_guard_dispatch_attempt_epoch()
+  from public, anon, authenticated, service_role, happy_worker_dispatch;
+
+drop trigger if exists happy_dispatch_attempt_epoch_immutable
+  on private.happy_dispatch_attempt_epochs;
+create trigger happy_dispatch_attempt_epoch_immutable
+before update or delete on private.happy_dispatch_attempt_epochs
+for each row execute function private.happy_guard_dispatch_attempt_epoch();
+
 create or replace function private.happy_record_dispatch_attempt_epoch()
 returns trigger
 language plpgsql
