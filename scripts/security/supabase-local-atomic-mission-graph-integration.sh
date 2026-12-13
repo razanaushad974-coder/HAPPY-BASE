@@ -62,6 +62,8 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f supabase/drafts/20261218_atomic_mission_graph_rpc_candidate.sql
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f supabase/drafts/20261219_atomic_mission_graph_rpc_owner_privileges_candidate.sql
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -f supabase/drafts/20261220_generic_tenant_record_mission_guard_candidate.sql
 
 # One-transaction graph creation through the authenticated RPC.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
@@ -97,6 +99,25 @@ SELECT public.happy_create_mission_graph(
 );
 COMMIT;
 SQL
+
+
+expect_generic_guard() {
+  local label="$1" statement="$2"
+  if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+    -c "BEGIN; SELECT set_config('request.jwt.claim.sub','$user_id',true); SET LOCAL ROLE authenticated; $statement; COMMIT;" \
+    >"$tmp_dir/generic-$label.out" 2>"$tmp_dir/generic-$label.err"; then
+    echo "Generic tenant CRUD unexpectedly mutated a mission/task row ($label)." >&2
+    exit 1
+  fi
+  grep -q "MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC" "$tmp_dir/generic-$label.err" || {
+    echo "Generic tenant CRUD did not return the atomic mission graph guard ($label)." >&2
+    cat "$tmp_dir/generic-$label.err" >&2
+    exit 1
+  }
+}
+expect_generic_guard "create" "SELECT public.happy_create_tenant_record('$org_id'::uuid,'$workspace_id'::uuid,'MISSION','generic-mission-$suffix','{}'::jsonb)"
+expect_generic_guard "update" "SELECT public.happy_update_tenant_record('$org_id'::uuid,'$workspace_id'::uuid,'TASK','$task_id',1,'{}'::jsonb)"
+expect_generic_guard "delete" "SELECT public.happy_delete_tenant_record('$org_id'::uuid,'$workspace_id'::uuid,'TASK','$task_id',1)"
 
 
 transition_task() {
