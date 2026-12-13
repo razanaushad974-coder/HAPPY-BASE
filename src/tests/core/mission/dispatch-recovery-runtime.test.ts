@@ -8,6 +8,7 @@ import type {
 } from "../../../core/mission/dispatch-attempt-runtime-gate";
 import type {
   DispatchRecoveryCapability,
+  RecoverableDispatchCandidate,
   WorkerDatabaseBroker,
   WorkerTenantScope,
 } from "../../../core/mission/worker-database-broker";
@@ -61,7 +62,7 @@ const provider = (dispatch: RecoverableDispatchProvider["dispatch"]): Recoverabl
 
 const run = (input: {
   broker: WorkerDatabaseBroker;
-  resolveProvider?: (candidate: typeof candidate) => Promise<RecoverableDispatchProvider | null>;
+  resolveProvider?: (candidate: RecoverableDispatchCandidate) => Promise<RecoverableDispatchProvider | null>;
 }) => runNextRecoverableDispatch({
   broker: input.broker,
   tenantScope,
