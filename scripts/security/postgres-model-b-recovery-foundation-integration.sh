@@ -18,7 +18,8 @@ ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_ca
 CAPABILITY_SQL="$ROOT_DIR/supabase/drafts/20261213_model_b_recovery_capability_foundation.sql"
 DISCOVERY_SQL="$ROOT_DIR/supabase/drafts/20261214_model_b_recovery_discovery_rpc.sql"
 RECOVERY_ISSUE_SQL="$ROOT_DIR/supabase/drafts/20261215_model_b_recovery_capability_issue_rpc.sql"
-for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL"; do
+RECOVERED_START_SQL="$ROOT_DIR/supabase/drafts/20261216_model_b_recovered_provider_start_rpc.sql"
+for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL" "$RECOVERED_START_SQL"; do
   [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
 done
 
@@ -34,6 +35,7 @@ fi
 "${psql[@]}" -f "$CAPABILITY_SQL"
 "${psql[@]}" -f "$DISCOVERY_SQL"
 "${psql[@]}" -f "$RECOVERY_ISSUE_SQL"
+"${psql[@]}" -f "$RECOVERED_START_SQL"
 
 "${psql[@]}" <<'SQL'
 do $model_b_schema_assertions$
@@ -138,11 +140,12 @@ begin
        'happy_worker_heartbeat_dispatch_attempt',
        'happy_worker_record_dispatch_attempt_outcome',
        'happy_worker_list_dispatch_recovery_candidates',
-       'happy_worker_recover_dispatch_attempt'
+       'happy_worker_recover_dispatch_attempt',
+       'happy_worker_mark_recovered_provider_start_intent'
      )
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
-  if v_rpc_count <> 6 then
-    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RECOVERY_DISCOVERY_AND_ISSUE_RPC_ALLOWLIST_INCOMPLETE';
+  if v_rpc_count <> 7 then
+    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RECOVERY_DISCOVERY_ISSUE_AND_START_RPC_ALLOWLIST_INCOMPLETE';
   end if;
 
   if not exists (
@@ -183,6 +186,19 @@ begin
       and r.rolname='happy_worker_scheduler_rpc_owner'
   ) then
     raise exception 'MODEL_B_RECOVERY_ISSUE_RPC_OWNER_OR_SECURITY_DEFINER_INVALID';
+  end if;
+
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid=p.pronamespace
+    join pg_roles r on r.oid=p.proowner
+    where n.nspname='private'
+      and p.proname='happy_worker_mark_recovered_provider_start_intent'
+      and p.prosecdef
+      and r.rolname='happy_worker_scheduler_rpc_owner'
+  ) then
+    raise exception 'MODEL_B_RECOVERED_START_RPC_OWNER_OR_SECURITY_DEFINER_INVALID';
   end if;
 
 end
