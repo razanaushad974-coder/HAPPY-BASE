@@ -8,6 +8,10 @@ if [[ -z "${DB_URL:-}" ]]; then
   eval "$(supabase status --output env)"
 fi
 : "${DB_URL:?DB_URL must point to the disposable local Supabase database}"
+case "$DB_URL" in
+  *127.0.0.1*|*localhost*|*::1*) ;;
+  *) echo "Refusing non-local database URL; this harness is disposable-local only." >&2; exit 1 ;;
+esac
 psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
 
 ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_candidate.sql"
