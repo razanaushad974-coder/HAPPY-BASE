@@ -19,7 +19,7 @@ assert.match(sql, /if v_cap\.consumed_at is null[\s\S]*else[\s\S]*v_head\.provid
 assert.match(sql, /set expires_at=v_expiry/i);
 assert.doesNotMatch(sql, /update public\.happy_mission_task_leases|update public\.happy_execution_dispatch_outbox/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
-assert.match(sql, /v_count <> 26/i);
+assert.match(sql, /v_count <> 25/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 
 console.log("Model B recovered heartbeat SQL contract: PASS");
