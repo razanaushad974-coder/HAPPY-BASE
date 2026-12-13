@@ -65,6 +65,58 @@ async function main() {
     "a continuously busy tenant must not starve the next authorized tenant",
   );
 
+  const recoveryController = new AbortController();
+  const recoveryOrder: string[] = [];
+  const recovered = await runVercelHappyWorkerProcess({
+    signal: recoveryController.signal,
+    worker: {
+      async runOneRecoveredDispatch() {
+        recoveryOrder.push("recovery");
+        recoveryController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: "recovered-outbox",
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+      async runOnePendingDispatch() {
+        recoveryOrder.push("pending");
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { throw new Error("recovered dispatch should continue without idle delay"); },
+  });
+  assert.equal(recovered.status, "STOPPED");
+  assert.deepEqual(recoveryOrder, ["recovery"],
+    "worker must run recovered dispatch before pending dispatch and stop after recovered work");
+
+  const reconciliationController = new AbortController();
+  const reconciliationOrder: string[] = [];
+  const reconciliation = await runVercelHappyWorkerProcess({
+    signal: reconciliationController.signal,
+    idleDelayMilliseconds: 10,
+    worker: {
+      async runOneRecoveredDispatch() {
+        reconciliationOrder.push("recovery");
+        return { status: "RECONCILIATION_REQUIRED", outboxId: "started-outbox" };
+      },
+      async runOnePendingDispatch() {
+        reconciliationOrder.push("pending");
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async (milliseconds) => {
+      assert.equal(milliseconds, 10);
+      reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") assert.equal(reconciliation.reason, "ABORTED");
+  assert.deepEqual(reconciliationOrder, ["recovery", "pending"],
+    "reconciliation-only outbox must not block unrelated pending queue checks");
+
   const readyController = new AbortController();
   const readyCalls: string[] = [];
   const readyTask = await runVercelHappyWorkerProcess({
