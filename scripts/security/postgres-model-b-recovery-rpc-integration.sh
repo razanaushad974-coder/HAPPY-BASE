@@ -73,6 +73,9 @@ IFS='|' read -r s2 t2 <<< "$(cat "$tmp/i2")"
 if [[ "$s1" == RECOVERED && "$s2" == BUSY ]]; then token1="$t1"; elif [[ "$s2" == RECOVERED && "$s1" == BUSY ]]; then token1="$t2"; else echo "Expected one recovery winner (A=$s1 B=$s2)" >&2; exit 1; fi
 [[ "$token1" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid capability token" >&2; exit 1; }
 
+revoked_start_status="$(worker_sql -Atc "select intent_status from private.happy_worker_mark_recovered_provider_start_intent('$principal','$org','$workspace','$user','$outbox','$first_recovery_token','model-b-test-provider')")"
+[[ "$revoked_start_status" == "DENIED" ]] || { echo "Revoked capability was not denied: $revoked_start_status" >&2; exit 1; }
+
 expired_token="$(printf 'b%.0s' {1..64})"
 local_sql -v org="$org" -v workspace="$workspace" -v user="$user" -v outbox="$outbox" \
   -v principal="$principal" -v token="$token1" -v expired="$expired_token" <<'SQL'
@@ -190,6 +193,17 @@ SQL
 )"
 [[ "$final_state" == "3|ACKNOWLEDGED|ACKNOWLEDGED|VERIFYING|RUNNING|VERIFYING|true|true|true|3|true|true|true" ]] || {
  echo "Recovered outcome final state/capability/lease assertions failed: $final_state" >&2; exit 1;
+}
+
+# Consume and revoke are irreversible one-way capability transitions.
+set +e
+local_sql -v token="$first_recovery_token" -c "update private.happy_dispatch_recovery_capabilities set revoked_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unrevoke.out" 2>"$tmp/unrevoke.err"
+unrevoke_exit=$?
+local_sql -v token="$token" -c "update private.happy_dispatch_recovery_capabilities set consumed_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unconsume.out" 2>"$tmp/unconsume.err"
+unconsume_exit=$?
+set -e
+[[ "$unrevoke_exit" -ne 0 && "$unconsume_exit" -ne 0 ]] || {
+ echo "Recovery capability consume/revoke transition was reversible." >&2; exit 1;
 }
 echo "PASS: two-session recovery issuance/takeover and provider-start barrier serialize to one winner."
 echo "PASS: expired capability is rejected/revoked; recovered-only heartbeat and atomic outcome work."
