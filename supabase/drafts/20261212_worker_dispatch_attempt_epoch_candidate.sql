@@ -85,6 +85,19 @@ alter table private.happy_dispatch_attempt_epochs enable row level security;
 revoke all on private.happy_dispatch_attempt_epochs
   from public, anon, authenticated, service_role, happy_worker_dispatch;
 
+drop policy if exists happy_worker_attempt_epochs_select
+  on private.happy_dispatch_attempt_epochs;
+create policy happy_worker_attempt_epochs_select
+  on private.happy_dispatch_attempt_epochs
+  for select to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'CONTROL'
+    )
+  );
+grant select on private.happy_dispatch_attempt_epochs
+  to happy_worker_scheduler_rpc_owner;
+
 create or replace function private.happy_guard_dispatch_attempt_epoch()
 returns trigger
 language plpgsql
