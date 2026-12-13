@@ -29,6 +29,8 @@ create table if not exists private.happy_dispatch_recovery_capabilities (
   epoch bigint not null check (epoch >= 1),
   claim_token uuid not null,
   owner_id text not null check (length(btrim(owner_id)) > 0),
+  original_lease_id uuid not null,
+  original_fencing_token bigint not null check (original_fencing_token >= 1),
   issued_at timestamptz not null,
   expires_at timestamptz not null,
   consumed_at timestamptz,
@@ -142,6 +144,8 @@ begin
      or new.epoch is distinct from old.epoch
      or new.claim_token is distinct from old.claim_token
      or new.owner_id is distinct from old.owner_id
+     or new.original_lease_id is distinct from old.original_lease_id
+     or new.original_fencing_token is distinct from old.original_fencing_token
      or new.issued_at is distinct from old.issued_at
      or new.expires_at is distinct from old.expires_at
      or new.created_at is distinct from old.created_at then
@@ -179,7 +183,7 @@ before update or delete on private.happy_dispatch_recovery_capabilities
 for each row execute function private.happy_guard_dispatch_recovery_capability();
 
 comment on table private.happy_dispatch_recovery_capabilities is
-  'Model B one-time recovery authority. Stores only SHA-256 token digests; binds one tenant, trusted worker principal, dispatch attempt epoch and immutable outbox/request.';
+  'Model B one-time recovery authority. Stores only SHA-256 token digests; binds one tenant, trusted worker principal, dispatch attempt epoch, original lease/fencing snapshot, and immutable outbox/request.';
 
 -- Static privilege assertions: no API role or worker runtime role may access
 -- the capability table directly. The RPC owner receives only required columns.
