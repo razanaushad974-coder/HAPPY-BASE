@@ -20,7 +20,8 @@ DISCOVERY_SQL="$ROOT_DIR/supabase/drafts/20261214_model_b_recovery_discovery_rpc
 RECOVERY_ISSUE_SQL="$ROOT_DIR/supabase/drafts/20261215_model_b_recovery_capability_issue_rpc.sql"
 RECOVERED_START_SQL="$ROOT_DIR/supabase/drafts/20261216_model_b_recovered_provider_start_rpc.sql"
 RECOVERED_HEARTBEAT_SQL="$ROOT_DIR/supabase/drafts/20261217_model_b_recovered_heartbeat_rpc.sql"
-for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL" "$RECOVERED_START_SQL" "$RECOVERED_HEARTBEAT_SQL"; do
+RECOVERED_OUTCOME_SQL="$ROOT_DIR/supabase/drafts/20261218_model_b_recovered_outcome_rpc.sql"
+for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL" "$RECOVERED_START_SQL" "$RECOVERED_HEARTBEAT_SQL" "$RECOVERED_OUTCOME_SQL"; do
   [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
 done
 
@@ -38,6 +39,7 @@ fi
 "${psql[@]}" -f "$RECOVERY_ISSUE_SQL"
 "${psql[@]}" -f "$RECOVERED_START_SQL"
 "${psql[@]}" -f "$RECOVERED_HEARTBEAT_SQL"
+"${psql[@]}" -f "$RECOVERED_OUTCOME_SQL"
 
 "${psql[@]}" <<'SQL'
 do $model_b_schema_assertions$
@@ -144,11 +146,12 @@ begin
        'happy_worker_list_dispatch_recovery_candidates',
        'happy_worker_recover_dispatch_attempt',
        'happy_worker_mark_recovered_provider_start_intent',
-       'happy_worker_heartbeat_recovered_dispatch_attempt'
+       'happy_worker_heartbeat_recovered_dispatch_attempt',
+       'happy_worker_record_recovered_dispatch_outcome'
      )
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
-  if v_rpc_count <> 8 then
-    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RECOVERY_DISCOVERY_ISSUE_START_AND_HEARTBEAT_RPC_ALLOWLIST_INCOMPLETE';
+  if v_rpc_count <> 9 then
+    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RECOVERY_DISCOVERY_ISSUE_START_HEARTBEAT_AND_OUTCOME_RPC_ALLOWLIST_INCOMPLETE';
   end if;
 
   if not exists (
@@ -215,6 +218,19 @@ begin
       and r.rolname='happy_worker_scheduler_rpc_owner'
   ) then
     raise exception 'MODEL_B_RECOVERED_HEARTBEAT_RPC_OWNER_OR_SECURITY_DEFINER_INVALID';
+  end if;
+
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid=p.pronamespace
+    join pg_roles r on r.oid=p.proowner
+    where n.nspname='private'
+      and p.proname='happy_worker_record_recovered_dispatch_outcome'
+      and p.prosecdef
+      and r.rolname='happy_worker_scheduler_rpc_owner'
+  ) then
+    raise exception 'MODEL_B_RECOVERED_OUTCOME_RPC_OWNER_OR_SECURITY_DEFINER_INVALID';
   end if;
 
 end
