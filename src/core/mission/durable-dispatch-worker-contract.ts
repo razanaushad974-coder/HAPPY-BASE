@@ -704,6 +704,7 @@ export async function dispatchClaimedOutboxItem(
 
 export type DurableRecoveryPollResult =
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
+  | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
   | { readonly status: "PROCESSED"; readonly outboxId: string; readonly result: DispatchWorkerResult };
@@ -762,7 +763,9 @@ export async function runNextRecoveredDispatch(input: {
       limit,
     });
   } catch {
-    return { status: "NO_RECOVERABLE_DISPATCH" };
+    // A failed database read is not an empty queue. Preserve the distinction
+    // so operators can detect infrastructure failure instead of false idleness.
+    return { status: "RECOVERY_DISCOVERY_FAILED" };
   }
   const candidate = candidates.find((item) => item.status === "RECOVERY_CANDIDATE");
   if (!candidate) {
