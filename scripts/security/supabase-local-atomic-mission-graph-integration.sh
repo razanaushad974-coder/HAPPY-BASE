@@ -98,65 +98,6 @@ SELECT public.happy_create_mission_graph(
 COMMIT;
 SQL
 
-# A direct authenticated caller cannot bypass a verification-required task.
-if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
-  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
-  -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" <<'SQL' \
-  >"$tmp_dir/verification-denied.out" 2>"$tmp_dir/verification-denied.err"; then
-BEGIN;
-SELECT set_config('request.jwt.claim.sub', :'user_id', true);
-SELECT set_config('request.jwt.claim.role', 'authenticated', true);
-SET LOCAL ROLE authenticated;
-SELECT public.happy_transition_mission_task_atomic(
-  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id', 1, 1,
-  jsonb_build_object(
-    'id', :'mission_id', 'goal', 'Atomic mission integration test',
-    'planId', 'atomic-plan-test', 'status', 'RUNNING',
-    'taskIds', jsonb_build_array(:'task_id'), 'rootTaskIds', jsonb_build_array(:'task_id'),
-    'completedTaskIds', '[]'::jsonb, 'failedTaskIds', '[]'::jsonb,
-    'blockedTaskIds', '[]'::jsonb, 'progressPercent', 0,
-    'createdAt', :'created_at', 'updatedAt', :'created_at'
-  ),
-  jsonb_build_object(
-    'id', :'task_id', 'missionId', :'mission_id', 'action', 'CREATE',
-    'title', 'Atomic task', 'description', 'Disposable local integration test',
-    'status', 'RUNNING', 'dependencyIds', '[]'::jsonb,
-    'dependentTaskIds', '[]'::jsonb, 'order', 1,
-    'retryCount', 0, 'maxRetries', 3,
-    'requiresApproval', false, 'verificationRequired', true,
-    'createdAt', :'created_at', 'updatedAt', :'created_at'
-  )
-);
-COMMIT;
-SQL
-  echo "Verification-required task unexpectedly transitioned without a passed verification." >&2
-  exit 1
-fi
-grep -q "ILLEGAL_TASK_STATUS_TRANSITION" "$tmp_dir/verification-denied.err" || {
-  echo "Expected transition-state guard did not reject direct PENDING -> RUNNING." >&2
-  cat "$tmp_dir/verification-denied.err" >&2
-  exit 1
-}
-
-# Move through the legal state machine, then create persisted PASSED verification
-# and bound evidence before completing the task.
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
-  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
-  -v mission_id="$mission_id" -v task_id="$task_id" \
-  -v verification_request_id="$verification_request_id" -v evidence_id="$evidence_id" \
-  -v created_at="$created_at" <<'SQL'
-BEGIN;
-INSERT INTO public.happy_tenant_records(
-  organization_id,workspace_id,user_id,entity_type,record_id,version,data
-) VALUES
-  (:'org_id',:'workspace_id',:'user_id','VERIFICATION_REQUEST',:'verification_request_id',1,
-   jsonb_build_object('id',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id')),
-  (:'org_id',:'workspace_id',:'user_id','VERIFICATION',:'verification_request_id',1,
-   jsonb_build_object('requestId',:'verification_request_id','status','PASSED','evidenceIds',jsonb_build_array(:'evidence_id'))),
-  (:'org_id',:'workspace_id',:'user_id','EVIDENCE',:'evidence_id',1,
-   jsonb_build_object('verificationRequestId',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id'));
-COMMIT;
-SQL
 
 transition_task() {
   local from_status="$1" to_status="$2" mission_status="$3" progress="$4" completed_json="$5" verification_id="${6:-}"
@@ -200,6 +141,67 @@ SQL
 
 transition_task "PENDING" "RUNNING" "RUNNING" "0" "[]" "" 1 1
 transition_task "RUNNING" "VERIFYING" "VERIFYING" "0" "[]" "" 2 2
+# A verification-gated task cannot complete until a PASSED result and evidence exist.
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
+  -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" <<'SQL' \
+  >"$tmp_dir/verification-denied.out" 2>"$tmp_dir/verification-denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'user_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id', 3, 3,
+  jsonb_build_object(
+    'id', :'mission_id', 'goal', 'Atomic mission integration test',
+    'planId', 'atomic-plan-test', 'status', 'COMPLETED',
+    'taskIds', jsonb_build_array(:'task_id'), 'rootTaskIds', jsonb_build_array(:'task_id'),
+    'completedTaskIds', jsonb_build_array(:'task_id'), 'failedTaskIds', '[]'::jsonb,
+    'blockedTaskIds', '[]'::jsonb, 'progressPercent', 100,
+    'createdAt', :'created_at', 'updatedAt', clock_timestamp()::text
+  ),
+  jsonb_build_object(
+    'id', :'task_id', 'missionId', :'mission_id', 'action', 'CREATE',
+    'title', 'Atomic task', 'description', 'Disposable local integration test',
+    'status', 'COMPLETED', 'dependencyIds', '[]'::jsonb,
+    'dependentTaskIds', '[]'::jsonb, 'order', 1,
+    'retryCount', 0, 'maxRetries', 3,
+    'requiresApproval', false, 'verificationRequired', true,
+    'createdAt', :'created_at', 'updatedAt', clock_timestamp()::text
+  ),
+  NULL
+);
+COMMIT;
+SQL
+  echo "Verification-required task unexpectedly completed without persisted verification." >&2
+  exit 1
+fi
+grep -q "PASSED_VERIFICATION_REQUIRED" "$tmp_dir/verification-denied.err" || {
+  echo "Missing PASSED verification was not rejected." >&2
+  cat "$tmp_dir/verification-denied.err" >&2
+  exit 1
+}
+
+# Move through the legal state machine, then create persisted PASSED verification
+# and bound evidence before completing the task.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
+  -v mission_id="$mission_id" -v task_id="$task_id" \
+  -v verification_request_id="$verification_request_id" -v evidence_id="$evidence_id" \
+  -v created_at="$created_at" <<'SQL'
+BEGIN;
+INSERT INTO public.happy_tenant_records(
+  organization_id,workspace_id,user_id,entity_type,record_id,version,data
+) VALUES
+  (:'org_id',:'workspace_id',:'user_id','VERIFICATION_REQUEST',:'verification_request_id',1,
+   jsonb_build_object('id',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id')),
+  (:'org_id',:'workspace_id',:'user_id','VERIFICATION',:'verification_request_id',1,
+   jsonb_build_object('requestId',:'verification_request_id','status','PASSED','evidenceIds',jsonb_build_array(:'evidence_id'))),
+  (:'org_id',:'workspace_id',:'user_id','EVIDENCE',:'evidence_id',1,
+   jsonb_build_object('verificationRequestId',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id'));
+COMMIT;
+SQL
+
 transition_task "VERIFYING" "COMPLETED" "COMPLETED" "100" "[\"$task_id\"]" "$verification_request_id" 3 3
 
 final_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
