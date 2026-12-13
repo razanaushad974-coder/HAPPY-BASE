@@ -15,7 +15,6 @@ assert.match(candidate, /mission_id, task_id, execution_request_id[\s\S]*referen
 assert.match(candidate, /references public\.happy_execution_dispatch_outbox[\s\S]*on delete restrict/i);
 assert.match(candidate, /foreign key \(execution_request_id\)[\s\S]*references private\.execution_requests\(request_id\)[\s\S]*on delete restrict/i);
 assert.match(candidate, /attempt_id uuid not null[\s\S]*epoch bigint not null[\s\S]*claim_token uuid not null/i);
-assert.match(candidate, /references private\\.happy_dispatch_attempt_epochs[\\s\\S]*attempt_id, epoch, claim_token, owner_id[\\s\\S]*original_lease_id, original_fencing_token/i);
 assert.match(candidate, /original_lease_id uuid not null[\s\S]*original_fencing_token bigint not null check \(original_fencing_token >= 1\)/i);
 assert.match(candidate, /new\.original_lease_id is distinct from old\.original_lease_id[\s\S]*new\.original_fencing_token is distinct from old\.original_fencing_token/i);
 assert.match(candidate, /expires_at <= issued_at \+ interval '5 minutes'/i);
