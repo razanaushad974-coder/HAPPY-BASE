@@ -60,8 +60,16 @@ begin
   v_mission_id := nullif(btrim(p_mission->>'id'), '');
   if v_mission_id is null
      or jsonb_typeof(p_mission->'taskIds') is distinct from 'array'
-     or coalesce(p_mission->>'status', '') not in
-       ('DRAFT','PLANNED','WAITING_APPROVAL','READY') then
+     or jsonb_typeof(p_mission->'rootTaskIds') is distinct from 'array'
+     or jsonb_typeof(p_mission->'completedTaskIds') is distinct from 'array'
+     or jsonb_typeof(p_mission->'failedTaskIds') is distinct from 'array'
+     or jsonb_typeof(p_mission->'blockedTaskIds') is distinct from 'array'
+     or jsonb_array_length(p_mission->'rootTaskIds') < 1
+     or jsonb_array_length(p_mission->'completedTaskIds') <> 0
+     or jsonb_array_length(p_mission->'failedTaskIds') <> 0
+     or jsonb_array_length(p_mission->'blockedTaskIds') <> 0
+     or coalesce((p_mission->>'progressPercent')::numeric, -1) <> 0
+     or coalesce(p_mission->>'status', '') not in ('WAITING_APPROVAL','READY') then
     raise exception 'INVALID_MISSION_GRAPH' using errcode = '22023';
   end if;
 
@@ -83,7 +91,16 @@ begin
         where jsonb_typeof(task) <> 'object'
            or nullif(btrim(task->>'id'), '') is null
            or task->>'missionId' is distinct from v_mission_id
+           or task->>'status' is distinct from 'PENDING'
+           or coalesce((task->>'retryCount')::integer, -1) <> 0
+           or coalesce((task->>'maxRetries')::integer, -1) <> 3
+           or jsonb_typeof(task->'requiresApproval') is distinct from 'boolean'
+           or jsonb_typeof(task->'verificationRequired') is distinct from 'boolean'
            or jsonb_typeof(task->'dependencyIds') is distinct from 'array'
+           or jsonb_array_length(task->'dependencyIds') <> (
+             select count(distinct dependency.value)
+               from jsonb_array_elements_text(task->'dependencyIds') as dependency(value)
+           )
      )
      or exists (
        select 1
@@ -97,6 +114,25 @@ begin
        select 1
          from jsonb_array_elements(p_tasks) as tasks(task)
         where not ((p_mission->'taskIds') ? (task->>'id'))
+     )
+     or (
+       select count(*) from jsonb_array_elements_text(p_mission->'rootTaskIds')
+     ) <> (
+       select count(distinct value) from jsonb_array_elements_text(p_mission->'rootTaskIds') as roots(value)
+     )
+     or exists (
+       select 1
+         from jsonb_array_elements_text(p_mission->'rootTaskIds') as roots(value)
+        where not exists (
+          select 1 from jsonb_array_elements(p_tasks) as tasks(task)
+           where task->>'id' = roots.value
+        )
+     )
+     or exists (
+       select 1
+         from jsonb_array_elements(p_tasks) as tasks(task)
+        where (jsonb_array_length(task->'dependencyIds') = 0)
+          is distinct from ((p_mission->'rootTaskIds') ? (task->>'id'))
      ) then
     raise exception 'MISSION_TASK_GRAPH_MISMATCH' using errcode = '22023';
   end if;
