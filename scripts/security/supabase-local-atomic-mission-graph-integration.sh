@@ -290,8 +290,8 @@ request_binding="$(psql "$DB_URL" -XAtq -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
   -v verification_request_id="$verification_request_id" <<'SQL'
 BEGIN;
-SELECT set_config('request.jwt.claim.sub', :'user_id', true) \\gset
-SELECT set_config('request.jwt.claim.role', 'authenticated', true) \\gset
+SELECT set_config('request.jwt.claim.sub', :'user_id', true) \gset
+SELECT set_config('request.jwt.claim.role', 'authenticated', true) \gset
 SET LOCAL ROLE happy_mission_graph_rpc_owner;
 SELECT count(*)::text || '|' ||
        coalesce(max(data->>'missionId'),'') || '|' ||
