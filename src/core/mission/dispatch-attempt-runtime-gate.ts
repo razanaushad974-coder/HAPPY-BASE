@@ -36,7 +36,7 @@ export type DispatchAttemptOutcome =
 
 export type DispatchAttemptRecordResult =
   | { readonly status: "RECORDED" | "ALREADY_RECORDED" }
-  | { readonly status: "STALE" | "EXPIRED" | "CONFLICT" | "DENIED" };
+  | { readonly status: "STALE" | "EXPIRED" | "CONFLICT" | "DENIED" | "RECONCILIATION_REQUIRED" | "TERMINAL" };
 
 export interface DispatchAttemptRuntimeBroker {
   /** Must atomically claim or take over only an expired pre-start attempt. */
