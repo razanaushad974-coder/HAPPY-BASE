@@ -56,7 +56,8 @@ begin
      or p_outbox_id is null
      or p_recovery_capability is null
      or length(p_recovery_capability) <> 64
-     or p_recovery_capability !~ '^[0-9a-f]{64}
+     or p_recovery_capability !~ '^[0-9a-f]{64}$'
+     or p_status is null
      or p_status not in ('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED')
      or p_outcome is null
      or jsonb_typeof(p_outcome) is distinct from 'object' then
