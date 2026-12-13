@@ -48,7 +48,7 @@ function broker(overrides: Partial<WorkerDatabaseBroker> = {}): WorkerDatabaseBr
     async markRecoveredProviderStartIntent() { return { status: "COMMITTED" as const, fence }; },
     async heartbeatRecoveredDispatchAttempt() { return { status: "RECORDED" as const }; },
     async recordRecoveredDispatchOutcome() {
-      return { outboxId: "outbox-1" } as WorkerDatabaseBroker extends never ? never : never;
+      return {} as never;
     },
   };
   return { ...base, ...overrides } as unknown as WorkerDatabaseBroker;
