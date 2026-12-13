@@ -17,7 +17,8 @@ psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
 ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_candidate.sql"
 CAPABILITY_SQL="$ROOT_DIR/supabase/drafts/20261213_model_b_recovery_capability_foundation.sql"
 DISCOVERY_SQL="$ROOT_DIR/supabase/drafts/20261214_model_b_recovery_discovery_rpc.sql"
-for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL"; do
+RECOVERY_ISSUE_SQL="$ROOT_DIR/supabase/drafts/20261215_model_b_recovery_capability_issue_rpc.sql"
+for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL"; do
   [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
 done
 
@@ -32,6 +33,7 @@ fi
 "${psql[@]}" -f "$ATTEMPT_SQL"
 "${psql[@]}" -f "$CAPABILITY_SQL"
 "${psql[@]}" -f "$DISCOVERY_SQL"
+"${psql[@]}" -f "$RECOVERY_ISSUE_SQL"
 
 "${psql[@]}" <<'SQL'
 do $model_b_schema_assertions$
@@ -135,12 +137,54 @@ begin
        'happy_worker_mark_dispatch_provider_start_intent',
        'happy_worker_heartbeat_dispatch_attempt',
        'happy_worker_record_dispatch_attempt_outcome',
-       'happy_worker_list_dispatch_recovery_candidates'
+       'happy_worker_list_dispatch_recovery_candidates',
+       'happy_worker_recover_dispatch_attempt'
      )
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
-  if v_rpc_count <> 5 then
-    raise exception 'MODEL_B_DISPATCH_ATTEMPT_AND_RECOVERY_DISCOVERY_RPC_ALLOWLIST_INCOMPLETE';
+  if v_rpc_count <> 6 then
+    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RECOVERY_DISCOVERY_AND_ISSUE_RPC_ALLOWLIST_INCOMPLETE';
   end if;
+
+  if not exists (
+    select 1 from pg_constraint c
+    join pg_class t on t.oid=c.conrelid
+    join pg_namespace n on n.oid=t.relnamespace
+    where n.nspname='private'
+      and t.relname='happy_dispatch_recovery_capabilities'
+      and c.conname='happy_dispatch_recovery_target_epoch_fk'
+      and c.contype='f' and c.convalidated
+  ) then
+    raise exception 'MODEL_B_RECOVERY_CAPABILITY_TARGET_EPOCH_FK_MISSING';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema='private'
+       and table_name='happy_dispatch_recovery_capabilities'
+       and column_name='recovered_attempt_id'
+       and is_nullable='NO'
+  ) or not exists (
+    select 1 from information_schema.columns
+     where table_schema='private'
+       and table_name='happy_dispatch_recovery_capabilities'
+       and column_name='recovered_epoch'
+       and is_nullable='NO'
+  ) then
+    raise exception 'MODEL_B_RECOVERY_CAPABILITY_TARGET_BINDING_COLUMNS_MISSING';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid=p.pronamespace
+    join pg_roles r on r.oid=p.proowner
+    where n.nspname='private'
+      and p.proname='happy_worker_recover_dispatch_attempt'
+      and p.prosecdef
+      and r.rolname='happy_worker_scheduler_rpc_owner'
+  ) then
+    raise exception 'MODEL_B_RECOVERY_ISSUE_RPC_OWNER_OR_SECURITY_DEFINER_INVALID';
+  end if;
+
 end
 $model_b_schema_assertions$;
 
