@@ -11,6 +11,12 @@
 
 begin;
 
+-- Recovery SECURITY DEFINER functions execute as the fixed scheduler owner.
+-- Permit that owner to call the registry-owned principal verifier; this does
+-- not grant the worker LOGIN or API roles direct access to the verifier.
+grant execute on function private.happy_require_worker_principal(text)
+  to happy_worker_scheduler_rpc_owner;
+
 create table if not exists private.happy_dispatch_attempts (
   organization_id uuid not null,
   workspace_id uuid not null,
@@ -833,6 +839,20 @@ begin
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'UPDATE')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'DELETE') then
     raise exception 'Worker must not have direct dispatch attempt table privileges';
+  end if;
+  if not has_function_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_require_worker_principal(text)', 'EXECUTE') then
+    raise exception 'Scheduler RPC owner cannot invoke the trusted worker principal verifier';
+  end if;
+  if has_function_privilege('happy_worker_dispatch',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('anon',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('authenticated',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('service_role',
+       'private.happy_require_worker_principal(text)', 'EXECUTE') then
+    raise exception 'Trusted worker principal verifier must remain private to approved definer owners';
   end if;
   if has_function_privilege('anon', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')
      or has_function_privilege('authenticated', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')
