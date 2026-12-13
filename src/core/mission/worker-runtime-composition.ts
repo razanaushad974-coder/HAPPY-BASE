@@ -104,6 +104,36 @@ function createAuthorizedBroker(
       await authorize("record_dispatch_attempt_outcome");
       return rawBroker.recordDispatchAttemptOutcome(input);
     },
+    ...(rawBroker.listRecoverableDispatches ? {
+      listRecoverableDispatches: async (input: Parameters<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>[0]) => {
+        await authorize("list_recoverable_dispatches");
+        return rawBroker.listRecoverableDispatches!(input);
+      },
+    } : {}),
+    ...(rawBroker.recoverDispatchAttempt ? {
+      recoverDispatchAttempt: async (input: Parameters<NonNullable<WorkerDatabaseBroker["recoverDispatchAttempt"]>>[0]) => {
+        await authorize("recover_dispatch_attempt");
+        return rawBroker.recoverDispatchAttempt!(input);
+      },
+    } : {}),
+    ...(rawBroker.markRecoveredProviderStartIntent ? {
+      markRecoveredProviderStartIntent: async (input: Parameters<NonNullable<WorkerDatabaseBroker["markRecoveredProviderStartIntent"]>>[0]) => {
+        await authorize("mark_recovered_provider_start_intent");
+        return rawBroker.markRecoveredProviderStartIntent!(input);
+      },
+    } : {}),
+    ...(rawBroker.heartbeatRecoveredDispatchAttempt ? {
+      heartbeatRecoveredDispatchAttempt: async (input: Parameters<NonNullable<WorkerDatabaseBroker["heartbeatRecoveredDispatchAttempt"]>>[0]) => {
+        await authorize("heartbeat_recovered_dispatch_attempt");
+        return rawBroker.heartbeatRecoveredDispatchAttempt!(input);
+      },
+    } : {}),
+    ...(rawBroker.recordRecoveredDispatchOutcome ? {
+      recordRecoveredDispatchOutcome: async (input: Parameters<NonNullable<WorkerDatabaseBroker["recordRecoveredDispatchOutcome"]>>[0]) => {
+        await authorize("record_recovered_dispatch_outcome");
+        return rawBroker.recordRecoveredDispatchOutcome!(input);
+      },
+    } : {}),
     appendReconciliationEvidence: async (input: Parameters<WorkerDatabaseBroker["appendReconciliationEvidence"]>[0]) => {
       await authorize("append_reconciliation_evidence");
       return rawBroker.appendReconciliationEvidence(input);
