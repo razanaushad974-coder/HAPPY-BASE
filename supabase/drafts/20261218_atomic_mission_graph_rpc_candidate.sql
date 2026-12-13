@@ -304,6 +304,7 @@ begin
 
   if p_mission_id is null or length(btrim(p_mission_id)) = 0
      or p_task_id is null or length(btrim(p_task_id)) = 0
+     or p_expected_mission_version is null or p_expected_task_version is null
      or p_expected_mission_version < 1 or p_expected_task_version < 1
      or p_next_mission is null or jsonb_typeof(p_next_mission) <> 'object'
      or p_next_task is null or jsonb_typeof(p_next_task) <> 'object'
