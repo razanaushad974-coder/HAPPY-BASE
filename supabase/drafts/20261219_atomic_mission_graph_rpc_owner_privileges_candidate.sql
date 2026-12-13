@@ -70,7 +70,7 @@ begin
        select p.proowner from pg_catalog.pg_proc p
        join pg_catalog.pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname = 'happy_create_mission_graph'
-     )) <> 'happy_tenant_scope_rpc_owner'
+     )) is distinct from 'happy_tenant_scope_rpc_owner'
      or pg_catalog.pg_get_userbyid((
        select p.proowner from pg_catalog.pg_proc p
        join pg_catalog.pg_namespace n on n.oid = p.pronamespace
