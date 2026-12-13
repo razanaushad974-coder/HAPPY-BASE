@@ -3,7 +3,7 @@
 -- Depends on:
 --   * canonical worker principal registry and CONTROL tenant-scope helper;
 --   * happy_worker_scheduler_rpc_owner and its RLS/column grants;
---   * private.happy_dispatch_attempts from the dispatch-attempt candidate.
+--   * immutable private.happy_dispatch_attempt_epochs from the dispatch-attempt candidate.
 --
 -- This file creates no RPC and grants no direct table access to the worker
 -- LOGIN/NOLOGIN role. Dedicated recovery RPCs and exact ACL allowlisting are
@@ -44,6 +44,16 @@ create table if not exists private.happy_dispatch_recovery_capabilities (
   foreign key (execution_request_id)
     references private.execution_requests(request_id)
     on delete restrict,
+  -- Bind authority to the immutable epoch, never merely to the mutable head.
+  foreign key (
+    organization_id, workspace_id, user_id, outbox_id,
+    attempt_id, epoch, claim_token, owner_id,
+    original_lease_id, original_fencing_token
+  ) references private.happy_dispatch_attempt_epochs (
+    organization_id, workspace_id, user_id, outbox_id,
+    attempt_id, epoch, claim_token, owner_id,
+    original_lease_id, original_fencing_token
+  ) on delete restrict,
   check (expires_at > issued_at),
   check (expires_at <= issued_at + interval '5 minutes'),
   check (consumed_at is null or revoked_at is null),
