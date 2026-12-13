@@ -14,6 +14,7 @@ case "$DB_URL" in
 esac
 psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
 
+VERIFIER_ACL_SQL="$ROOT_DIR/supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql"
 ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_candidate.sql"
 CAPABILITY_SQL="$ROOT_DIR/supabase/drafts/20261213_model_b_recovery_capability_foundation.sql"
 DISCOVERY_SQL="$ROOT_DIR/supabase/drafts/20261214_model_b_recovery_discovery_rpc.sql"
@@ -21,7 +22,7 @@ RECOVERY_ISSUE_SQL="$ROOT_DIR/supabase/drafts/20261215_model_b_recovery_capabili
 RECOVERED_START_SQL="$ROOT_DIR/supabase/drafts/20261216_model_b_recovered_provider_start_rpc.sql"
 RECOVERED_HEARTBEAT_SQL="$ROOT_DIR/supabase/drafts/20261217_model_b_recovered_heartbeat_rpc.sql"
 RECOVERED_OUTCOME_SQL="$ROOT_DIR/supabase/drafts/20261218_model_b_recovered_outcome_rpc.sql"
-for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL" "$RECOVERED_START_SQL" "$RECOVERED_HEARTBEAT_SQL" "$RECOVERED_OUTCOME_SQL"; do
+for sql_file in "$VERIFIER_ACL_SQL" "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL" "$RECOVERY_ISSUE_SQL" "$RECOVERED_START_SQL" "$RECOVERED_HEARTBEAT_SQL" "$RECOVERED_OUTCOME_SQL"; do
   [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
 done
 
@@ -33,6 +34,7 @@ fi
 
 # These are draft-only changes applied after a clean canonical migration replay
 # to a disposable local Supabase database. No hosted endpoint is accepted here.
+"${psql[@]}" -f "$VERIFIER_ACL_SQL"
 "${psql[@]}" -f "$ATTEMPT_SQL"
 "${psql[@]}" -f "$CAPABILITY_SQL"
 "${psql[@]}" -f "$DISCOVERY_SQL"
