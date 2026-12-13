@@ -1,8 +1,9 @@
-import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult, DurableRecoveryPollResult } from "./durable-dispatch-worker-contract";
 import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 
 export type DurableWorkerIteration =
   | DurableDispatchPollResult
+  | DurableRecoveryPollResult
   | WorkerRuntimeComposition
   | ApprovedTaskEnqueueResult
   | { readonly status: "NO_READY_TASK" }
@@ -129,7 +130,8 @@ export async function runDurableWorkerLoop(
     if (result.status === "DENIED") {
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
     }
-    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK" ||
+    if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_RECOVERABLE_DISPATCH" ||
+        result.status === "RECONCILIATION_REQUIRED" || result.status === "NO_READY_TASK" ||
         result.status === "NO_ELIGIBLE_AI_TASK" || result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED") {
       consecutiveFailures = 0;
       await sleep(idleDelay, options.signal);
@@ -142,6 +144,7 @@ export async function runDurableWorkerLoop(
 
     if (
       result.status === "CLAIM_FAILED" ||
+      result.status === "RECOVERY_CLAIM_FAILED" ||
       result.status === "LEASE_RENEWAL_FAILED" ||
       result.status === "OUTCOME_PERSISTENCE_FAILED"
     ) {
