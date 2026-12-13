@@ -112,9 +112,9 @@ GRANT EXECUTE ON FUNCTION private.happy_worker_tenant_scope_policy(uuid,uuid,uui
 
 -- Keep helper functions private; no API role or worker LOGIN gets EXECUTE.
 REVOKE ALL ON FUNCTION private.happy_require_worker_principal(text)
-  FROM public, anon, authenticated, service_role;
+  FROM public, anon, authenticated, service_role, happy_worker_dispatch;
 REVOKE ALL ON FUNCTION private.happy_require_worker_tenant_scope(uuid,uuid,uuid,uuid,text)
-  FROM public, anon, authenticated, service_role;
+  FROM public, anon, authenticated, service_role, happy_worker_dispatch;
 
 -- The only UPDATE policies for this owner must be lock-only:
 -- USING (true) WITH CHECK (false). This lets FOR SHARE see and lock a row,
