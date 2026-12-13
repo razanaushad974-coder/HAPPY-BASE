@@ -36,6 +36,8 @@ returns table (
   mission_id text,
   task_id text,
   execution_request_id text,
+  lease_id uuid,
+  fencing_token bigint,
   attempt_epoch bigint,
   attempt_expires_at timestamptz,
   idempotency_key text,
@@ -71,6 +73,8 @@ begin
     o.mission_id,
     o.task_id,
     o.execution_request_id,
+    o.lease_id,
+    o.fencing_token,
     a.epoch,
     a.expires_at,
     case when a.outbox_id is not null and a.provider_started_at is null
