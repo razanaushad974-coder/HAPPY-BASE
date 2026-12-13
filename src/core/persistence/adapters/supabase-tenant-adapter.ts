@@ -7,13 +7,15 @@ import {
 } from "../async-tenant-repository";
 import type { EntityType } from "../types";
 import type { TenantScope } from "../../state/types";
+import type { Mission, MissionTask } from "../../mission/types";
+import type { AtomicMissionGraphPersistence } from "../../mission/atomic-mission-graph-persistence";
 
 type CompleteScope = TenantScope & { userId: string };
 type DbResult<T = unknown> = { data: T; error: { code?: string; message?: string } | null };
 
 export interface SupabaseTenantPersistenceClient {
   rpc(
-    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record",
+    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record" | "happy_create_mission_graph" | "happy_transition_mission_task_atomic",
     args: Record<string, unknown>,
   ): PromiseLike<DbResult<unknown>>;
 }
@@ -49,7 +51,7 @@ function mapError(error: { code?: string; message?: string } | null): never {
   if (code === "40001") throw new TenantPersistenceError("VERSION_CONFLICT");
   if (code === "P0002") throw new TenantPersistenceError("RECORD_NOT_FOUND");
   if (code === "42501") throw new TenantPersistenceError("INVALID_TENANT_SCOPE");
-  if (code === "22023") throw new TenantPersistenceError("INVALID_RECORD_DATA");
+  if (code === "22023" || code === "55000") throw new TenantPersistenceError("INVALID_RECORD_DATA");
   if (code === "PERSISTENCE_NOT_CONNECTED") throw new TenantPersistenceError("PERSISTENCE_NOT_CONNECTED");
   throw new Error(error?.message || "SUPABASE_TENANT_PERSISTENCE_FAILED");
 }
@@ -100,7 +102,7 @@ function serialize<T>(id: string, data: T): string {
  * refuses transaction callbacks because independent PostgREST calls are not
  * a single database transaction.
  */
-export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter {
+export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter, AtomicMissionGraphPersistence {
   constructor(private readonly client: SupabaseTenantPersistenceClient) {}
 
   async get<T>(scope: CompleteScope, entityType: EntityType, id: string): Promise<TenantPersistedRecord<T> | undefined> {
@@ -182,6 +184,92 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     if (error) mapError(error);
     if (typeof data !== "boolean") throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_DELETE_RESULT");
     return data;
+  }
+
+  async createMissionGraph(
+    scope: CompleteScope,
+    mission: Mission,
+    tasks: readonly MissionTask[],
+  ): Promise<void> {
+    completeScope(scope);
+    if (!mission || typeof mission.id !== "string" || !mission.id.trim() ||
+        !Array.isArray(mission.taskIds) || tasks.length < 1 || tasks.length > 1000 ||
+        new Set(mission.taskIds).size !== mission.taskIds.length ||
+        mission.taskIds.length !== tasks.length ||
+        tasks.some((task) => !task || task.missionId !== mission.id ||
+          typeof task.id !== "string" || !task.id.trim()) ||
+        new Set(tasks.map((task) => task.id)).size !== tasks.length ||
+        mission.taskIds.some((id) => !tasks.some((task) => task.id === id))) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Mission and task identifiers do not form one complete graph.");
+    }
+
+    const { data, error } = await this.client.rpc("happy_create_mission_graph", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_mission: JSON.parse(serialize(mission.id, mission)) as Record<string, unknown>,
+      p_tasks: tasks.map((task) => JSON.parse(serialize(task.id, task)) as Record<string, unknown>),
+    });
+    if (error) mapError(error);
+
+    const result = data as { mission?: { organization_id?: string; workspace_id?: string; user_id?: string; record_id?: string; version?: number }; task_count?: number } | null;
+    if (!result || result.mission?.organization_id !== scope.organizationId ||
+        result.mission.workspace_id !== scope.workspaceId ||
+        result.mission.user_id !== scope.userId ||
+        result.mission.record_id !== mission.id ||
+        result.mission.version !== 1 ||
+        result.task_count !== tasks.length) {
+      throw new Error("SUPABASE_ATOMIC_MISSION_GRAPH_INVALID_RESULT");
+    }
+  }
+
+  async transitionMissionTask(
+    scope: CompleteScope,
+    input: {
+      missionId: string;
+      taskId: string;
+      expectedMissionVersion: number;
+      expectedTaskVersion: number;
+      nextMission: Mission;
+      nextTask: MissionTask;
+      verificationRequestId?: string;
+    },
+  ): Promise<void> {
+    completeScope(scope);
+    if (!input.missionId.trim() || !input.taskId.trim() ||
+        !Number.isSafeInteger(input.expectedMissionVersion) || input.expectedMissionVersion < 1 ||
+        !Number.isSafeInteger(input.expectedTaskVersion) || input.expectedTaskVersion < 1 ||
+        input.nextMission.id !== input.missionId ||
+        input.nextTask.id !== input.taskId ||
+        input.nextTask.missionId !== input.missionId ||
+        !input.nextMission.taskIds.includes(input.taskId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Mission transition identifiers or expected versions are invalid.");
+    }
+
+    const { data, error } = await this.client.rpc("happy_transition_mission_task_atomic", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_mission_id: input.missionId,
+      p_task_id: input.taskId,
+      p_expected_mission_version: input.expectedMissionVersion,
+      p_expected_task_version: input.expectedTaskVersion,
+      p_next_mission: JSON.parse(serialize(input.missionId, input.nextMission)) as Record<string, unknown>,
+      p_next_task: JSON.parse(serialize(input.taskId, input.nextTask)) as Record<string, unknown>,
+      p_verification_request_id: input.verificationRequestId ?? null,
+    });
+    if (error) mapError(error);
+
+    const result = data as {
+      mission?: { version?: number; data?: { id?: string } };
+      task?: { version?: number; data?: { id?: string; missionId?: string } };
+    } | null;
+    if (!result ||
+        result.mission?.version !== input.expectedMissionVersion + 1 ||
+        result.mission.data?.id !== input.missionId ||
+        result.task?.version !== input.expectedTaskVersion + 1 ||
+        result.task.data?.id !== input.taskId ||
+        result.task.data.missionId !== input.missionId) {
+      throw new Error("SUPABASE_ATOMIC_MISSION_TRANSITION_INVALID_RESULT");
+    }
   }
 
   async transaction<T>(_scope: CompleteScope, _operation: (transaction: AsyncTenantPersistenceAdapter) => Promise<T>): Promise<T> {
