@@ -13,7 +13,7 @@ assert.match(sql, /happy_dispatch_recovery_target_epoch_fk/i);
 assert.match(sql, /references private\.happy_dispatch_attempt_epochs/i);
 assert.match(sql, /private\.happy_require_worker_tenant_scope\([\s\S]*'CONTROL'/i);
 assert.match(sql, /private\.happy_require_worker_principal\('CONTROL'\)/i);
-assert.match(sql, /mission -> task -> original lease -> outbox -> approved request -> attempt head/i);
+assert.match(sql, /mission -> task -> original lease -> outbox -> approved request -> mutable attempt head/i);
 assert.match(sql, /v_head\.expires_at > clock_timestamp\(\)[\s\S]*'BUSY'/i);
 assert.match(sql, /v_head\.provider_started_at is not null or v_head\.outcome_status is not null[\s\S]*'RECONCILIATION_REQUIRED'/i);
 assert.match(sql, /if not found then[\s\S]*'RECONCILIATION_REQUIRED'/i);
