@@ -797,7 +797,6 @@ grant execute on function private.happy_worker_record_dispatch_attempt_outcome(u
 do $assert_attempt_acl$
 declare
   v_allowed regprocedure[] := array[
-    'private.happy_require_worker_principal(text)'::regprocedure,
     'private.happy_worker_list_authorized_tenant_scopes()'::regprocedure,
     'private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)'::regprocedure,
     'private.happy_worker_enqueue_mission_dispatch(uuid,uuid,uuid,uuid,text,text,uuid,text,bigint,text,text,text,text,text,jsonb)'::regprocedure,
@@ -832,7 +831,7 @@ begin
        select 1 from unnest(v_allowed) allowed(proc)
         where not has_function_privilege('happy_worker_dispatch', allowed.proc::oid, 'EXECUTE')
      ) then
-    raise exception 'Worker dispatch RPC allowlist must be exactly 22 functions';
+    raise exception 'Worker dispatch RPC allowlist must be exactly 21 functions';
   end if;
   if has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'SELECT')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'INSERT')
