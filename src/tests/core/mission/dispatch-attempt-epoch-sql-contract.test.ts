@@ -27,11 +27,11 @@ assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
 assert.match(candidate, /private\.happy_worker_record_dispatch_outcome\([\s\S]*\)[\s\S]*select \* into v_attempt/i);
 
 const grants = [...candidate.matchAll(/grant execute on function private\.happy_worker_[^\n]+\n\s+to happy_worker_dispatch;/gi)];
-const allowlist = [...candidate.matchAll(/'private\.(?:happy_worker_|happy_require_worker_)[^']+'::regprocedure/g)];
+const allowlist = [...candidate.matchAll(/'private\\.happy_worker_[^']+'::regprocedure/g)];
 assert.equal(grants.length, 4, "Exactly four new worker RPC grants are expected.");
-assert.equal(allowlist.length, 22, "The exact worker RPC allowlist must contain 18 existing plus four new RPCs.");
+assert.equal(allowlist.length, 21, "The exact worker RPC allowlist must contain 17 existing plus four new RPCs; trusted-principal verifier is owner-only.");
 assert.match(candidate, /v_execute_count <> cardinality\(v_allowed\)/i);
-assert.match(candidate, /exactly 22 functions/i);
+assert.match(candidate, /exactly 21 functions/i);
 assert.match(candidate, /must not have direct dispatch attempt table privileges/i);
 assert.match(candidate, /from public, anon, authenticated, service_role/i);
 assert.doesNotMatch(candidate, /grant .* on table .*happy_dispatch_attempts/i);
