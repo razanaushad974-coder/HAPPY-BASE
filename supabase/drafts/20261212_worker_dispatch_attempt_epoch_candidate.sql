@@ -831,7 +831,17 @@ begin
        select 1 from unnest(v_allowed) allowed(proc)
         where not has_function_privilege('happy_worker_dispatch', allowed.proc::oid, 'EXECUTE')
      ) then
-    raise exception 'Worker dispatch RPC allowlist must be exactly 21 functions';
+    raise exception 'Worker dispatch RPC allowlist mismatch: actual=%, expected=%, unexpected=%, missing=%',
+      v_execute_count, cardinality(v_allowed),
+      (select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ',')
+         from pg_catalog.pg_proc p
+         join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+        where n.nspname='private'
+          and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE')
+          and not (p.oid = any(v_allowed))),
+      (select string_agg(allowed.proc::text, ',')
+         from unnest(v_allowed) allowed(proc)
+        where not has_function_privilege('happy_worker_dispatch',allowed.proc::oid,'EXECUTE'));
   end if;
   if has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'SELECT')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'INSERT')
