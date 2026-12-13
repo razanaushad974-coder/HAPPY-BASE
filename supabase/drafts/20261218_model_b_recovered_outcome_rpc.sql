@@ -7,6 +7,10 @@
 
 begin;
 
+-- Narrow column-level write grant for the recovery-aware outcome transaction.
+grant update (outcome_status, outcome, updated_at)
+  on private.happy_dispatch_attempts to happy_worker_scheduler_rpc_owner;
+
 create or replace function private.happy_worker_record_recovered_dispatch_outcome(
   p_worker_principal_id uuid,
   p_organization_id uuid,
