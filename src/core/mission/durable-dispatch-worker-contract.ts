@@ -700,3 +700,194 @@ export async function dispatchClaimedOutboxItem(
 
   return { status: "RECORDED", outcome: outcome.status };
 }
+
+
+export type DurableRecoveryPollResult =
+  | { readonly status: "NO_RECOVERABLE_DISPATCH" }
+  | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
+  | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
+  | { readonly status: "PROCESSED"; readonly outboxId: string; readonly result: DispatchWorkerResult };
+
+/**
+ * One bounded Model B recovery iteration. It discovers only tenant-scoped
+ * candidate selectors, obtains a one-time DB-issued capability, commits the
+ * recovered provider-start barrier, heartbeats only the recovered attempt,
+ * and records the result through the separate recovery-aware outcome RPC.
+ *
+ * The original mission-task lease is never renewed, transferred, or used as
+ * replacement-worker authority. Any unknown start-barrier result prevents the
+ * provider call; provider results are never retried by this function.
+ */
+export async function runNextRecoveredDispatch(input: {
+  readonly broker: Pick<WorkerDatabaseBroker,
+    "listRecoverableDispatches" | "recoverDispatchAttempt" |
+    "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
+    "recordRecoveredDispatchOutcome">;
+  readonly tenantScope: WorkerTenantScope;
+  readonly leaseMilliseconds: number;
+  readonly identityProvider: TrustedWorkerIdentityResolver;
+  readonly provider: IdempotentDispatchProvider;
+  readonly limit?: number;
+  readonly heartbeatIntervalMilliseconds?: number;
+  readonly dispatchTimeoutMilliseconds?: number;
+  readonly now?: () => number;
+}): Promise<DurableRecoveryPollResult> {
+  const limit = input.limit ?? 20;
+  const heartbeatInterval = input.heartbeatIntervalMilliseconds ??
+    Math.max(1_000, Math.floor(input.leaseMilliseconds / 3));
+  const dispatchTimeout = input.dispatchTimeoutMilliseconds ?? input.leaseMilliseconds;
+  if (!input.broker || !input.tenantScope ||
+      typeof input.identityProvider?.getVerifiedWorkerIdentity !== "function" ||
+      typeof input.provider?.dispatch !== "function" ||
+      typeof input.provider.providerId !== "string" || !input.provider.providerId.trim() ||
+      input.provider.supportsIdempotencyKeys !== true ||
+      !Number.isSafeInteger(input.leaseMilliseconds) ||
+      input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000 ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 50 ||
+      !Number.isSafeInteger(heartbeatInterval) || heartbeatInterval < 100 ||
+      heartbeatInterval > Math.floor(input.leaseMilliseconds / 2) ||
+      !Number.isSafeInteger(dispatchTimeout) || dispatchTimeout < 1_000 || dispatchTimeout > 300_000 ||
+      typeof input.broker.listRecoverableDispatches !== "function" ||
+      typeof input.broker.recoverDispatchAttempt !== "function" ||
+      typeof input.broker.markRecoveredProviderStartIntent !== "function" ||
+      typeof input.broker.heartbeatRecoveredDispatchAttempt !== "function" ||
+      typeof input.broker.recordRecoveredDispatchOutcome !== "function") {
+    return { status: "NO_RECOVERABLE_DISPATCH" };
+  }
+
+  let candidates: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>;
+  try {
+    candidates = await input.broker.listRecoverableDispatches({
+      tenantScope: input.tenantScope,
+      limit,
+    });
+  } catch {
+    return { status: "NO_RECOVERABLE_DISPATCH" };
+  }
+  const candidate = candidates.find((item) => item.status === "RECOVERY_CANDIDATE");
+  if (!candidate) {
+    const reconciliation = candidates.find((item) => item.status === "RECONCILIATION_REQUIRED");
+    return reconciliation
+      ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
+      : { status: "NO_RECOVERABLE_DISPATCH" };
+  }
+
+  let recovered: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["recoverDispatchAttempt"]>>>;
+  try {
+    recovered = await input.broker.recoverDispatchAttempt({
+      tenantScope: input.tenantScope,
+      outboxId: candidate.outboxId,
+      leaseMilliseconds: input.leaseMilliseconds,
+    });
+  } catch {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
+  if (recovered.status !== "RECOVERED") {
+    return recovered.status === "RECONCILIATION_REQUIRED"
+      ? { status: "RECONCILIATION_REQUIRED", outboxId: candidate.outboxId }
+      : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
+  const { fence, capability } = recovered;
+  if (!isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
+      !/^[0-9a-f]{64}$/.test(capability.token) ||
+      !Number.isFinite(Date.parse(capability.expiresAt)) ||
+      candidate.request.id !== candidate.executionRequestId ||
+      candidate.request.missionId !== candidate.missionId ||
+      candidate.request.taskId !== candidate.taskId) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
+
+  const dispatch: ClaimedDispatch = {
+    outboxId: candidate.outboxId,
+    idempotencyKey: candidate.idempotencyKey,
+    executionRequestId: candidate.executionRequestId,
+    leaseId: candidate.leaseId,
+    ownerId: fence.ownerId,
+    fencingToken: candidate.fencingToken,
+    request: candidate.request,
+  };
+
+  let heartbeatFailed = false;
+  let heartbeatInFlight: Promise<void> | null = null;
+  const renewRecoveredAttempt = (): Promise<void> => {
+    if (heartbeatInFlight) return heartbeatInFlight;
+    heartbeatInFlight = input.broker.heartbeatRecoveredDispatchAttempt!({
+      tenantScope: input.tenantScope,
+      fence,
+      capability,
+      leaseMilliseconds: input.leaseMilliseconds,
+    }).then((result) => {
+      if (result.status !== "RECORDED") heartbeatFailed = true;
+    }).catch(() => {
+      heartbeatFailed = true;
+    }).finally(() => {
+      heartbeatInFlight = null;
+    });
+    return heartbeatInFlight;
+  };
+
+  const heartbeatProvider: IdempotentDispatchProvider = {
+    providerId: input.provider.providerId,
+    supportsIdempotencyKeys: true,
+    async dispatch(request, options) {
+      const timer = setInterval(() => { void renewRecoveredAttempt(); }, heartbeatInterval);
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timeout = new Promise<never>((_resolve, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error("RECOVERED_PROVIDER_DISPATCH_TIMEOUT")),
+            dispatchTimeout,
+          );
+        });
+        const observation = await Promise.race([
+          input.provider.dispatch(request, options),
+          timeout,
+        ]);
+        if (heartbeatInFlight) await heartbeatInFlight;
+        if (heartbeatFailed) throw new Error("RECOVERED_ATTEMPT_HEARTBEAT_FAILED");
+        return observation;
+      } finally {
+        clearInterval(timer);
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        if (heartbeatInFlight) await heartbeatInFlight;
+      }
+    },
+  };
+
+  const beforeProviderCall = async (): Promise<boolean> => {
+    try {
+      const intent = await input.broker.markRecoveredProviderStartIntent!({
+        tenantScope: input.tenantScope,
+        fence,
+        capability,
+        providerId: input.provider.providerId,
+      });
+      return intent.status === "COMMITTED" && sameDispatchAttemptFence(fence, intent.fence);
+    } catch {
+      // A lost start-intent response may follow a commit. Never call provider.
+      return false;
+    }
+  };
+
+  const recorder: DispatchOutcomeRecorder = {
+    async recordOnce(_dispatch, outcome) {
+      await input.broker.recordRecoveredDispatchOutcome!({
+        tenantScope: input.tenantScope,
+        fence,
+        capability,
+        status: outcome.status,
+        outcome: outcome.outcome,
+      });
+    },
+  };
+
+  const result = await dispatchWithTrustedWorkerIdentity(
+    input.identityProvider,
+    dispatch,
+    heartbeatProvider,
+    recorder,
+    beforeProviderCall,
+    input.now,
+  );
+  return { status: "PROCESSED", outboxId: candidate.outboxId, result };
+}
