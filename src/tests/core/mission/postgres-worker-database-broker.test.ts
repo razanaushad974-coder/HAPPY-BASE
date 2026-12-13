@@ -81,7 +81,7 @@ const session = {
           rows = [{
             recovery_status: "RECOVERED", outbox_id: "outbox-1", attempt_id: "attempt-2",
             epoch: "2", claim_token: "claim-token-2", owner_id: "db-worker-login",
-            expires_at: "2026-11-22T00:10:00.000Z", recovery_capability: "one-time-secret-token",
+            expires_at: "2026-11-22T00:10:00.000Z", recovery_capability: "a".repeat(64),
             capability_expires_at: "2026-11-22T00:09:00.000Z",
           }];
         } else if (sql.includes("happy_worker_mark_recovered_provider_start_intent(")) {
@@ -223,7 +223,7 @@ async function run() {
   });
   assert(recovered.status === "RECOVERED" && recovered.fence.epoch === 2 &&
     recovered.fence.ownerId === "db-worker-login" &&
-    recovered.capability.token === "one-time-secret-token" &&
+    recovered.capability.token === "a".repeat(64) &&
     recovered.capability.expiresAt === "2026-11-22T00:09:00.000Z",
     "recovery claim must return a new attempt fence and one-time capability");
 
