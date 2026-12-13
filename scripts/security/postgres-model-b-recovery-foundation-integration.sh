@@ -16,7 +16,8 @@ psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
 
 ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_candidate.sql"
 CAPABILITY_SQL="$ROOT_DIR/supabase/drafts/20261213_model_b_recovery_capability_foundation.sql"
-for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL"; do
+DISCOVERY_SQL="$ROOT_DIR/supabase/drafts/20261214_model_b_recovery_discovery_rpc.sql"
+for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL" "$DISCOVERY_SQL"; do
   [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
 done
 
@@ -30,6 +31,7 @@ fi
 # to a disposable local Supabase database. No hosted endpoint is accepted here.
 "${psql[@]}" -f "$ATTEMPT_SQL"
 "${psql[@]}" -f "$CAPABILITY_SQL"
+"${psql[@]}" -f "$DISCOVERY_SQL"
 
 "${psql[@]}" <<'SQL'
 do $model_b_schema_assertions$
@@ -132,11 +134,12 @@ begin
        'happy_worker_claim_dispatch_attempt',
        'happy_worker_mark_dispatch_provider_start_intent',
        'happy_worker_heartbeat_dispatch_attempt',
-       'happy_worker_record_dispatch_attempt_outcome'
+       'happy_worker_record_dispatch_attempt_outcome',
+       'happy_worker_list_dispatch_recovery_candidates'
      )
      and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
-  if v_rpc_count <> 4 then
-    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RPC_ALLOWLIST_INCOMPLETE';
+  if v_rpc_count <> 5 then
+    raise exception 'MODEL_B_DISPATCH_ATTEMPT_AND_RECOVERY_DISCOVERY_RPC_ALLOWLIST_INCOMPLETE';
   end if;
 end
 $model_b_schema_assertions$;
