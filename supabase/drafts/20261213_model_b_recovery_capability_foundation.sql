@@ -39,6 +39,9 @@ create table if not exists private.happy_dispatch_recovery_capabilities (
     references public.happy_execution_dispatch_outbox
       (organization_id, workspace_id, user_id, outbox_id)
     on delete restrict,
+  foreign key (execution_request_id)
+    references private.execution_requests(request_id)
+    on delete restrict,
   check (expires_at > issued_at),
   check (expires_at <= issued_at + interval '5 minutes'),
   check (consumed_at is null or revoked_at is null),
