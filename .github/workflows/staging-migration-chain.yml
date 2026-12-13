@@ -13,6 +13,7 @@ on:
       - "src/tests/core/mission/model-b-recovery-capability-sql-contract.test.ts"
       - "src/tests/core/mission/model-b-recovery-discovery-sql-contract.test.ts"
       - "scripts/security/postgres-model-b-recovery-foundation-integration.sh"
+      - "scripts/security/postgres-model-b-recovery-rpc-integration.sh"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
