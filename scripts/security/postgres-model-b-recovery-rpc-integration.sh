@@ -107,7 +107,7 @@ IFS='|' read -r s3 t3 <<< "$(cat "$tmp/i3")"
 IFS='|' read -r s4 t4 <<< "$(cat "$tmp/i4")"
 if [[ "$s3" == RECOVERED && "$s4" == BUSY ]]; then token="$t3"; elif [[ "$s4" == RECOVERED && "$s3" == BUSY ]]; then token="$t4"; else echo "Expected one takeover winner (C=$s3 D=$s4)" >&2; exit 1; fi
 [[ "$token" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid second capability" >&2; exit 1; }
-revoked="$(local_sql -At -v token="$expired_token" -c "select (revoked_at is not null)::text from private.happy_dispatch_recovery_capabilities where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')")"
+revoked="$(local_sql -At -c "select (revoked_at is not null)::text from private.happy_dispatch_recovery_capabilities where capability_digest=extensions.digest(convert_to('$expired_token','UTF8'),'sha256')")"
 [[ "$revoked" == true ]] || { echo "Expired capability not revoked" >&2; exit 1; }
 
 mark_start() {
@@ -197,9 +197,9 @@ SQL
 
 # Consume and revoke are irreversible one-way capability transitions.
 set +e
-local_sql -v token="$token1" -c "update private.happy_dispatch_recovery_capabilities set revoked_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unrevoke.out" 2>"$tmp/unrevoke.err"
+local_sql -c "update private.happy_dispatch_recovery_capabilities set revoked_at=null where capability_digest=extensions.digest(convert_to('$token1','UTF8'),'sha256')" >"$tmp/unrevoke.out" 2>"$tmp/unrevoke.err"
 unrevoke_exit=$?
-local_sql -v token="$token" -c "update private.happy_dispatch_recovery_capabilities set consumed_at=null where capability_digest=extensions.digest(convert_to(:'token','UTF8'),'sha256')" >"$tmp/unconsume.out" 2>"$tmp/unconsume.err"
+local_sql -c "update private.happy_dispatch_recovery_capabilities set consumed_at=null where capability_digest=extensions.digest(convert_to('$token','UTF8'),'sha256')" >"$tmp/unconsume.out" 2>"$tmp/unconsume.err"
 unconsume_exit=$?
 set -e
 [[ "$unrevoke_exit" -ne 0 && "$unconsume_exit" -ne 0 ]] || {
