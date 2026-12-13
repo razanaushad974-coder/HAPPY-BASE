@@ -65,6 +65,8 @@ assert.match(acl, /has_function_privilege\('service_role'/i);
 assert.match(acl, /has_table_privilege\('authenticated',[\s\S]*'INSERT'/i);
 assert.match(acl, /revoke create on schema public from happy_mission_graph_rpc_owner/i);
 assert.match(acl, /grant update \(data, version, updated_at\)/i);
+assert.match(acl, /entity_type in \('MISSION','TASK','VERIFICATION_REQUEST','VERIFICATION','EVIDENCE'\)/i);
+assert.match(acl, /entity_type in \('MISSION','TASK'\)/i);
 assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'DELETE'/i);
 assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'private\.organizations',[\s\S]*'SELECT'/i);
 
