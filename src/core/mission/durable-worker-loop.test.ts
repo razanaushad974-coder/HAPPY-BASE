@@ -28,6 +28,35 @@ async function main() {
   });
   assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
 
+  const reconciliationController = new AbortController();
+  let reconciliationSleeps = 0;
+  const reconciliation = await runDurableWorkerLoop({
+    signal: reconciliationController.signal,
+    idleDelayMilliseconds: 15,
+    runOne: async () => ({ status: "RECONCILIATION_REQUIRED", outboxId: "started-outbox" }),
+    sleep: async (milliseconds) => {
+      assert.equal(milliseconds, 15);
+      reconciliationSleeps += 1;
+      reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") assert.equal(reconciliation.reason, "ABORTED");
+  assert.equal(reconciliationSleeps, 1,
+    "reconciliation-only recovery records must be surfaced without hot-looping");
+
+  const recoveryFailure = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({ status: "RECOVERY_CLAIM_FAILED", outboxId: "outbox-1" }),
+    sleep: async () => { throw new Error("failure limit should stop before retry"); },
+  });
+  assert.equal(recoveryFailure.status, "STOPPED");
+  if (recoveryFailure.status === "STOPPED") {
+    assert.equal(recoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(recoveryFailure.lastFailure, "RECOVERY_CLAIM_FAILED");
+  }
+
   const backoffController = new AbortController();
   const backoffs: number[] = [];
   let failures = 0;
