@@ -27,7 +27,7 @@ const identityProvider = new TrustedWorkerIdentityProvider(
   { verifyCredential: async () => claims },
   {
     issuer: claims.issuer,
-    audience: claims.audience,
+    audience: "happy-worker-broker",
     environment: claims.environment,
     allowedSubjects: [claims.subject],
     allowedCapabilities: ["API"],
