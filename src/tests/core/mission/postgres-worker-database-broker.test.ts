@@ -95,7 +95,7 @@ const session = {
         } else if (sql.includes("happy_worker_mark_recovered_provider_start_intent(")) {
           rows = [{
             intent_status: "COMMITTED", outbox_id: "outbox-1", attempt_id: "attempt-2",
-            epoch: "2", claim_token: "claim-token-2", owner_id: "worker-instance-2",
+            epoch: "2", claim_token: "claim-token-2", owner_id: "db-worker-login",
             expires_at: "2026-11-22T00:10:00.000Z",
           }];
         } else if (sql.includes("happy_worker_heartbeat_recovered_dispatch_attempt(")) {
