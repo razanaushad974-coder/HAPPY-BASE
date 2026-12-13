@@ -92,11 +92,26 @@ begin
            or nullif(btrim(task->>'id'), '') is null
            or task->>'missionId' is distinct from v_mission_id
            or task->>'status' is distinct from 'PENDING'
+           or task->>'action' not in (
+             'UNDERSTAND','RESEARCH','CREATE','MODIFY','BUILD','TEST','REQUEST',
+             'CALL','GET','POST','PUT','PATCH','DELETE','VERIFY','DEPLOY',
+             'PUBLISH','AUTOMATE','CONTROL','DB_SELECT','DB_QUERY','DB_INSERT',
+             'DB_UPDATE','DB_DELETE','DB_TRANSACTION'
+           )
+           or coalesce((task->>'order')::integer, 0) < 1
            or coalesce((task->>'retryCount')::integer, -1) <> 0
            or coalesce((task->>'maxRetries')::integer, -1) <> 3
            or jsonb_typeof(task->'requiresApproval') is distinct from 'boolean'
            or jsonb_typeof(task->'verificationRequired') is distinct from 'boolean'
+           or (
+             task->>'action' in (
+               'POST','PUT','PATCH','DELETE','DEPLOY','PUBLISH','CONTROL',
+               'DB_INSERT','DB_UPDATE','DB_DELETE','DB_TRANSACTION'
+             )
+             and (task->>'requiresApproval')::boolean is not true
+           )
            or jsonb_typeof(task->'dependencyIds') is distinct from 'array'
+           or jsonb_typeof(task->'dependentTaskIds') is distinct from 'array'
            or jsonb_array_length(task->'dependencyIds') <> (
              select count(distinct dependency.value)
                from jsonb_array_elements_text(task->'dependencyIds') as dependency(value)
@@ -114,6 +129,40 @@ begin
        select 1
          from jsonb_array_elements(p_tasks) as tasks(task)
         where not ((p_mission->'taskIds') ? (task->>'id'))
+     )
+     or (
+       select count(distinct (task->>'order')::integer)
+         from jsonb_array_elements(p_tasks) as tasks(task)
+     ) <> v_task_count
+     or exists (
+       select 1
+         from jsonb_array_elements(p_tasks) as tasks(task)
+         cross join lateral jsonb_array_elements_text(task->'dependencyIds') as deps(value)
+        where not exists (
+          select 1
+            from jsonb_array_elements(p_tasks) as candidates(candidate)
+           where candidate->>'id' = deps.value
+             and (candidate->'dependentTaskIds') ? (task->>'id')
+        )
+     )
+     or exists (
+       select 1
+         from jsonb_array_elements(p_tasks) as tasks(task)
+         cross join lateral jsonb_array_elements_text(task->'dependentTaskIds') as dependents(value)
+        where not exists (
+          select 1
+            from jsonb_array_elements(p_tasks) as candidates(candidate)
+           where candidate->>'id' = dependents.value
+             and (candidate->'dependencyIds') ? (task->>'id')
+        )
+     )
+     or exists (
+       select 1
+         from jsonb_array_elements(p_tasks) as tasks(task)
+        where jsonb_array_length(task->'dependentTaskIds') <> (
+          select count(distinct value)
+            from jsonb_array_elements_text(task->'dependentTaskIds') as dependents(value)
+        )
      )
      or (
        select count(*) from jsonb_array_elements_text(p_mission->'rootTaskIds')
