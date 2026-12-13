@@ -24,6 +24,8 @@ assert.match(sql, /MISSION_DEPENDENCY_CYCLE/i);
 assert.match(sql, /'WAITING_APPROVAL','READY'/i);
 assert.match(sql, /task->>'status' is distinct from 'PENDING'/i);
 assert.match(sql, /task->>'action' not in[\s\S]*'DB_TRANSACTION'/i);
+assert.match(sql, /nullif\(btrim\(p_mission->>'goal'\), ''\) is null/i);
+assert.match(sql, /nullif\(btrim\(task->>'action'\), ''\) is null/i);
 assert.match(sql, /requiresApproval[\s\S]*DB_INSERT[\s\S]*is not true/i);
 assert.match(sql, /dependentTaskIds[\s\S]*dependencyIds/i);
 assert.match(sql, /count\(distinct \(task->>'order'\)::integer\)/i);
