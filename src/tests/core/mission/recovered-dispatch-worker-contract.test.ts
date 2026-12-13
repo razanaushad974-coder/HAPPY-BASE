@@ -223,6 +223,24 @@ async function run() {
   assert(getProviderCalls() === 2 && getOutcomes() === 1,
     "a subsequent poll must never replay a provider call whose outcome was not persisted");
 
+  const discoveryFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        throw new Error("DATABASE_UNAVAILABLE");
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    identityProvider,
+    provider,
+    now: () => now * 1000,
+  });
+  assert(discoveryFailure.status === "RECOVERY_DISCOVERY_FAILED",
+    "database discovery failure must not be misreported as an empty recovery queue");
+  assert(getProviderCalls() === 2 && getOutcomes() === 1,
+    "recovery discovery failure must never call a provider");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
