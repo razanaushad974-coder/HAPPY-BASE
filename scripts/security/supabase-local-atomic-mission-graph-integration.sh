@@ -324,7 +324,9 @@ SELECT set_config('request.jwt.claim.role', 'authenticated', true);
 SET LOCAL ROLE authenticated;
 SELECT public.happy_transition_mission_task_atomic(
   :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id', 3, 3,
-  '{}'::jsonb, '{}'::jsonb, NULL
+  jsonb_build_object('id', :'mission_id'),
+  jsonb_build_object('id', :'task_id', 'missionId', :'mission_id'),
+  NULL
 );
 COMMIT;
 SQL
