@@ -119,6 +119,7 @@ returns table (
   claim_token uuid,
   owner_id text,
   expires_at timestamptz,
+  capability_expires_at timestamptz,
   recovery_capability text
 )
 language plpgsql
@@ -254,12 +255,12 @@ begin
    for update;
   if not found then
     return query select 'RECONCILIATION_REQUIRED', p_outbox_id,
-      null::uuid, null::bigint, null::uuid, null::text, null::timestamptz, null::text;
+      null::uuid, null::bigint, null::uuid, null::text, null::timestamptz, null::timestamptz, null::text;
     return;
   end if;
   if v_head.provider_started_at is not null or v_head.outcome_status is not null then
     return query select 'RECONCILIATION_REQUIRED', p_outbox_id,
-      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::text;
+      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::timestamptz, null::text;
     return;
   end if;
   if v_head.expires_at > clock_timestamp() then
@@ -356,7 +357,7 @@ begin
 
   return query select 'RECOVERED', p_outbox_id,
     v_target.attempt_id, v_target.epoch, v_target.claim_token,
-    v_target.owner_id, v_target.expires_at, v_token;
+    v_target.owner_id, v_target.expires_at, v_expiry, v_token;
 end;
 $recover_dispatch$;
 
