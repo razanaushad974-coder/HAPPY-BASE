@@ -17,6 +17,7 @@ on:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
@@ -81,6 +82,9 @@ jobs:
 
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
+ 
+      - name: Verify atomic mission graph RPCs with real local Supabase JWT
+        run: bash scripts/security/supabase-local-atomic-mission-graph-integration.sh
 
       - name: Apply and verify draft-only Model B recovery SQL on disposable PostgreSQL 17
         run: |
