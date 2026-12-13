@@ -79,6 +79,14 @@ begin
 end;
 $worker_identity$;
 
+-- SECURITY DEFINER identity verifier is callable only by reviewed function
+-- owners. Re-creating this function resets PostgreSQL's default PUBLIC EXECUTE,
+-- so revoke it here as part of the same migration that defines the function.
+revoke all on function private.happy_require_worker_principal(text)
+  from public, anon, authenticated, service_role, happy_worker_dispatch;
+grant execute on function private.happy_require_worker_principal(text)
+  to happy_worker_scheduler_rpc_owner;
+
 create or replace function private.happy_require_worker_tenant_scope(
   p_worker_principal_id uuid,
   p_organization_id uuid,
