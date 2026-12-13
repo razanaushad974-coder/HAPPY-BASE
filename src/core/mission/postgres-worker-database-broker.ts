@@ -668,12 +668,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       const status = enumValue(one(result.rows).heartbeat_status, [
         "RECORDED", "STALE", "TERMINAL", "EXPIRED", "RECONCILIATION_REQUIRED", "DENIED",
       ] as const);
-      if (status === "RECORDED") return { status: "RECORDED" };
-      if (status === "STALE" || status === "TERMINAL" || status === "EXPIRED" ||
-          status === "RECONCILIATION_REQUIRED" || status === "DENIED") {
-        return { status: status === "TERMINAL" ? "CONFLICT" : status };
-      }
-      return { status: "DENIED" };
+      return { status };
     });
   }
 
