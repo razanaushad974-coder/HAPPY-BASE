@@ -17,6 +17,8 @@ assert.match(sql, /a\.expires_at <= clock_timestamp\(\)[\s\S]*'RECOVERY_CANDIDAT
 assert.match(sql, /r\.approval_status = 'APPROVED'/i);
 assert.match(sql, /r\.required_approval_role = 'FOUNDER'/i);
 assert.match(sql, /order by o\.updated_at asc, o\.outbox_id asc[\s\S]*limit p_limit/i);
+assert.match(sql, /o\.lease_id,[\s\S]*o\.fencing_token/i);
+assert.match(sql, /then o\.idempotency_key end,[\s\S]*then o\.payload_digest end,[\s\S]*then o\.payload end/i);
 assert.match(sql, /security definer[\s\S]*set search_path = pg_catalog/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 assert.match(sql, /grant execute on function private\.happy_worker_list_dispatch_recovery_candidates/i);
