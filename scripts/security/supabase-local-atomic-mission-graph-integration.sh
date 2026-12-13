@@ -65,6 +65,69 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f supabase/drafts/20261220_generic_tenant_record_mission_guard_candidate.sql
 
+# The authenticated graph RPC must reject a cyclic dependency graph before inserting any rows.
+cycle_mission_id="atomic-cycle-mission-$suffix"
+cycle_task_a="atomic-cycle-a-$suffix"
+cycle_task_b="atomic-cycle-b-$suffix"
+cycle_task_c="atomic-cycle-c-$suffix"
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
+  -v mission_id="$cycle_mission_id" -v task_a="$cycle_task_a" \
+  -v task_b="$cycle_task_b" -v task_c="$cycle_task_c" \
+  -v created_at="$created_at" <<'SQL' \
+  >"$tmp_dir/cycle.out" 2>"$tmp_dir/cycle.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'user_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_create_mission_graph(
+  :'org_id'::uuid, :'workspace_id'::uuid,
+  jsonb_build_object(
+    'id', :'mission_id', 'goal', 'Cycle rejection integration test',
+    'planId', 'atomic-cycle-plan', 'status', 'READY',
+    'taskIds', jsonb_build_array(:'task_a',:'task_b',:'task_c'),
+    'rootTaskIds', jsonb_build_array(:'task_c'),
+    'completedTaskIds', '[]'::jsonb, 'failedTaskIds', '[]'::jsonb,
+    'blockedTaskIds', '[]'::jsonb, 'progressPercent', 0,
+    'createdAt', :'created_at', 'updatedAt', :'created_at'
+  ),
+  jsonb_build_array(
+    jsonb_build_object(
+      'id',:'task_a','missionId',:'mission_id','action','CREATE',
+      'title','Cycle A','description','Cycle A','status','PENDING',
+      'dependencyIds',jsonb_build_array(:'task_b'),
+      'dependentTaskIds',jsonb_build_array(:'task_b'),'order',1,
+      'retryCount',0,'maxRetries',3,'requiresApproval',false,
+      'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+    ),
+    jsonb_build_object(
+      'id',:'task_b','missionId',:'mission_id','action','CREATE',
+      'title','Cycle B','description','Cycle B','status','PENDING',
+      'dependencyIds',jsonb_build_array(:'task_a'),
+      'dependentTaskIds',jsonb_build_array(:'task_a'),'order',2,
+      'retryCount',0,'maxRetries',3,'requiresApproval',false,
+      'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+    ),
+    jsonb_build_object(
+      'id',:'task_c','missionId',:'mission_id','action','CREATE',
+      'title','Independent root','description','Independent root','status','PENDING',
+      'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb,'order',3,
+      'retryCount',0,'maxRetries',3,'requiresApproval',false,
+      'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+    )
+  )
+);
+COMMIT;
+SQL
+  echo "Cyclic mission graph unexpectedly persisted." >&2
+  exit 1
+fi
+grep -q "MISSION_DEPENDENCY_CYCLE" "$tmp_dir/cycle.err" || {
+  echo "Mission DAG cycle was not rejected by the PostgreSQL RPC." >&2
+  cat "$tmp_dir/cycle.err" >&2
+  exit 1
+}
+
 # One-transaction graph creation through the authenticated RPC.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
