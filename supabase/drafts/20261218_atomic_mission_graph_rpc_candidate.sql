@@ -204,6 +204,15 @@ begin
 
   -- A mission is a DAG. Reject self-edges and longer dependency cycles before
   -- any row is inserted; the recursive walk is bounded by the graph size.
+  if p_mission->>'status' <> 'WAITING_APPROVAL'
+     and exists (
+       select 1
+         from jsonb_array_elements(p_tasks) as tasks(task)
+        where (task->>'requiresApproval')::boolean is true
+     ) then
+    raise exception 'MISSION_APPROVAL_REQUIRED' using errcode = '42501';
+  end if;
+
   if exists (
     with recursive edges(task_id, dependency_id) as (
       select task->>'id', deps.value
