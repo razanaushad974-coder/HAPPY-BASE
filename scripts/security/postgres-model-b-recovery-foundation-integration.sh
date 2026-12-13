@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+trap 'rc=$?; printf "ERROR: Model B recovery foundation integration line %s failed (exit %s): %s\\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${DB_URL:?DB_URL must point to the disposable local Supabase database}"
+psql=(psql "$DB_URL" -X -v ON_ERROR_STOP=1)
+
+ATTEMPT_SQL="$ROOT_DIR/supabase/drafts/20261212_worker_dispatch_attempt_epoch_candidate.sql"
+CAPABILITY_SQL="$ROOT_DIR/supabase/drafts/20261213_model_b_recovery_capability_foundation.sql"
+for sql_file in "$ATTEMPT_SQL" "$CAPABILITY_SQL"; do
+  [[ -f "$sql_file" ]] || { echo "Missing Model B candidate SQL: $sql_file" >&2; exit 1; }
+done
+
+version="$("${psql[@]}" -Atc "show server_version_num")"
+if [[ "$version" != 17* ]]; then
+  echo "Model B integration requires PostgreSQL 17; found $version" >&2
+  exit 1
+fi
+
+# These are draft-only changes applied after a clean canonical migration replay
+# to a disposable local Supabase database. No hosted endpoint is accepted here.
+"${psql[@]}" -f "$ATTEMPT_SQL"
+"${psql[@]}" -f "$CAPABILITY_SQL"
+
+"${psql[@]}" <<'SQL'
+do $model_b_schema_assertions$
+declare
+  v_fk_count integer;
+  v_trigger_count integer;
+  v_rpc_count integer;
+  v_column_count integer;
+begin
+  if not exists (
+    select 1 from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='private' and c.relname='happy_dispatch_attempt_epochs'
+      and c.relkind='r' and c.relrowsecurity
+  ) then
+    raise exception 'MODEL_B_EPOCH_LEDGER_RLS_MISSING';
+  end if;
+  if not exists (
+    select 1 from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='private' and c.relname='happy_dispatch_recovery_capabilities'
+      and c.relkind='r' and c.relrowsecurity
+  ) then
+    raise exception 'MODEL_B_CAPABILITY_RLS_MISSING';
+  end if;
+
+  select count(*) into v_fk_count
+    from pg_constraint c
+    join pg_class child on child.oid=c.conrelid
+    join pg_namespace child_ns on child_ns.oid=child.relnamespace
+    join pg_class parent on parent.oid=c.confrelid
+    join pg_namespace parent_ns on parent_ns.oid=parent.relnamespace
+   where c.contype='f' and c.convalidated
+     and child_ns.nspname='private'
+     and child.relname='happy_dispatch_recovery_capabilities'
+     and parent_ns.nspname='private'
+     and parent.relname='happy_dispatch_attempt_epochs'
+     and pg_get_constraintdef(c.oid) like '%mission_id%'
+     and pg_get_constraintdef(c.oid) like '%task_id%'
+     and pg_get_constraintdef(c.oid) like '%execution_request_id%'
+     and pg_get_constraintdef(c.oid) like '%original_lease_id%'
+     and pg_get_constraintdef(c.oid) like '%original_fencing_token%';
+  if v_fk_count <> 1 then
+    raise exception 'MODEL_B_CAPABILITY_IMMUTABLE_EPOCH_COMPOSITE_FK_MISSING';
+  end if;
+
+  select count(*) into v_trigger_count
+    from pg_trigger t
+    join pg_class c on c.oid=t.tgrelid
+    join pg_namespace n on n.oid=c.relnamespace
+   where not t.tgisinternal and n.nspname='private'
+     and ((c.relname='happy_dispatch_attempt_epochs'
+       and t.tgname='happy_dispatch_attempt_epoch_immutable')
+       or (c.relname='happy_dispatch_attempts'
+       and t.tgname in ('happy_dispatch_attempt_epoch_insert','happy_dispatch_attempt_epoch_takeover')));
+  if v_trigger_count <> 3 then
+    raise exception 'MODEL_B_IMMUTABLE_EPOCH_TRIGGERS_MISSING';
+  end if;
+
+  if has_table_privilege('happy_worker_dispatch','private.happy_dispatch_attempt_epochs','SELECT')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_attempt_epochs','INSERT')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_attempt_epochs','UPDATE')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_attempt_epochs','DELETE')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_recovery_capabilities','SELECT')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_recovery_capabilities','INSERT')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_recovery_capabilities','UPDATE')
+     or has_table_privilege('happy_worker_dispatch','private.happy_dispatch_recovery_capabilities','DELETE') then
+    raise exception 'MODEL_B_WORKER_DIRECT_TABLE_PRIVILEGE_LEAK';
+  end if;
+
+  if has_table_privilege('anon','private.happy_dispatch_recovery_capabilities','SELECT')
+     or has_table_privilege('authenticated','private.happy_dispatch_recovery_capabilities','SELECT')
+     or has_table_privilege('service_role','private.happy_dispatch_recovery_capabilities','SELECT') then
+    raise exception 'MODEL_B_API_ROLE_CAPABILITY_READ_LEAK';
+  end if;
+
+  if not has_table_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_attempt_epochs','SELECT')
+     or not has_table_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','SELECT')
+     or not has_table_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','INSERT')
+     or not has_column_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','consumed_at','UPDATE')
+     or not has_column_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','revoked_at','UPDATE')
+     or has_column_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','capability_digest','UPDATE')
+     or has_column_privilege('happy_worker_scheduler_rpc_owner','private.happy_dispatch_recovery_capabilities','worker_principal_id','UPDATE') then
+    raise exception 'MODEL_B_RPC_OWNER_PRIVILEGE_BOUNDARY_INVALID';
+  end if;
+
+  select count(*) into v_column_count
+    from information_schema.columns
+   where table_schema='private'
+     and table_name='happy_dispatch_recovery_capabilities'
+     and column_name in ('capability_token','raw_token','token_value');
+  if v_column_count <> 0 then
+    raise exception 'MODEL_B_RAW_CAPABILITY_TOKEN_STORAGE_FORBIDDEN';
+  end if;
+
+  select count(*) into v_rpc_count
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname='private'
+     and p.proname in (
+       'happy_worker_claim_dispatch_attempt',
+       'happy_worker_mark_dispatch_provider_start_intent',
+       'happy_worker_heartbeat_dispatch_attempt',
+       'happy_worker_record_dispatch_attempt_outcome'
+     )
+     and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE');
+  if v_rpc_count <> 4 then
+    raise exception 'MODEL_B_DISPATCH_ATTEMPT_RPC_ALLOWLIST_INCOMPLETE';
+  end if;
+end
+$model_b_schema_assertions$;
+
+select 'MODEL_B_RECOVERY_FOUNDATION_SCHEMA_AND_ACL: PASS';
+SQL
+
+echo "Model B immutable epoch and capability foundation PostgreSQL 17 integration: PASS"
