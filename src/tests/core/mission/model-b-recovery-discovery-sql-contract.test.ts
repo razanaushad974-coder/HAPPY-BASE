@@ -23,7 +23,7 @@ assert.match(sql, /security definer[\s\S]*set search_path = pg_catalog/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 assert.match(sql, /grant execute on function private\.happy_worker_list_dispatch_recovery_candidates/i);
 assert.doesNotMatch(sql, /select\s+(?:o\.)?payload\b|capability_digest|capability_token|auth\.uid\(\)|current_setting\(/i);
-assert.match(sql, /v_count <> 23/i);
+assert.match(sql, /v_count <> 22/i);
 assert.match(sql, /must not grant worker direct table reads/i);
 
 console.log("Model B bounded recovery discovery RPC contract: PASS");
