@@ -1,9 +1,7 @@
 -- HAPPY Model B recovered dispatch outcome.
 -- DESIGN CANDIDATE ONLY. Disposable local PostgreSQL 17 only.
--- This transaction accepts results only from the exact current recovered epoch
--- whose one-way provider-start barrier committed under a consumed capability.
--- It does not call or impersonate the legacy lease-owner outcome RPC.
--- The attempt, outbox, task, execution request and mission transition atomically.
+-- The provider-start barrier must already be committed under a consumed
+-- one-time capability. No legacy lease-owner RPC is called or impersonated.
 
 begin;
 
@@ -68,8 +66,18 @@ begin
     raise exception 'INVALID_DISPATCH_OUTCOME' using errcode = '22023';
   end if;
 
-  -- Discover immutable mission/task selectors without taking the outbox lock.
-  -- All mutating paths then lock mission -> task -> lease -> outbox -> request.
+  select principal.worker_principal_id into v_principal_id
+    from private.happy_require_worker_principal('CONTROL') principal
+   where principal.worker_principal_id = p_worker_principal_id;
+  if not found then
+    raise exception 'WORKER_PRINCIPAL_SCOPE_MISMATCH' using errcode = '42501';
+  end if;
+  v_digest := extensions.digest(convert_to(p_recovery_capability,'UTF8'),'sha256');
+
+  -- Lock order: mission -> task -> original lease -> outbox -> approved request
+  -- -> current attempt head -> immutable epoch -> consumed recovery capability.
+  -- The original lease is only checked against the immutable outbox binding;
+  -- its expired owner never authorizes or blocks the replacement worker.
   select * into v_outbox
     from public.happy_execution_dispatch_outbox o
    where o.organization_id = p_organization_id
@@ -87,6 +95,9 @@ begin
      and r.record_id = v_outbox.mission_id
    for update;
   if not found then raise exception 'MISSION_NOT_FOUND' using errcode = 'P0002'; end if;
+  if coalesce(v_mission->>'status','') not in ('RUNNING','VERIFYING') then
+    raise exception 'MISSION_NOT_EXECUTABLE' using errcode = '55000';
+  end if;
 
   select r.data, r.version into v_task, v_task_version
     from public.happy_tenant_records r
@@ -146,8 +157,97 @@ begin
      or v_request.decided_by is null
      or v_request.decided_by in (v_request.requester_user_id,v_request.executor_user_id)
      or v_request.decided_at is null
+     or v_request.requires_approval is distinct from true
+     or v_request.risk is distinct from 'HIGH'
+     or v_request.idempotency_key is distinct from v_outbox.idempotency_key
      or v_request.status not in ('READY','RUNNING') then
     raise exception 'PERSISTED_APPROVED_EXECUTION_REQUEST_REQUIRED' using errcode = '42501';
+  end if;
+
+  -- Replacement-worker authorization is the one-time capability plus the
+  -- exact current attempt epoch and PostgreSQL session principal, never the
+  -- original lease owner or caller-supplied fencing selectors.
+  select * into v_attempt
+    from private.happy_dispatch_attempts a
+   where a.organization_id=p_organization_id
+     and a.workspace_id=p_workspace_id
+     and a.user_id=v_actor
+     and a.outbox_id=p_outbox_id
+   for update;
+  if not found
+     or v_attempt.provider_started_at is null
+     or v_attempt.outcome_status is not null
+     or v_attempt.owner_id is distinct from session_user::text then
+    raise exception 'RECOVERED_ATTEMPT_NOT_CURRENT_OR_PROVIDER_NOT_STARTED'
+      using errcode = '55000';
+  end if;
+
+  select * into v_epoch
+    from private.happy_dispatch_attempt_epochs e
+   where e.organization_id=p_organization_id
+     and e.workspace_id=p_workspace_id
+     and e.user_id=v_actor
+     and e.outbox_id=p_outbox_id
+     and e.mission_id=v_outbox.mission_id
+     and e.task_id=v_outbox.task_id
+     and e.execution_request_id=v_outbox.execution_request_id
+     and e.attempt_id=v_attempt.attempt_id
+     and e.epoch=v_attempt.epoch
+     and e.claim_token=v_attempt.claim_token
+     and e.owner_id=v_attempt.owner_id
+     and e.original_lease_id=v_outbox.lease_id
+     and e.original_fencing_token=v_outbox.fencing_token;
+  if not found then
+    raise exception 'RECOVERED_ATTEMPT_EPOCH_LEDGER_MISMATCH'
+      using errcode = '55000';
+  end if;
+
+  select * into v_cap
+    from private.happy_dispatch_recovery_capabilities c
+   where c.capability_digest=v_digest
+     and c.organization_id=p_organization_id
+     and c.workspace_id=p_workspace_id
+     and c.user_id=v_actor
+     and c.worker_principal_id=v_principal_id
+     and c.outbox_id=p_outbox_id
+     and c.mission_id=v_outbox.mission_id
+     and c.task_id=v_outbox.task_id
+     and c.execution_request_id=v_outbox.execution_request_id
+     and c.recovered_attempt_id=v_attempt.attempt_id
+     and c.recovered_epoch=v_attempt.epoch
+     and c.recovered_claim_token=v_attempt.claim_token
+     and c.recovered_owner_id=v_attempt.owner_id
+     and c.original_lease_id=v_outbox.lease_id
+     and c.original_fencing_token=v_outbox.fencing_token
+   for update;
+  if not found
+     or v_cap.consumed_at is null
+     or v_cap.revoked_at is not null then
+    raise exception 'RECOVERED_OUTCOME_CAPABILITY_INVALID'
+      using errcode = '42501';
+  end if;
+
+  if p_outcome->>'provider' is distinct from v_attempt.provider_id then
+    raise exception 'RECOVERED_OUTCOME_PROVIDER_BINDING_MISMATCH'
+      using errcode = '55000';
+  end if;
+
+  update private.happy_dispatch_attempts
+     set outcome_status=p_status,
+         outcome=p_outcome,
+         updated_at=clock_timestamp()
+   where organization_id=p_organization_id
+     and workspace_id=p_workspace_id
+     and user_id=v_actor
+     and outbox_id=p_outbox_id
+     and attempt_id=v_attempt.attempt_id
+     and epoch=v_attempt.epoch
+     and claim_token=v_attempt.claim_token
+     and owner_id=session_user::text
+     and outcome_status is null;
+  if not found then
+    raise exception 'RECOVERED_ATTEMPT_OUTCOME_ALREADY_RECORDED'
+      using errcode = '55000';
   end if;
 
   update public.happy_execution_dispatch_outbox
@@ -315,6 +415,12 @@ begin
      or has_table_privilege('happy_worker_dispatch',
        'private.happy_dispatch_recovery_capabilities','UPDATE') then
     raise exception 'Recovered outcome must not grant worker direct table access';
+  end if;
+  if not has_column_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_dispatch_attempts','outcome_status','UPDATE')
+     or not has_column_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_dispatch_attempts','outcome','UPDATE') then
+    raise exception 'Recovered outcome attempt column grants are missing';
   end if;
 end
 $assert_recovered_outcome_acl$;
