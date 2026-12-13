@@ -265,7 +265,7 @@ begin
   end if;
   if v_head.expires_at > clock_timestamp() then
     return query select 'BUSY', p_outbox_id,
-      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::text;
+      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::timestamptz, null::text;
     return;
   end if;
 
@@ -312,7 +312,7 @@ begin
        and c.expires_at > v_now
   ) then
     return query select 'RECOVERY_ALREADY_ISSUED', p_outbox_id,
-      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::text;
+      null::uuid, v_head.epoch, null::uuid, v_head.owner_id, v_head.expires_at, null::timestamptz, null::text;
     return;
   end if;
 
