@@ -17,6 +17,7 @@ assert.match(sql, /v_cap\.consumed_at is null/i);
 assert.match(sql, /v_cap\.revoked_at is not null/i);
 assert.match(sql, /v_attempt\.attempt_id[\s\S]*v_attempt\.epoch[\s\S]*v_attempt\.claim_token/i);
 assert.match(sql, /happy_dispatch_attempt_epochs[\s\S]*original_lease_id[\s\S]*original_fencing_token/i);
+assert.match(sql, /grant update \(outcome_status, outcome, updated_at\)[\s\S]*happy_worker_scheduler_rpc_owner/i);
 assert.match(sql, /set outcome_status=p_status,[\s\S]*outcome=p_outcome/i);
 assert.match(sql, /outcome_status is null/i);
 assert.match(sql, /update public\.happy_execution_dispatch_outbox/i);
