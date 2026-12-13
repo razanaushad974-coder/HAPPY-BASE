@@ -221,6 +221,13 @@ begin
   end if;
 
 
+  if not has_column_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_dispatch_attempts','outcome_status','UPDATE')
+     or not has_column_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_dispatch_attempts','outcome','UPDATE') then
+    raise exception 'MODEL_B_RECOVERED_OUTCOME_ATTEMPT_COLUMN_GRANTS_MISSING';
+  end if;
+
   if not exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid=p.pronamespace
