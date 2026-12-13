@@ -76,8 +76,8 @@ begin
      and pg_get_constraintdef(c.oid) like '%execution_request_id%'
      and pg_get_constraintdef(c.oid) like '%original_lease_id%'
      and pg_get_constraintdef(c.oid) like '%original_fencing_token%';
-  if v_fk_count <> 1 then
-    raise exception 'MODEL_B_CAPABILITY_IMMUTABLE_EPOCH_COMPOSITE_FK_MISSING';
+  if v_fk_count <> 2 then
+    raise exception 'MODEL_B_CAPABILITY_SOURCE_AND_TARGET_IMMUTABLE_EPOCH_COMPOSITE_FKS_MISSING';
   end if;
 
   select count(*) into v_trigger_count
