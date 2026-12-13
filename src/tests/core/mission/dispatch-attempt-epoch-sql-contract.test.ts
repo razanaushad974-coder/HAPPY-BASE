@@ -11,6 +11,11 @@ assert.match(candidate, /references public\.happy_execution_dispatch_outbox[\s\S
 assert.match(candidate, /primary key \(organization_id, workspace_id, user_id, outbox_id\)/i);
 assert.match(candidate, /provider_started_at timestamptz/i);
 assert.match(candidate, /epoch bigint not null check \(epoch >= 1\)/i);
+assert.match(candidate, /create table if not exists private\.happy_dispatch_attempt_epochs/i);
+assert.match(candidate, /primary key \(organization_id, workspace_id, user_id, outbox_id, epoch\)/i);
+assert.match(candidate, /DISPATCH_ATTEMPT_EPOCH_LEDGER_APPEND_ONLY/i);
+assert.match(candidate, /after insert on private\.happy_dispatch_attempts[\s\S]*happy_record_dispatch_attempt_epoch/i);
+assert.match(candidate, /after update of attempt_id, epoch, claim_token, owner_id[\s\S]*happy_record_dispatch_attempt_epoch/i);
 assert.match(candidate, /old\.provider_started_at is not null[\s\S]*DISPATCH_ATTEMPT_STARTED_FENCE_IMMUTABLE/i);
 assert.match(candidate, /old\.expires_at > clock_timestamp\(\)[\s\S]*DISPATCH_ATTEMPT_TAKEOVER_NOT_AUTHORIZED/i);
 assert.match(candidate, /v_outbox\.status is distinct from 'DISPATCHED'/i);
