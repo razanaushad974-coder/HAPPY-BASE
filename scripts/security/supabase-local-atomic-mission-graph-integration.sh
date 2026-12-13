@@ -286,6 +286,29 @@ INSERT INTO public.happy_tenant_records(
 COMMIT;
 SQL
 
+request_binding="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" \
+  -v verification_request_id="$verification_request_id" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'user_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE happy_mission_graph_rpc_owner;
+SELECT count(*)::text || '|' ||
+       coalesce(max(data->>'missionId'),'') || '|' ||
+       coalesce(max(data->>'taskId'),'')
+  FROM public.happy_tenant_records
+ WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+   AND user_id=:'user_id' AND entity_type='VERIFICATION_REQUEST'
+   AND record_id=:'verification_request_id';
+COMMIT;
+SQL
+)"
+expected_request_binding="1|$mission_id|$task_id"
+[[ "$request_binding" == "$expected_request_binding" ]] || {
+  echo "Mission RPC owner cannot see the exact verification request binding: $request_binding" >&2
+  exit 1
+}
+
 transition_task "VERIFYING" "COMPLETED" "COMPLETED" "100" "[\"$task_id\"]" "$verification_request_id" 3 3
 
 final_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
