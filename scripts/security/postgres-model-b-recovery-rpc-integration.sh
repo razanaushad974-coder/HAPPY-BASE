@@ -54,12 +54,13 @@ update private.execution_requests set status='READY',approval_status='APPROVED',
  required_approval_role='FOUNDER',risk='HIGH',
  idempotency_key=(select idempotency_key from public.happy_execution_dispatch_outbox where outbox_id=:'outbox'),
  decided_at=coalesce(decided_at,clock_timestamp()) where request_id=:'request';
-update public.happy_mission_task_leases set expires_at=clock_timestamp()-interval '1 minute'
+update public.happy_mission_task_leases set expires_at=clock_timestamp()+interval '1 second'
  where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user'
  and mission_id=:'mission' and task_id=:'task' and lease_id=(select lease_id from public.happy_execution_dispatch_outbox where outbox_id=:'outbox');
 insert into private.happy_dispatch_attempts(organization_id,workspace_id,user_id,outbox_id,attempt_id,epoch,claim_token,owner_id,expires_at)
 values (:'org',:'workspace',:'user',:'outbox',gen_random_uuid(),1,gen_random_uuid(),'original-worker-instance',clock_timestamp()-interval '1 minute');
 SQL
+sleep 2
 
 issue() {
  psql "$worker_url" -XAt -F '|' -c "select recovery_status,coalesce(recovery_capability,'') from private.happy_worker_recover_dispatch_attempt('$principal','$org','$workspace','$user','$outbox',5000)" >"$1"
