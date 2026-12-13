@@ -79,6 +79,11 @@ jobs:
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
 
+      - name: Apply and verify draft-only Model B recovery SQL on disposable PostgreSQL 17
+        run: |
+          eval "$(supabase status --output env)"
+          bash scripts/security/postgres-model-b-recovery-foundation-integration.sh
+
       - name: Show local migration history after clean replay
         run: supabase migration list
 
