@@ -40,6 +40,7 @@ declare
   v_task_count integer;
   v_distinct_task_count integer;
   v_declared_count integer;
+  v_declared_distinct_count integer;
   v_inserted integer;
   v_task jsonb;
 begin
@@ -65,7 +66,7 @@ begin
   end if;
 
   select count(*), count(distinct value)
-    into v_declared_count, v_task_count
+    into v_declared_count, v_declared_distinct_count
     from jsonb_array_elements_text(p_mission->'taskIds') as ids(value);
 
   select count(*), count(distinct task->>'id')
@@ -74,6 +75,7 @@ begin
 
   if v_task_count < 1
      or v_task_count <> v_distinct_task_count
+     or v_declared_count <> v_declared_distinct_count
      or v_declared_count <> v_task_count
      or exists (
        select 1
