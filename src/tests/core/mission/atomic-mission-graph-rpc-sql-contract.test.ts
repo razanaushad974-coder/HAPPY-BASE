@@ -42,6 +42,8 @@ assert.match(sql, /MISSION_IMMUTABLE_FIELDS_CHANGED/i);
 assert.match(sql, /MISSION_NOT_EXECUTABLE/i);
 assert.match(sql, /MISSION_DEPENDENCIES_NOT_COMPLETED/i);
 assert.match(sql, /MISSION_AGGREGATE_MISMATCH/i);
+assert.ok(sql.includes("v_mission.data->>'status' = 'BLOCKED'"));
+assert.ok(sql.includes("v_expected_mission_status := 'READY'"));
 assert.ok(sql.includes("jsonb_agg(record_id"));
 assert.ok(sql.includes("v_current_task_status = 'PENDING' and v_next_task_status in ('READY','RUNNING','BLOCKED','CANCELLED')"));
 assert.match(sql, /for update/i);
