@@ -213,18 +213,21 @@ export interface DispatchRecoveryCapability {
 }
 
 export type DispatchRecoveryClaimResult =
-  | { readonly status: "ACQUIRED"; readonly fence: DispatchAttemptFence; readonly capability: DispatchRecoveryCapability }
-  | { readonly status: "BUSY" | "RECONCILIATION_ONLY" | "DENIED" };
+  | { readonly status: "RECOVERED"; readonly fence: DispatchAttemptFence; readonly capability: DispatchRecoveryCapability }
+  | { readonly status: "BUSY" | "RECONCILIATION_REQUIRED" | "RECOVERY_ALREADY_ISSUED" | "DENIED" };
 
 export type DispatchRecoveryIntentResult =
   | { readonly status: "COMMITTED"; readonly fence: DispatchAttemptFence }
-  | { readonly status: "STALE" | "EXPIRED" | "RECONCILIATION_ONLY" | "DENIED" };
+  | { readonly status: "ALREADY_COMMITTED" | "STALE" | "EXPIRED" | "RECONCILIATION_REQUIRED" | "DENIED" };
 
 export interface RecoverableDispatchCandidate {
+  readonly status: "RECOVERY_CANDIDATE" | "RECONCILIATION_REQUIRED" | "BUSY";
   readonly outboxId: string;
   readonly missionId: string;
   readonly taskId: string;
-  readonly availableAt: string;
+  readonly executionRequestId: string;
+  readonly attemptEpoch: number | null;
+  readonly attemptExpiresAt: string | null;
 }
 
 /**
@@ -335,7 +338,6 @@ export interface WorkerDatabaseBroker {
   recoverDispatchAttempt?(input: {
     tenantScope: WorkerTenantScope;
     outboxId: string;
-    ownerId: string;
     leaseMilliseconds: number;
   }): Promise<DispatchRecoveryClaimResult>;
 
