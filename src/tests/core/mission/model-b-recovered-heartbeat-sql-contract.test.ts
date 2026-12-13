@@ -15,7 +15,7 @@ assert.match(sql, /v_cap\.recovered_epoch is distinct from v_head\.epoch/i);
 assert.match(sql, /v_head\.owner_id is distinct from session_user::text/i);
 assert.match(sql, /v_cap\.consumed_at is null[\s\S]*v_head\.provider_started_at is not null/i);
 assert.match(sql, /least\([\s\S]*v_cap\.expires_at/i);
-assert.match(sql, /v_cap\.consumed_at is not null[\s\S]*v_head\.provider_started_at is null/i);
+assert.match(sql, /if v_cap\.consumed_at is null[\s\S]*else[\s\S]*v_head\.provider_started_at is null/i);
 assert.match(sql, /set expires_at=v_expiry/i);
 assert.doesNotMatch(sql, /update public\.happy_mission_task_leases|update public\.happy_execution_dispatch_outbox/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
