@@ -17,7 +17,7 @@ const ALLOWED_TASK_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   VERIFYING: ["COMPLETED", "FAILED", "BLOCKED", "CANCELLED"],
   COMPLETED: [],
   FAILED: [],
-  BLOCKED: [],
+  BLOCKED: ["READY"],
   CANCELLED: [],
 };
 
