@@ -114,6 +114,33 @@ begin
     raise exception 'MISSION_DEPENDENCY_OUTSIDE_GRAPH' using errcode = '22023';
   end if;
 
+  -- A mission is a DAG. Reject self-edges and longer dependency cycles before
+  -- any row is inserted; the recursive walk is bounded by the graph size.
+  if exists (
+    with recursive edges(task_id, dependency_id) as (
+      select task->>'id', deps.value
+        from jsonb_array_elements(p_tasks) as tasks(task)
+        cross join lateral jsonb_array_elements_text(task->'dependencyIds') as deps(value)
+    ),
+    walk(start_id, node_id, path, is_cycle) as (
+      select task_id, dependency_id,
+             array[task_id, dependency_id],
+             task_id = dependency_id
+        from edges
+      union all
+      select walk.start_id, edges.dependency_id,
+             walk.path || edges.dependency_id,
+             edges.dependency_id = any(walk.path)
+        from walk
+        join edges on edges.task_id = walk.node_id
+       where not walk.is_cycle
+         and cardinality(walk.path) <= v_task_count
+    )
+    select 1 from walk where is_cycle
+  ) then
+    raise exception 'MISSION_DEPENDENCY_CYCLE' using errcode = '22023';
+  end if;
+
   insert into public.happy_tenant_records (
     organization_id, workspace_id, user_id, entity_type, record_id, version, data
   ) values (
