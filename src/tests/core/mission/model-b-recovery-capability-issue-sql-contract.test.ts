@@ -26,7 +26,7 @@ assert.match(sql, /capability_expires_at timestamptz/i);
 assert.match(sql, /return query select 'RECOVERED'[\s\S]*v_expiry, v_token/i);
 assert.doesNotMatch(sql, /update public\.happy_mission_task_leases|update public\.happy_execution_dispatch_outbox/i);
 assert.doesNotMatch(sql, /auth\.uid\(\)|current_setting\(/i);
-assert.match(sql, /v_count <> 24/i);
+assert.match(sql, /v_count <> 23/i);
 assert.match(sql, /owner to happy_worker_scheduler_rpc_owner/i);
 
 console.log("Model B recovery capability issuance SQL contract: PASS");
