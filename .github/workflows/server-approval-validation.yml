@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   validate:
-    name: Lint, typecheck, production build
+    name: Approval tests, lint, typecheck, production build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,6 +30,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Run persisted approval security contract
+        run: npx --yes tsx@4.20.6 src/tests/core/approval/pipeline-approval-verifier.test.ts
+      - name: Run approval and change-control contract
+        run: npx --yes tsx@4.20.6 src/tests/core/approval/approval.test.ts
       - name: ESLint
         run: npm run lint
       - name: TypeScript
