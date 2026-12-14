@@ -3,6 +3,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import TenantContextSelector from "./tenant-context-selector";
 import WorkspaceCommandCenter from "./workspace-command-center";
+import WorkspaceMissionBoard from "./workspace-mission-board";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -173,10 +174,12 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
 
 export default function WorkspaceRuntimeClient() {
   const [tenant, setTenant] = useState<VerifiedTenant | null>(null);
+  const [missionRefreshToken, setMissionRefreshToken] = useState(0);
   return (
     <>
       <TenantContextSelector onVerified={setTenant}/>
-      <WorkspaceCommandCenter key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
+      <WorkspaceCommandCenter key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant} onMissionCreated={() => setMissionRefreshToken((value) => value + 1)}/>
+      <WorkspaceMissionBoard key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant} refreshToken={missionRefreshToken}/>
       <MemoryPanel key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
     </>
   );
