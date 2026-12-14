@@ -452,7 +452,15 @@ begin
      or has_table_privilege('happy_file_grant_consume_rpc_owner',
       'private.file_mutation_approval_grants', 'DELETE')
      or has_table_privilege('happy_file_grant_consume_rpc_owner',
-      'private.execution_requests', 'INSERT,DELETE') then
+      'private.execution_requests', 'INSERT,DELETE')
+     or has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_grants', 'INSERT')
+     or has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.organization_memberships', 'status', 'UPDATE')
+     or has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.workspace_memberships', 'status', 'UPDATE')
+     or has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.execution_requests', 'status', 'UPDATE') then
     raise exception 'FILE consume RPC owner has unexpected mutation privileges';
   end if;
   if has_function_privilege('anon',
