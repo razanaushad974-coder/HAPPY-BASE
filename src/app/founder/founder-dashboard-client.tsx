@@ -229,16 +229,14 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
 
   useEffect(() => {
     const identity = snapshot?.identity;
-    if (!identity) {
-      setApprovalInbox(null);
-      return;
-    }
+    if (!identity) return;
     void refreshApprovalInbox(identity.organizationId, identity.workspaceId);
   }, [refreshApprovalInbox, snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSnapshot(null);
+    setApprovalInbox(null);
     setError(false);
     if (!UUID_PATTERN.test(organizationId.trim()) || !UUID_PATTERN.test(workspaceId.trim())) {
       setError(true);
@@ -334,6 +332,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                 setOrganizationId(option?.organizationId ?? "");
                 setWorkspaceId(option?.workspaceId ?? "");
                 setSnapshot(null);
+                setApprovalInbox(null);
               }} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50">
                 {tenantOptions.map((option, index) => <option key={`${option.organizationId}:${option.workspaceId}`} value={String(index)} className="bg-slate-900">{option.organizationName ?? option.organizationId} / {option.workspaceName ?? option.workspaceId}</option>)}
               </select>
@@ -342,10 +341,10 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
           <form onSubmit={verify} className="mt-5 grid gap-3 md:grid-cols-2">
             {!tenantOptions.length ? <>
               <label className="text-xs font-medium text-slate-300">Organization ID
-                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
               <label className="text-xs font-medium text-slate-300">Workspace ID
-                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
             </> : null}
             <div className="md:col-span-2 flex flex-wrap items-center gap-3">
