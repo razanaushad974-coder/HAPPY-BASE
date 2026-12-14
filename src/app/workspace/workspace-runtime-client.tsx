@@ -174,12 +174,11 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
 
 export default function WorkspaceRuntimeClient() {
   const [tenant, setTenant] = useState<VerifiedTenant | null>(null);
-  const [missionRefreshToken, setMissionRefreshToken] = useState(0);
   return (
     <>
       <TenantContextSelector onVerified={setTenant}/>
-      <WorkspaceCommandCenter key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant} onMissionCreated={() => setMissionRefreshToken((value) => value + 1)}/>
-      <WorkspaceMissionBoard key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant} refreshToken={missionRefreshToken}/>
+      <WorkspaceCommandCenter key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
+      <WorkspaceMissionBoard key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
       <MemoryPanel key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
     </>
   );
