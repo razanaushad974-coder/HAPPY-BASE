@@ -11,7 +11,7 @@ assert.match(sql, /create role happy_mission_approval_rpc_owner[\s\S]*nologin no
 assert.match(sql, /create or replace function public\.decide_authenticated_mission_approval/i);
 assert.match(sql, /create or replace function public\.list_authenticated_mission_approvals/i);
 assert.match(sql, /MISSION_APPROVAL_GRAPH_INCOMPLETE/i);
-assert.match(sql, /grant execute on function public\.list_authenticated_mission_approvals[\\s\\S]*to authenticated/i);
+assert.match(sql, /grant execute on function public\.list_authenticated_mission_approvals[\s\S]*to authenticated/i);
 assert.match(sql, /private\.happy_current_authenticated_user_id\(\)/i);
 assert.match(sql, /p_decision is null/i);
 assert.match(sql, /p_decision not in \('APPROVED','REJECTED'\)/i);
