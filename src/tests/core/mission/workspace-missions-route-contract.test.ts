@@ -25,4 +25,19 @@ assert.match(route, /ATOMIC_MISSION_PERSISTENCE_NOT_DEPLOYED/);
 assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 assert.doesNotMatch(route, /\.from\(["']happy_tenant_records/);
 
+
+assert.match(route, /export async function PATCH\(request: NextRequest\)/);
+assert.match(route, /MAX_APPROVAL_BODY_BYTES/);
+assert.match(route, /decide_authenticated_mission_approval/);
+assert.match(route, /p_organization_id: tenant\.context\.organizationId/);
+assert.match(route, /p_workspace_id: tenant\.context\.workspaceId/);
+assert.match(route, /p_expected_mission_version: Number\(expectedMissionVersion\)/);
+assert.match(route, /p_decision: decision/);
+assert.match(route, /MISSION_APPROVAL_VERSION_CONFLICT/);
+assert.match(route, /MISSION_APPROVAL_NOT_AUTHORIZED/);
+assert.match(route, /MISSION_APPROVAL_NOT_DEPLOYED/);
+assert.match(route, /INVALID_MISSION_APPROVAL/);
+assert.match(route, /expectedMissionVersion/);
+assert.doesNotMatch(route, /body\.role|body\.userId|body\.approverId|service_role/i);
+
 console.log("Authenticated workspace mission route contract: PASS");
