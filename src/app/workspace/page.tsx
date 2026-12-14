@@ -63,13 +63,7 @@ export default async function WorkspacePage() {
             </div>
           </section>
           <WorkspaceRuntimeClient />
-          <section className="mt-8 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">COMMAND CENTER</p><h2 className="mt-2 text-lg font-semibold">Talk to HAPPY</h2></div><StatusPill>EXECUTION LOCKED</StatusPill></div>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">The command interface will activate after HAPPY can resolve your verified organization and workspace, persist the request, and enforce the approval and worker lifecycle end to end.</p>
-            <div className="mt-5 flex flex-col gap-3 sm:flex-row"><input aria-label="HAPPY command" disabled placeholder="Command input will be enabled after secure runtime connection…" className="h-12 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/20 px-4 text-sm text-slate-400 placeholder:text-slate-600 disabled:cursor-not-allowed" /><button type="button" disabled className="h-12 rounded-xl bg-cyan-300/20 px-6 text-sm font-semibold text-cyan-100/50 disabled:cursor-not-allowed">Send command</button></div>
-            <p className="mt-3 text-[11px] leading-5 text-slate-500">No command is accepted, queued, or executed by this placeholder interface.</p>
-          </section>
-          <footer className="mt-8 border-t border-white/[0.08] py-5 text-xs leading-5 text-slate-500">HAPPY AI · ONE_HAPPY · Understand → Plan → Execute → Verify → Remember → Improve</footer>
+                    <footer className="mt-8 border-t border-white/[0.08] py-5 text-xs leading-5 text-slate-500">HAPPY AI · ONE_HAPPY · Understand → Plan → Execute → Verify → Remember → Improve</footer>
         </div>
       </div>
     </main>
