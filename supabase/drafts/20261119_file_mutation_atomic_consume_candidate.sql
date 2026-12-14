@@ -390,10 +390,49 @@ $function$;
 -- column privileges required for row-locking and the single grant transition.
 do $role$
 begin
-  create role happy_file_grant_consume_rpc_owner nologin bypassrls;
+  create role happy_file_grant_consume_rpc_owner nologin nobypassrls;
 exception when duplicate_object then null;
 end
 $role$;
+
+create policy happy_file_grant_consume_org_select
+  on private.organizations for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_org_lock
+  on private.organizations for update to happy_file_grant_consume_rpc_owner using (true) with check (false);
+create policy happy_file_grant_consume_workspace_select
+  on private.workspaces for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_workspace_lock
+  on private.workspaces for update to happy_file_grant_consume_rpc_owner using (true) with check (false);
+create policy happy_file_grant_consume_org_member_select
+  on private.organization_memberships for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_org_member_lock
+  on private.organization_memberships for update to happy_file_grant_consume_rpc_owner using (true) with check (false);
+create policy happy_file_grant_consume_workspace_member_select
+  on private.workspace_memberships for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_workspace_member_lock
+  on private.workspace_memberships for update to happy_file_grant_consume_rpc_owner using (true) with check (false);
+create policy happy_file_grant_consume_request_select
+  on private.execution_requests for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_request_lock
+  on private.execution_requests for update to happy_file_grant_consume_rpc_owner using (true) with check (false);
+create policy happy_file_grant_consume_grant_select
+  on private.file_mutation_approval_grants for select to happy_file_grant_consume_rpc_owner using (true);
+create policy happy_file_grant_consume_grant_update
+  on private.file_mutation_approval_grants for update to happy_file_grant_consume_rpc_owner
+  using (status = 'APPROVED' and consumed_at is null and executor_user_id = auth.uid())
+  with check (status = 'CONSUMED' and consumed_at is not null and executor_user_id = auth.uid());
+create policy happy_file_grant_consume_event_insert
+  on private.file_mutation_approval_events for insert to happy_file_grant_consume_rpc_owner
+  with check (
+    event_type = 'CONSUMED'
+    and actor_user_id = auth.uid()
+    and exists (
+      select 1 from private.file_mutation_approval_grants g
+       where g.grant_id = file_mutation_approval_events.grant_id
+         and g.status = 'CONSUMED'
+         and g.executor_user_id = auth.uid()
+    )
+  );
 
 grant usage on schema private, auth to happy_file_grant_consume_rpc_owner;
 grant execute on function auth.uid() to happy_file_grant_consume_rpc_owner;
@@ -433,7 +472,7 @@ begin
     select 1 from pg_roles
      where rolname = 'happy_file_grant_consume_rpc_owner'
        and rolcanlogin = false
-       and rolbypassrls = true
+       and rolbypassrls = false
   ) then
     raise exception 'FILE consume RPC owner must be NOLOGIN BYPASSRLS';
   end if;
