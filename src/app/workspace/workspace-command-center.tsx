@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -43,6 +43,16 @@ type CommandResponse = {
 export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTenant | null }) {
   const [command, setCommand] = useState("");
   const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
+  const [planTenantKey, setPlanTenantKey] = useState<string | null>(null);
+  const tenantKey = tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "";
+  const activeTenantKey = useRef(tenantKey);
+  activeTenantKey.current = tenantKey;
+
+  useEffect(() => {
+    setPlanResult(null);
+    setPlanTenantKey(null);
+    setMessage(tenant ? "Verified workspace changed. Enter a new command for this workspace." : "Verify your workspace to start a command.");
+  }, [tenantKey]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("Verify your workspace to start a command.");
   const [error, setError] = useState(false);
@@ -53,6 +63,8 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
     setLoading(true);
     setError(false);
     setPlanResult(null);
+    setPlanTenantKey(null);
+    const requestedTenantKey = tenantKey;
     setMessage("HAPPY is resolving your command and verified workspace context…");
     try {
       const response = await fetch("/api/workspace/commands", {
@@ -69,7 +81,9 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
       });
       const payload = await response.json() as CommandResponse & { status: string };
       if (!response.ok) throw new Error(payload.status || "COMMAND_PLANNING_FAILED");
+      if (activeTenantKey.current !== requestedTenantKey) return;
       setPlanResult(payload);
+      setPlanTenantKey(requestedTenantKey);
       setMessage(payload.requiresClarification
         ? "HAPPY needs one reference clarified before it can create a mission."
         : `Plan prepared for review. ${payload.context.memoriesUsed} relevant durable memories were considered.`);
@@ -82,7 +96,7 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
   }
 
   async function createMission() {
-    if (!tenant || !planResult || planResult.requiresClarification || loading) return;
+    if (!tenant || !planResult || planTenantKey !== tenantKey || planResult.requiresClarification || loading) return;
     setLoading(true);
     setError(false);
     setMessage("Saving the reviewed plan as a durable mission…");
@@ -104,10 +118,12 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
         approvalRequired?: boolean;
       };
       if (!response.ok) throw new Error(payload.status || "MISSION_CREATE_FAILED");
+      if (activeTenantKey.current !== tenantKey) return;
       setMessage(payload.approvalRequired
         ? `Mission ${payload.mission?.id ?? ""} saved and is waiting for authorized approval. No task was executed.`
         : `Mission ${payload.mission?.id ?? ""} saved with status ${payload.mission?.status ?? "READY"}. No task was executed by this request.`);
       setPlanResult(null);
+      setPlanTenantKey(null);
       setCommand("");
     } catch (cause) {
       setError(true);
@@ -176,7 +192,7 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => void createMission()} disabled={loading || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={() => void createMission()} disabled={loading || planTenantKey !== tenantKey || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
               {loading ? "Saving…" : "Review complete — create mission"}
             </button>
             <button type="button" onClick={() => setPlanResult(null)} disabled={loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Discard plan</button>
