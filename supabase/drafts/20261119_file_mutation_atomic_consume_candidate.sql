@@ -384,6 +384,85 @@ begin
 end;
 $function$;
 
+-- The SECURITY DEFINER owner is a dedicated NOLOGIN role with only the
+-- column privileges required for row-locking and the single grant transition.
+do $role$
+begin
+  create role happy_file_grant_consume_rpc_owner nologin bypassrls;
+exception when duplicate_object then null;
+end
+$role$;
+
+grant usage on schema private, auth to happy_file_grant_consume_rpc_owner;
+grant execute on function auth.uid() to happy_file_grant_consume_rpc_owner;
+grant select on private.organizations, private.workspaces,
+  private.organization_memberships, private.workspace_memberships,
+  private.execution_requests, private.file_mutation_approval_grants
+  to happy_file_grant_consume_rpc_owner;
+grant update (created_at) on private.organizations, private.workspaces,
+  private.organization_memberships, private.workspace_memberships,
+  private.execution_requests
+  to happy_file_grant_consume_rpc_owner;
+grant update (status, consumed_at) on private.file_mutation_approval_grants
+  to happy_file_grant_consume_rpc_owner;
+grant insert on private.file_mutation_approval_events
+  to happy_file_grant_consume_rpc_owner;
+
+alter function public.consume_file_mutation_approval_grant(
+  uuid,uuid,uuid,text,text,text,text,text,text,text,text
+) owner to happy_file_grant_consume_rpc_owner;
+
+do $privileges$
+begin
+  if not exists (
+    select 1 from pg_roles
+     where rolname = 'happy_file_grant_consume_rpc_owner'
+       and rolcanlogin = false
+       and rolbypassrls = true
+  ) then
+    raise exception 'FILE consume RPC owner must be NOLOGIN BYPASSRLS';
+  end if;
+  if not has_function_privilege('happy_file_grant_consume_rpc_owner',
+      'auth.uid()', 'EXECUTE')
+     or not has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_grants', 'SELECT')
+     or not has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_events', 'INSERT')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_grants', 'status', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_grants', 'consumed_at', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.organizations', 'created_at', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.workspaces', 'created_at', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.organization_memberships', 'created_at', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.workspace_memberships', 'created_at', 'UPDATE')
+     or not has_column_privilege('happy_file_grant_consume_rpc_owner',
+      'private.execution_requests', 'created_at', 'UPDATE') then
+    raise exception 'FILE consume RPC owner lacks its narrow required privileges';
+  end if;
+  if has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_events', 'UPDATE,DELETE')
+     or has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.file_mutation_approval_grants', 'DELETE')
+     or has_table_privilege('happy_file_grant_consume_rpc_owner',
+      'private.execution_requests', 'INSERT,DELETE') then
+    raise exception 'FILE consume RPC owner has unexpected mutation privileges';
+  end if;
+  if has_function_privilege('anon',
+      'public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)', 'EXECUTE')
+     or has_function_privilege('service_role',
+      'public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)', 'EXECUTE')
+     or not has_function_privilege('authenticated',
+      'public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)', 'EXECUTE') then
+    raise exception 'FILE consume RPC execute grants are not least-privilege';
+  end if;
+end
+$privileges$;
+
 revoke all on function public.consume_file_mutation_approval_grant(
   uuid,uuid,uuid,text,text,text,text,text,text,text,text
 ) from public, anon, service_role;
