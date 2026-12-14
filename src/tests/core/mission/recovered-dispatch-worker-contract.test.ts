@@ -485,6 +485,50 @@ async function run() {
     getProviderCalls() === 2,
     "a recovered fence must advance beyond the expired attempt epoch before provider dispatch");
 
+  let heartbeatFailureCalls = 0;
+  let heartbeatFailureProviderCalls = 0;
+  let heartbeatFailureOutcome: string | undefined;
+  const heartbeatFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async heartbeatRecoveredDispatchAttempt() {
+        heartbeatFailureCalls += 1;
+        return { status: "DENIED" as const };
+      },
+      async recordRecoveredDispatchOutcome(input: { status: string; outcome: string }) {
+        heartbeatFailureOutcome = input.outcome;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 2_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        heartbeatFailureProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 175));
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "provider-1",
+          providerRequestId: "heartbeat-failure-request",
+          response: { ok: true },
+        };
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(heartbeatFailure.status === "PROCESSED" &&
+    heartbeatFailure.result.status === "RECORDED" &&
+    heartbeatFailure.result.outcome === "AMBIGUOUS" &&
+    heartbeatFailureCalls >= 1 &&
+    heartbeatFailureProviderCalls === 1 &&
+    heartbeatFailureOutcome === "AMBIGUOUS",
+    "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
