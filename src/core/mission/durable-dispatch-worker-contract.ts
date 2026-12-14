@@ -824,9 +824,11 @@ export async function runNextRecoveredDispatch(input: {
   const { fence, capability } = recovered;
   const recoveryNow = input.now?.() ?? Date.now();
   if (!Number.isFinite(recoveryNow) ||
+      Date.parse(candidate.attemptExpiresAt) > recoveryNow ||
       !fence || typeof fence !== "object" ||
       typeof fence.ownerId !== "string" || !fence.ownerId.trim() ||
       !isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
+      fence.epoch <= candidate.attemptEpoch ||
       Date.parse(fence.expiresAt) <= recoveryNow ||
       !capability || typeof capability !== "object" ||
       typeof capability.token !== "string" || !/^[0-9a-f]{64}$/.test(capability.token) ||
