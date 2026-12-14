@@ -375,6 +375,25 @@ async function run() {
     malformedMetadataClaimCalls === 0 && getProviderCalls() === 2,
     "malformed attempt digest metadata must fail before recovery claim or provider dispatch");
 
+  let malformedEpochClaimCalls = 0;
+  const malformedEpoch = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, attemptEpoch: 0 }];
+      },
+      async recoverDispatchAttempt() {
+        malformedEpochClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedEpoch.status === "RECOVERY_CLAIM_FAILED" &&
+    malformedEpochClaimCalls === 0 && getProviderCalls() === 2,
+    "a non-positive persisted attempt epoch must fail before recovery claim or provider dispatch");
+
   let liveAttemptRecoveryClaims = 0;
   const liveAttempt = await runNextRecoveredDispatch({
     broker: {
