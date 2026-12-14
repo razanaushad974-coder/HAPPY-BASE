@@ -45,9 +45,11 @@ export async function GET(request: NextRequest) {
   try {
     const organizationId = request.nextUrl.searchParams.get("organizationId") ?? "";
     const workspaceId = request.nextUrl.searchParams.get("workspaceId") ?? "";
+    const view = request.nextUrl.searchParams.get("view") ?? "mine";
     if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(workspaceId) ||
+        (view !== "mine" && view !== "approvals") ||
         [...request.nextUrl.searchParams.keys()].some((key) =>
-          key !== "organizationId" && key !== "workspaceId"
+          key !== "organizationId" && key !== "workspaceId" && key !== "view"
         )) {
       return response(400, { status: "INVALID_TENANT_SELECTION" });
     }
@@ -71,6 +73,45 @@ export async function GET(request: NextRequest) {
       workspaceId: tenant.context.workspaceId,
       userId: tenant.context.actor.userId,
     };
+    if (view === "approvals") {
+      const rpcClient = supabase as unknown as {
+        rpc: (
+          name: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      };
+      const { data, error } = await rpcClient.rpc("list_authenticated_mission_approvals", {
+        p_organization_id: scope.organizationId,
+        p_workspace_id: scope.workspaceId,
+        p_limit: 50,
+      });
+      if (error) {
+        const message = error.message ?? "";
+        if (message.includes("MISSION_APPROVAL_NOT_AUTHORIZED")) {
+          return response(403, { status: "MISSION_APPROVAL_NOT_AUTHORIZED" });
+        }
+        if (message.includes("list_authenticated_mission_approvals") ||
+            message.includes("PGRST202") || message.includes("42883")) {
+          return response(503, { status: "MISSION_APPROVAL_INBOX_NOT_DEPLOYED" });
+        }
+        if (message.includes("MISSION_APPROVAL_GRAPH")) {
+          return response(503, { status: "MISSION_APPROVAL_GRAPH_INCONSISTENT" });
+        }
+        return response(503, { status: "MISSION_APPROVAL_INBOX_NOT_YET_CONNECTED" });
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        return response(503, { status: "MISSION_APPROVAL_INBOX_INVALID_RPC_RESPONSE" });
+      }
+      return response(200, {
+        status: "MISSION_APPROVAL_INBOX_READ",
+        tenant: {
+          organizationId: scope.organizationId,
+          workspaceId: scope.workspaceId,
+        },
+        inbox: data,
+      });
+    }
+
     const persistence = new SupabaseTenantPersistenceAdapter(
       supabase as unknown as SupabaseTenantPersistenceClient,
     );
