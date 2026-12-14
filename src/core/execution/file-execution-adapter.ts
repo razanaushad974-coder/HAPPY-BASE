@@ -91,7 +91,7 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
     Array.isArray(result.errors) && result.errors.every((error) => typeof error === "string");
 }
 
-function extractOperation(
+export function extractWorkspaceFileOperation(
   input: unknown,
 ): WorkspaceFileOperationRequest | null {
   if (
@@ -235,7 +235,7 @@ export class FileExecutionAdapter
     }
 
     const operation =
-      extractOperation(request.input);
+      extractWorkspaceFileOperation(request.input);
 
     if (!operation) {
       return {
