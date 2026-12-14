@@ -243,6 +243,34 @@ async function main() {
   assert.equal(candidateLimitSleeps, 0,
     "candidate cap is operator-visible stop, not an idle retry");
 
+  const discoveryFailureController = new AbortController();
+  let pendingAfterDiscoveryFailure = 0;
+  let discoveryFailureSleeps = 0;
+  const discoveryFailure = await runVercelHappyWorkerProcess({
+    signal: discoveryFailureController.signal,
+    maximumConsecutiveFailures: 1,
+    worker: {
+      async runOneRecoveredDispatch() {
+        return { status: "RECOVERY_DISCOVERY_FAILED" };
+      },
+      async runOnePendingDispatch() {
+        pendingAfterDiscoveryFailure += 1;
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { discoveryFailureSleeps += 1; },
+  });
+  assert.equal(discoveryFailure.status, "STOPPED");
+  if (discoveryFailure.status === "STOPPED") {
+    assert.equal(discoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(discoveryFailure.lastFailure, "RECOVERY_DISCOVERY_FAILED");
+  }
+  assert.equal(pendingAfterDiscoveryFailure, 0,
+    "failed recovery discovery must not allow the worker to start unrelated pending work");
+  assert.equal(discoveryFailureSleeps, 0,
+    "failure limit must stop immediately without retrying the failed recovery poll");
+
   console.log("Vercel HAPPY worker process tests: PASS");
 }
 
