@@ -486,13 +486,13 @@ begin
   end if;
 
   for v_mission in
-    select *
-      from public.happy_tenant_records
-     where organization_id=p_organization_id
-       and workspace_id=p_workspace_id
-       and entity_type='MISSION'
-       and user_id<>v_actor
-       and data->>'status'='WAITING_APPROVAL'
+    select m.*
+      from public.happy_tenant_records m
+     where m.organization_id=p_organization_id
+       and m.workspace_id=p_workspace_id
+       and m.entity_type='MISSION'
+       and m.user_id<>v_actor
+       and m.data->>'status'='WAITING_APPROVAL'
        and exists (
          select 1 from private.organization_memberships om
          join private.workspace_memberships wm
@@ -502,7 +502,7 @@ begin
            and om.user_id=public.happy_tenant_records.user_id
            and om.status='ACTIVE' and wm.status='ACTIVE'
        )
-     order by updated_at desc,record_id
+     order by m.updated_at desc,m.record_id
      limit p_limit+1
   loop
     v_seen := v_seen+1;
