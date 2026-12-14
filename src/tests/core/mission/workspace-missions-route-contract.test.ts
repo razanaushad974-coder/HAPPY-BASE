@@ -26,6 +26,9 @@ assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 assert.doesNotMatch(route, /\.from\(["']happy_tenant_records/);
 
 
+assert.match(route, /view !== "approvals"/);
+assert.match(route, /list_authenticated_mission_approvals/);
+assert.match(route, /MISSION_APPROVAL_INBOX_READ/);
 assert.match(route, /export async function PATCH\(request: NextRequest\)/);
 assert.match(route, /MAX_APPROVAL_BODY_BYTES/);
 assert.match(route, /decide_authenticated_mission_approval/);
