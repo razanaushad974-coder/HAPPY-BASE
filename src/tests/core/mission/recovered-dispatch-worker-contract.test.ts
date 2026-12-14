@@ -337,6 +337,25 @@ async function run() {
     getProviderCalls() === 2,
     "a malformed persisted request must fail closed before recovery claim or provider dispatch");
 
+  let malformedMetadataClaimCalls = 0;
+  const malformedMetadata = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, payloadDigest: "not-a-sha256-digest" }];
+      },
+      async recoverDispatchAttempt() {
+        malformedMetadataClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedMetadata.status === "RECOVERY_CLAIM_FAILED" &&
+    malformedMetadataClaimCalls === 0 && getProviderCalls() === 2,
+    "malformed attempt digest metadata must fail before recovery claim or provider dispatch");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
