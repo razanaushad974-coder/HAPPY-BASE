@@ -803,7 +803,12 @@ export async function runNextRecoveredDispatch(input: {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
 
-  const recoveryNow = input.now?.() ?? Date.now();
+  let recoveryNow: number;
+  try {
+    recoveryNow = input.now?.() ?? Date.now();
+  } catch {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
   if (!Number.isFinite(recoveryNow) || Date.parse(candidate.attemptExpiresAt) > recoveryNow) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
