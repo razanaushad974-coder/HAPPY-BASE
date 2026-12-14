@@ -113,7 +113,8 @@ export function runHappyWorkerProcess(
         if (options.worker.runOneRecoveredDispatch) {
           recoveryResult = await options.worker.runOneRecoveredDispatch(scopes[index]);
           if (recoveryResult.status === "NOT_CONNECTED" || recoveryResult.status === "DENIED") return recoveryResult;
-          if (recoveryResult.status === "PROCESSED" || recoveryResult.status === "RECOVERY_CLAIM_FAILED" ||\n              recoveryResult.status === "RECOVERY_DISCOVERY_FAILED") {
+          if (recoveryResult.status === "PROCESSED" || recoveryResult.status === "RECOVERY_CLAIM_FAILED" ||
+              recoveryResult.status === "RECOVERY_DISCOVERY_FAILED") {
             nextTenantScopeIndex = (index + 1) % scopes.length;
             return recoveryResult;
           }
