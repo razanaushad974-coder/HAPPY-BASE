@@ -20,7 +20,7 @@ export const runtime = "nodejs";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_MISSIONS = 200;
-const MAX_TASKS = 1000;
+const MAX_TASKS = 500;
 
 function response(status: number, payload: Record<string, unknown>) {
   return NextResponse.json(payload, {
