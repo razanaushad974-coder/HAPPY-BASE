@@ -295,6 +295,48 @@ async function run() {
     getProviderCalls() === 2,
     "invalid recovery clock must fail closed before provider dispatch");
 
+  const malformedCapability = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        return { status: "RECOVERED" as const, fence, capability: null } as never;
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedCapability.status === "RECOVERY_CLAIM_FAILED" &&
+    getProviderCalls() === 2,
+    "a null recovery capability must fail closed without throwing or dispatching");
+
+  const malformedFence = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        return { status: "RECOVERED" as const, fence: null, capability } as never;
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedFence.status === "RECOVERY_CLAIM_FAILED" &&
+    getProviderCalls() === 2,
+    "a null recovery fence must fail closed without throwing or dispatching");
+
+  const malformedCandidate = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, request: null }] as never;
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedCandidate.status === "RECOVERY_CLAIM_FAILED" &&
+    getProviderCalls() === 2,
+    "a malformed persisted request must fail closed before recovery claim or provider dispatch");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
