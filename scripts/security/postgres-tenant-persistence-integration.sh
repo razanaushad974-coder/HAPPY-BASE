@@ -193,19 +193,19 @@ insert into auth.users(id) values
   ('30000000-0000-4000-8000-000000000003'),
   ('40000000-0000-4000-8000-000000000004'),
   ('50000000-0000-4000-8000-000000000005');
-insert into private.organizations values
+insert into private.organizations (organization_id,status) values
   ('10000000-0000-4000-8000-000000000001', 'ACTIVE');
-insert into private.workspaces values
+insert into private.workspaces (workspace_id,organization_id,status) values
   ('20000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000001', 'ACTIVE');
-insert into private.organization_memberships values
+insert into private.organization_memberships (organization_id,user_id,status,role) values
   ('10000000-0000-4000-8000-000000000001',
    '30000000-0000-4000-8000-000000000003', 'ACTIVE', 'MEMBER'),
   ('10000000-0000-4000-8000-000000000001',
    '40000000-0000-4000-8000-000000000004', 'ACTIVE', 'FOUNDER'),
   ('10000000-0000-4000-8000-000000000001',
    '50000000-0000-4000-8000-000000000005', 'ACTIVE', 'MEMBER');
-insert into private.workspace_memberships values
+insert into private.workspace_memberships (organization_id,workspace_id,user_id,status,role) values
   ('10000000-0000-4000-8000-000000000001',
    '20000000-0000-4000-8000-000000000002',
    '30000000-0000-4000-8000-000000000003', 'ACTIVE', 'MEMBER'),
