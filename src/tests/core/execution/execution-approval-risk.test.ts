@@ -41,6 +41,8 @@ async function main(): Promise<void> {
   const attacks: Array<Pick<ExecutionRequest, "action" | "risk" | "requiresApproval" | "approved">> = [
     { action: "DELETE", risk: "LOW", requiresApproval: false, approved: false },
     { action: "DB_UPDATE", risk: "LOW", requiresApproval: false, approved: false },
+    { action: "DB UPDATE", risk: "LOW", requiresApproval: false, approved: false },
+    { action: "DB INSERT", risk: "LOW", requiresApproval: false, approved: false },
     { action: "GET", risk: "MEDIUM", requiresApproval: false, approved: false },
     { action: "BUILD", risk: "HIGH", requiresApproval: false, approved: false },
   ];
