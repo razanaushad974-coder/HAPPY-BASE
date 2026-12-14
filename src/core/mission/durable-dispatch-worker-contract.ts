@@ -800,6 +800,9 @@ export async function runNextRecoveredDispatch(input: {
   } catch {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
+  if (!recovered || typeof recovered !== "object") {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
   if (recovered.status !== "RECOVERED") {
     return recovered.status === "RECONCILIATION_REQUIRED"
       ? { status: "RECONCILIATION_REQUIRED", outboxId: candidate.outboxId }
