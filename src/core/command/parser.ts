@@ -12,62 +12,36 @@ function normalizeText(input: string): string {
 }
 
 function detectMode(input: string): CommandMode {
-  const text = input.toLowerCase();
+  const text = input.toLocaleLowerCase("en-IN");
 
   if (
-    text.includes("research") ||
-    text.includes("find out") ||
-    text.includes("search") ||
-    text.includes("compare")
-  ) {
-    return "RESEARCH";
-  }
+    /\\b(research|find out|search|compare|investigate|look up|pata karo|jaankari|jankari|khojo|dhoondo|talash karo)\\b/.test(text)
+  ) return "RESEARCH";
 
   if (
-    text.includes("create") ||
-    text.includes("build") ||
-    text.includes("make") ||
-    text.includes("generate")
-  ) {
-    return "CREATE";
-  }
+    /\\b(create|build|make|generate|design|draft|write|banao|bana do|bana|taiyar karo|likho|tayar karo)\\b/.test(text)
+  ) return "CREATE";
 
   if (
-    text.includes("change") ||
-    text.includes("update") ||
-    text.includes("edit") ||
-    text.includes("modify")
-  ) {
-    return "MODIFY";
-  }
+    /\\b(change|update|edit|modify|revise|improve|fix|badlo|badal do|sudharo|theek karo|update karo)\\b/.test(text)
+  ) return "MODIFY";
 
   if (
-    text.includes("automate") ||
-    text.includes("every day") ||
-    text.includes("every week") ||
-    text.includes("schedule")
-  ) {
-    return "AUTOMATE";
-  }
+    /\\b(automate|every day|every week|daily|weekly|schedule|automatically|automation|har din|roz|pratidin|schedule karo)\\b/.test(text)
+  ) return "AUTOMATE";
 
   if (
-    text.includes("do ") ||
-    text.includes("execute") ||
-    text.includes("send") ||
-    text.includes("publish") ||
-    text.includes("delete")
-  ) {
-    return "EXECUTE";
-  }
+    /\\b(open|close|start|stop|control|launch|run|kholo|khol do|band karo|chalu karo|rok do|control karo)\\b/.test(text)
+  ) return "CONTROL";
+
+  if (
+    /\\b(do it|execute|send|publish|delete|submit|perform|carry out|chalao|bhejo|publish karo|delete karo|kar do|jama karo)\\b/.test(text)
+  ) return "EXECUTE";
 
   if (
     text.endsWith("?") ||
-    text.startsWith("what ") ||
-    text.startsWith("why ") ||
-    text.startsWith("how ")
-  ) {
-    return "ASK";
-  }
+    /\\b(what|why|how|when|where|who|which|kya|kyun|kyu|kaise|kab|kahan|kidhar|kaun|kaunsa|kaunsi)\\b/.test(text)
+  ) return "ASK";
 
   return "PLAN";
 }
