@@ -567,6 +567,36 @@ async function run() {
     timeoutOutcome === "AMBIGUOUS",
     "a provider response arriving after the recovery dispatch timeout must be recorded as ambiguous and never acknowledged");
 
+  let transportFailureProviderCalls = 0;
+  let transportFailureOutcome: string | undefined;
+  const providerTransportFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        transportFailureOutcome = input.status;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        transportFailureProviderCalls += 1;
+        throw new Error("CONNECTION_RESET_AFTER_REQUEST_WRITE");
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(providerTransportFailure.status === "PROCESSED" &&
+    providerTransportFailure.result.status === "RECORDED" &&
+    providerTransportFailure.result.outcome === "AMBIGUOUS" &&
+    transportFailureProviderCalls === 1 &&
+    transportFailureOutcome === "AMBIGUOUS",
+    "a provider transport error after dispatch begins must persist an ambiguous outcome without retrying");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
