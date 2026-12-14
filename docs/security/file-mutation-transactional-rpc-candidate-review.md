@@ -9,7 +9,7 @@ The candidate chooses a **user-scoped Supabase JWT** for the consume call:
 - The public RPC accepts no requester, executor, or approver user-ID parameter.
 - The function derives executor only from auth.uid().
 - The durable private.execution_requests row supplies requester, immutable executor, task, mission, and tenant scope.
-- The grant row supplies approver; the function locks and revalidates that approver's current organization membership and explicit role.
+- The grant row supplies approver; the function locks and revalidates that approver's current organization and workspace memberships. The explicit FOUNDER/ADMIN approval role is evaluated from the organization membership; workspace role does not independently confer approval authority.
 - The RPC is executable by authenticated only; anon, PUBLIC, and service_role are explicitly revoked.
 - The function is SECURITY DEFINER with fixed search_path = pg_catalog; every application table/function reference is schema-qualified. It contains no dynamic SQL.
 
@@ -20,7 +20,7 @@ This means the production consume client must be a server-side, user-scoped Supa
 - supabase/drafts/20261119_file_mutation_atomic_consume_candidate.sql
   - Full proposed private tenant, membership, execution request, grant, and audit tables.
   - One public transactional RPC.
-  - Row lock order: organization → workspace → durable request → organization membership rows sorted by user UUID → executor workspace membership → grant.
+  - Row lock order: organization → workspace → durable request → organization membership rows sorted by user UUID → executor and approver workspace membership rows sorted by user UUID → grant.
   - Role policy is explicit: FOUNDER grants require current organization role FOUNDER; ADMIN grants accept only FOUNDER or ADMIN. Workspace roles do not grant approval authority.
   - Consumption timestamp comes from clock_timestamp() once, and expiry is checked against that same timestamp and repeated in the UPDATE predicate.
   - Exact binding uses IS DISTINCT FROM so NULL caller values cannot turn a failed comparison into SQL NULL that accidentally passes an IF.
@@ -48,3 +48,9 @@ This means the production consume client must be a server-side, user-scoped Supa
 ## Safety boundary
 
 No SQL has been executed against the connected Supabase project. No migration, schema, data, RLS policy, or production configuration was changed. No merge, production deployment, or main change was performed.
+
+## Approver workspace membership revalidation (2026-12-14)
+- Closed a transaction-boundary gap: the TypeScript named-executor verifier required active approver organization and workspace membership, but the PostgreSQL consume RPC previously rechecked only organization membership.
+- The RPC now locks both executor and approver workspace membership rows in deterministic user-ID order and requires both to remain ACTIVE at the consume serialization point. The organization membership continues to be the source of the explicit FOUNDER/ADMIN role policy; workspace role does not grant approval authority.
+- The disposable PostgreSQL integration fixture now seeds the approver workspace membership, rejects a revoked approver workspace membership, and tests workspace-membership revocation racing with grant consumption. Revocation-first must deny and produce no audit event.
+- This is still a draft SQL candidate and disposable fixture only; no Supabase project was modified.
