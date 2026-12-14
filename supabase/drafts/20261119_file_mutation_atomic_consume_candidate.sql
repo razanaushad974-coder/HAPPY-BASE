@@ -103,7 +103,6 @@ create table private.file_mutation_approval_events (
 create or replace function private.guard_file_mutation_grant_update()
 returns trigger
 language plpgsql
-security definer
 set search_path = pg_catalog
 as $guard$
 begin
@@ -175,6 +174,9 @@ for each row execute function private.guard_file_mutation_grant_insert();
 create trigger file_mutation_grant_guard_update
 before update on private.file_mutation_approval_grants
 for each row execute function private.guard_file_mutation_grant_update();
+
+revoke all on function private.guard_file_mutation_grant_insert() from public, anon, authenticated, service_role;
+revoke all on function private.guard_file_mutation_grant_update() from public, anon, authenticated, service_role;
 
 create unique index file_grants_one_grant_per_request_idx
   on private.file_mutation_approval_grants (request_id);
