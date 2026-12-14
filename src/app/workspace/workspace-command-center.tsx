@@ -176,7 +176,7 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => void createMission()} disabled={loading || planResult.requiresClarification} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={() => void createMission()} disabled={loading || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
               {loading ? "Saving…" : "Review complete — create mission"}
             </button>
             <button type="button" onClick={() => setPlanResult(null)} disabled={loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Discard plan</button>
