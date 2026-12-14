@@ -81,6 +81,7 @@ as $function$
   where auth.uid() is not null
     and g.executor_user_id = auth.uid()
     and r.executor_user_id = auth.uid()
+    and r.input_digest = g.input_digest
     and r.status = 'READY'
     and g.organization_id = p_organization_id
     and g.workspace_id = p_workspace_id
@@ -222,6 +223,7 @@ as $function$
   where auth.uid() is not null
     and g.executor_user_id = auth.uid()
     and r.executor_user_id = auth.uid()
+    and r.input_digest = g.input_digest
     and r.status = 'READY'
     and g.grant_id = p_grant_id
     and g.organization_id = p_organization_id
