@@ -803,6 +803,11 @@ export async function runNextRecoveredDispatch(input: {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
 
+  const recoveryNow = input.now?.() ?? Date.now();
+  if (!Number.isFinite(recoveryNow) || Date.parse(candidate.attemptExpiresAt) > recoveryNow) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
+
   let recovered: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["recoverDispatchAttempt"]>>>;
   try {
     recovered = await input.broker.recoverDispatchAttempt({
@@ -822,9 +827,7 @@ export async function runNextRecoveredDispatch(input: {
       : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
   const { fence, capability } = recovered;
-  const recoveryNow = input.now?.() ?? Date.now();
-  if (!Number.isFinite(recoveryNow) ||
-      Date.parse(candidate.attemptExpiresAt) > recoveryNow ||
+  if (
       !fence || typeof fence !== "object" ||
       typeof fence.ownerId !== "string" || !fence.ownerId.trim() ||
       !isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
