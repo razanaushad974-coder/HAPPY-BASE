@@ -1081,6 +1081,32 @@ revoke all on function public.decide_authenticated_execution_request(text,text,t
 grant execute on function public.decide_authenticated_execution_request(text,text,text)
   to authenticated;
 
+
+
+
+
+-- Existing founder decision owner is NOLOGIN/NOBYPASSRLS. It can only
+-- insert a pending grant and perform the single PENDING -> APPROVED transition.
+revoke update (status) on private.organizations from happy_execution_request_decision_rpc_owner;
+revoke update (status) on private.workspaces from happy_execution_request_decision_rpc_owner;
+revoke update (status) on private.organization_memberships from happy_execution_request_decision_rpc_owner;
+revoke update (status) on private.workspace_memberships from happy_execution_request_decision_rpc_owner;
+grant update (created_at) on private.organizations, private.workspaces,
+  private.organization_memberships, private.workspace_memberships
+  to happy_execution_request_decision_rpc_owner;
+grant select, insert on private.file_mutation_approval_grants
+  to happy_execution_request_decision_rpc_owner;
+grant update (status, decided_at) on private.file_mutation_approval_grants
+  to happy_execution_request_decision_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_insert()
+  to happy_execution_request_decision_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_update()
+  to happy_execution_request_decision_rpc_owner;
+revoke all on function public.decide_authenticated_execution_request(text,text,text)
+  from public, anon, service_role;
+grant execute on function public.decide_authenticated_execution_request(text,text,text)
+  to authenticated;
+
 do $decision_privileges$
 begin
   if not exists (
@@ -1139,28 +1165,3 @@ begin
   end if;
 end
 $decision_privileges$;
-
-
-
--- Existing founder decision owner is NOLOGIN/NOBYPASSRLS. It can only
--- insert a pending grant and perform the single PENDING -> APPROVED transition.
-revoke update (status) on private.organizations from happy_execution_request_decision_rpc_owner;
-revoke update (status) on private.workspaces from happy_execution_request_decision_rpc_owner;
-revoke update (status) on private.organization_memberships from happy_execution_request_decision_rpc_owner;
-revoke update (status) on private.workspace_memberships from happy_execution_request_decision_rpc_owner;
-grant update (created_at) on private.organizations, private.workspaces,
-  private.organization_memberships, private.workspace_memberships
-  to happy_execution_request_decision_rpc_owner;
-grant select, insert on private.file_mutation_approval_grants
-  to happy_execution_request_decision_rpc_owner;
-grant update (status, decided_at) on private.file_mutation_approval_grants
-  to happy_execution_request_decision_rpc_owner;
-grant execute on function private.guard_file_mutation_grant_insert()
-  to happy_execution_request_decision_rpc_owner;
-grant execute on function private.guard_file_mutation_grant_update()
-  to happy_execution_request_decision_rpc_owner;
-revoke all on function public.decide_authenticated_execution_request(text,text,text)
-  from public, anon, service_role;
-grant execute on function public.decide_authenticated_execution_request(text,text,text)
-  to authenticated;
-
