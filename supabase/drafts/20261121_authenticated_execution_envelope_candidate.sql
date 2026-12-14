@@ -604,18 +604,21 @@ create policy happy_execution_decision_workspace_member_select
 create policy happy_execution_decision_workspace_member_lock
   on private.workspace_memberships for update to happy_execution_request_decision_rpc_owner using (true) with check (false);
 create policy happy_execution_decision_request_select
-  on private.execution_requests for select to happy_execution_request_decision_rpc_owner using (true);
+  on private.execution_requests for select to happy_execution_request_decision_rpc_owner
+  using (private.happy_is_active_founder_approval_scope(organization_id, workspace_id));
 create policy happy_execution_decision_request_update
   on private.execution_requests for update to happy_execution_request_decision_rpc_owner
   using (
-    status = 'WAITING_APPROVAL'
+    private.happy_is_active_founder_approval_scope(organization_id, workspace_id)
+    and status = 'WAITING_APPROVAL'
     and approval_status = 'PENDING'
     and required_approval_role = 'FOUNDER'
     and requires_approval is true
     and requester_user_id <> auth.uid()
   )
   with check (
-    approval_status in ('APPROVED','REJECTED')
+    private.happy_is_active_founder_approval_scope(organization_id, workspace_id)
+    and approval_status in ('APPROVED','REJECTED')
     and decided_by = auth.uid()
     and decided_at is not null
     and decision_reason is not null
