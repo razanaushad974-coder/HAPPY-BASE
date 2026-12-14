@@ -529,6 +529,50 @@ async function run() {
     heartbeatFailureOutcome === "AMBIGUOUS",
     "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement");
 
+  let hangingHeartbeatCalls = 0;
+  let hangingHeartbeatProviderCalls = 0;
+  let hangingHeartbeatOutcome: string | undefined;
+  const hangingHeartbeat = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async heartbeatRecoveredDispatchAttempt() {
+        hangingHeartbeatCalls += 1;
+        return await new Promise<never>(() => {});
+      },
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        hangingHeartbeatOutcome = input.status;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 2_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        hangingHeartbeatProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 1_250));
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "provider-1",
+          providerRequestId: "hanging-heartbeat-request",
+          response: { ok: true },
+        };
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(hangingHeartbeat.status === "PROCESSED" &&
+    hangingHeartbeat.result.status === "RECORDED" &&
+    hangingHeartbeat.result.outcome === "AMBIGUOUS" &&
+    hangingHeartbeatCalls >= 1 &&
+    hangingHeartbeatProviderCalls === 1 &&
+    hangingHeartbeatOutcome === "AMBIGUOUS",
+    "a hung recovery heartbeat RPC must be bounded, mark the provider result ambiguous, and never trigger a replay");
+
   let timeoutProviderCalls = 0;
   let timeoutOutcome: string | undefined;
   const providerTimeout = await runNextRecoveredDispatch({
