@@ -791,7 +791,15 @@ export async function runNextRecoveredDispatch(input: {
       !candidate.request || typeof candidate.request !== "object" ||
       candidate.request.id !== candidate.executionRequestId ||
       candidate.request.missionId !== candidate.missionId ||
-      candidate.request.taskId !== candidate.taskId) {
+      candidate.request.taskId !== candidate.taskId ||
+      typeof candidate.request.capability !== "string" || !candidate.request.capability.trim() ||
+      typeof candidate.request.action !== "string" || !candidate.request.action.trim() ||
+      candidate.request.requiresApproval !== true ||
+      candidate.request.approved !== true ||
+      candidate.request.risk !== "HIGH" ||
+      typeof candidate.request.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(candidate.request.createdAt)) ||
+      !("input" in candidate.request)) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
 
