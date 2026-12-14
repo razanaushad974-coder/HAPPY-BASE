@@ -568,7 +568,7 @@ async function run() {
   assert(hangingHeartbeat.status === "PROCESSED" &&
     hangingHeartbeat.result.status === "RECORDED" &&
     hangingHeartbeat.result.outcome === "AMBIGUOUS" &&
-    hangingHeartbeatCalls >= 1 &&
+    hangingHeartbeatCalls === 1 &&
     hangingHeartbeatProviderCalls === 1 &&
     hangingHeartbeatOutcome === "AMBIGUOUS",
     "a hung recovery heartbeat RPC must be bounded, mark the provider result ambiguous, and never trigger a replay");
