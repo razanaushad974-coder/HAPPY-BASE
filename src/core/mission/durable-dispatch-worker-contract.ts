@@ -782,7 +782,12 @@ export async function runNextRecoveredDispatch(input: {
       typeof candidate.taskId !== "string" || !candidate.taskId.trim() ||
       typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
       typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
+      typeof candidate.idempotencyKey !== "string" || !candidate.idempotencyKey.trim() ||
+      typeof candidate.payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(candidate.payloadDigest) ||
       !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
+      !Number.isSafeInteger(candidate.attemptEpoch) || candidate.attemptEpoch < 1 ||
+      typeof candidate.attemptExpiresAt !== "string" ||
+      !Number.isFinite(Date.parse(candidate.attemptExpiresAt)) ||
       !candidate.request || typeof candidate.request !== "object" ||
       candidate.request.id !== candidate.executionRequestId ||
       candidate.request.missionId !== candidate.missionId ||
