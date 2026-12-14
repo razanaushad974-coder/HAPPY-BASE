@@ -24,7 +24,7 @@ assert.match(ui, /Review complete — create mission/);
 assert.match(ui, /fetch\("\/api\/workspace\/missions"/);
 assert.match(ui, /plan: planResult\.plan/);
 assert.match(ui, /No task was executed/);
-assert.match(ui, /disabled=\{loading \|\| planResult\.requiresClarification\}/);
+assert.match(ui, /planResult\.plan\.status !== "READY" && planResult\.plan\.status !== "WAITING_APPROVAL"/);
 assert.doesNotMatch(ui, /\/api\/execution|approve|executeTask|runWorker/i);
 assert.match(runtime, /<WorkspaceCommandCenter tenant=\{tenant\} \/>/);
 
