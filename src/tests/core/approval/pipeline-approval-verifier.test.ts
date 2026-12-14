@@ -38,7 +38,7 @@ function assert(condition: boolean, message: string): void {
 }
 
 async function main(): Promise<void> {
-  let stored: PersistedPipelineApproval | null = approval;\n  let forceDecisionRace = false;
+  let stored: PersistedPipelineApproval | null = approval;
   let session: AuthenticatedApprovalActor | null = actor;
   let roleAllowed = true;
   let roleThrows = false;
@@ -60,7 +60,12 @@ async function main(): Promise<void> {
         return true;
       },
     },
-    { async hasRequiredRole() { if (roleThrows) throw new Error("role provider unavailable"); return roleAllowed; } },
+    {
+      async hasRequiredRole() {
+        if (roleThrows) throw new Error("role provider unavailable");
+        return roleAllowed;
+      },
+    },
     () => now,
   );
 
@@ -75,11 +80,28 @@ async function main(): Promise<void> {
   stored = { ...approval, approverUserId: "someone-else" };
   assert(!(await verifier.verifyPersistedApproval(context)), "Approval from a different actor was accepted.");
 
+  stored = { ...approval, decidedAt: "" };
+  assert(!(await verifier.verifyPersistedApproval(context)), "Approval without a decision timestamp was accepted.");
+
+  stored = { ...approval, decidedAt: "2026-11-07T12:00:01.000Z" };
+  assert(!(await verifier.verifyPersistedApproval(context)), "Approval with a future decision timestamp was accepted.");
+
   stored = approval;
   roleAllowed = false;
   assert(!(await verifier.verifyPersistedApproval(context)), "Actor without required role was accepted.");
 
   roleAllowed = true;
+  roleThrows = true;
+  assert(!(await verifier.verifyPersistedApproval(context)), "Role provider failure was not rejected.");
+  roleThrows = false;
+
+  storeThrows = true;
+  assert(!(await verifier.verifyPersistedApproval(context)), "Approval store failure was not rejected.");
+  storeThrows = false;
+
+  session = { ...actor, organizationIds: ["other-org"] };
+  assert(!(await verifier.verifyPersistedApproval(context)), "Actor outside organization scope was accepted.");
+
   session = null;
   assert(!(await verifier.verifyPersistedApproval(context)), "Missing authenticated session was accepted.");
 
@@ -88,27 +110,43 @@ async function main(): Promise<void> {
 
   session = actor;
   stored = { ...approval, status: "PENDING", approverUserId: "", decidedAt: "" };
+  let forceDecisionRace = true;
   const decisions = new PipelineApprovalDecisionService(
     { async getAuthenticatedActor() { return session; } },
     {
       async getByRequestId() { return stored; },
       async approveIfPending(_scope, _requestId, decision) {
-        if (!stored || stored.status !== "PENDING") return false;
+        if (forceDecisionRace || !stored || stored.status !== "PENDING") return false;
         stored = { ...stored, status: "APPROVED", approverUserId: decision.approverUserId, decidedAt: decision.decidedAt };
         return true;
       },
     },
-    { async hasRequiredRole() { return roleAllowed; } },
+    {
+      async hasRequiredRole() {
+        if (roleThrows) throw new Error("role provider unavailable");
+        return roleAllowed;
+      },
+    },
     () => now,
   );
-  assert(await decisions.approve({
+  const decisionCommand = {
     requestId: context.requestId,
     planId: context.planId,
     organizationId: context.organizationId,
     workspaceId: context.workspaceId,
     requesterUserId: context.requesterUserId,
-  }), "Authenticated approval decision was not persisted.");
-  assert(stored?.status === "APPROVED" && stored.approverUserId === actor.userId, "Persisted approval decision lost authenticated approver identity.");
+  };
+
+  assert(!(await decisions.approve(decisionCommand)), "Concurrent approval decision race was accepted.");
+  forceDecisionRace = false;
+  roleAllowed = false;
+  assert(!(await decisions.approve(decisionCommand)), "Actor without required role could approve.");
+  roleAllowed = true;
+  assert(await decisions.approve(decisionCommand), "Authenticated approval decision was not persisted.");
+  assert(
+    stored?.status === "APPROVED" && stored.approverUserId === actor.userId,
+    "Persisted approval decision lost authenticated approver identity.",
+  );
 
   console.log("Persisted pipeline approval verifier contract: PASS");
 }
