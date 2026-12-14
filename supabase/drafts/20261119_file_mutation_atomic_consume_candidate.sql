@@ -397,6 +397,10 @@ $role$;
 
 grant usage on schema private, auth to happy_file_grant_consume_rpc_owner;
 grant execute on function auth.uid() to happy_file_grant_consume_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_insert()
+  to happy_file_grant_consume_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_update()
+  to happy_file_grant_consume_rpc_owner;
 grant select on private.organizations, private.workspaces,
   private.organization_memberships, private.workspace_memberships,
   private.execution_requests, private.file_mutation_approval_grants
