@@ -73,7 +73,7 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
       const payload = await response.json() as CommandResponse & { status: string };
       if (!response.ok) throw new Error(payload.status || "COMMAND_PLANNING_FAILED");
       setPlanResult(payload);
-      setPlanTenantKey(requestedTenantKey);
+      setPlanTenantKey(tenantKey);
       setMessage(payload.requiresClarification
         ? "HAPPY needs one reference clarified before it can create a mission."
         : `Plan prepared for review. ${payload.context.memoriesUsed} relevant durable memories were considered.`);
