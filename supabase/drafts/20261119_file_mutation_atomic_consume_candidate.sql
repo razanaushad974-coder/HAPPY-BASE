@@ -170,6 +170,9 @@ create trigger file_mutation_grant_guard_update
 before update on private.file_mutation_approval_grants
 for each row execute function private.guard_file_mutation_grant_update();
 
+create unique index file_grants_one_grant_per_request_idx
+  on private.file_mutation_approval_grants (request_id);
+
 create index file_grants_scope_request_idx
   on private.file_mutation_approval_grants (organization_id, workspace_id, request_id);
 create index file_grants_scope_status_expiry_idx
