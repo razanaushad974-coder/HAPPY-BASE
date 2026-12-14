@@ -17,6 +17,7 @@ assert.match(route, /ORIGIN_NOT_ALLOWED/);
 assert.match(route, /UNSUPPORTED_MEDIA_TYPE/);
 assert.match(route, /INVALID_EXECUTION_PLAN/);
 assert.match(route, /APPROVAL_REQUIRED_ACTIONS/);
+assert.match(route, /plan\.risk !== "LOW"/);
 assert.match(route, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
 assert.match(route, /MISSION_CREATED_WAITING_APPROVAL/);
 assert.match(route, /NOT_YET_CONNECTED_FAIL_CLOSED/);
