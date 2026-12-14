@@ -1,0 +1,93 @@
+name: HAPPY security validation
+
+on:
+  pull_request:
+    branches:
+      - main
+      - security/file-mutation-authorizer
+      - happy/server-verified-pipeline-approval
+    paths:
+      - "src/core/approval/**"
+      - "src/core/tenant/**"
+      - "src/core/execution/**"
+      - "src/tests/core/approval/**"
+      - "src/tests/core/tenant/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/security-validation.yml"
+  push:
+    branches:
+      - security/durable-file-mutation-grants
+
+permissions:
+  contents: read
+
+concurrency:
+  group: happy-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, tests, lint, audit, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Resolve non-breaking dependency security updates
+        run: npm audit fix --package-lock-only
+      - name: Reinstall from patched lockfile
+        run: npm ci
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Security harnesses
+        run: npm run test:security
+      - name: ESLint
+        run: npm run lint
+      - name: Dependency audit
+        run: npm audit --audit-level=low
+      - name: Production build
+        run: npm run build
+      - name: Preserve reviewed lockfile candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-lockfile-candidate
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 3
+
+
+  commit-security-lockfile:
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+      - name: Download validated lockfile candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-audit-lockfile-candidate
+          path: .
+      - name: Commit non-breaking dependency security updates
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already contains the validated dependency tree."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix: update vulnerable transitive dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
