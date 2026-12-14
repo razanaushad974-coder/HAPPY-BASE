@@ -556,7 +556,9 @@ grant insert,select on private.execution_request_approval_events to happy_execut
 grant select,update on private.organizations,private.workspaces,
   private.organization_memberships,private.workspace_memberships
   to happy_execution_request_decision_rpc_owner;
-grant select,insert,update on private.file_mutation_approval_grants
+grant select,insert on private.file_mutation_approval_grants
+  to happy_execution_request_decision_rpc_owner;
+grant update (status, decided_at) on private.file_mutation_approval_grants
   to happy_execution_request_decision_rpc_owner;
 grant execute on function private.guard_file_mutation_grant_insert()
   to happy_execution_request_decision_rpc_owner;
