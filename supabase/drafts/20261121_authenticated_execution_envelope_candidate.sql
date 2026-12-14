@@ -490,7 +490,14 @@ begin
          or v_file_destination_path ~ '[[:cntrl:]]'
        ))
        or (v_file_operation in ('COPY','MOVE','RENAME') and v_file_destination_path is null)
-       or v_request.input_digest !~ '^[0-9a-f]{64}
+       or v_request.input_digest !~ '^[0-9a-f]{64}$'
+       or v_request.required_approval_role not in ('FOUNDER','ADMIN') then
+      return false;
+    end if;
+  end if;
+
+  v_decided_at := clock_timestamp();
+  update private.execution_requests
      set approval_status = p_decision,
          decided_at = v_decided_at,
          decided_by = v_approver,
