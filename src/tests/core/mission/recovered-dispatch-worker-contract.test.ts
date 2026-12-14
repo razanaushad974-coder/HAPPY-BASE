@@ -495,8 +495,8 @@ async function run() {
         heartbeatFailureCalls += 1;
         return { status: "DENIED" as const };
       },
-      async recordRecoveredDispatchOutcome(input: { status: string; outcome: string }) {
-        heartbeatFailureOutcome = input.outcome;
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        heartbeatFailureOutcome = input.status;
         return {} as never;
       },
     },
@@ -534,8 +534,8 @@ async function run() {
   const providerTimeout = await runNextRecoveredDispatch({
     broker: {
       ...broker,
-      async recordRecoveredDispatchOutcome(input: { status: string; outcome: string }) {
-        timeoutOutcome = input.outcome;
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        timeoutOutcome = input.status;
         return {} as never;
       },
     },
