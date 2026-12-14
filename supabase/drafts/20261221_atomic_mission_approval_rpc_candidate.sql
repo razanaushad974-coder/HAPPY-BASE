@@ -264,6 +264,7 @@ declare
   v_new_version bigint;
 begin
   if v_approver is null
+     or p_decision is null
      or p_organization_id is null or p_workspace_id is null
      or p_mission_id is null or length(btrim(p_mission_id))=0
      or p_expected_mission_version is null or p_expected_mission_version<1
@@ -293,8 +294,7 @@ begin
   select user_id into v_requester
     from public.happy_tenant_records
    where organization_id=p_organization_id and workspace_id=p_workspace_id
-     and entity_type='MISSION' and record_id=p_mission_id
-   for update;
+     and entity_type='MISSION' and record_id=p_mission_id;
   if not found or v_requester is null or v_requester=v_approver then
     raise exception 'MISSION_APPROVAL_NOT_AUTHORIZED' using errcode='42501';
   end if;
@@ -333,8 +333,8 @@ begin
 
   if not v_requester_org_active or not v_requester_workspace_active
      or not v_approver_org_active or not v_approver_workspace_active
-     or v_approver_org_role<>'FOUNDER'
-     or v_approver_workspace_role not in ('FOUNDER','ADMIN','OWNER') then
+     or v_approver_org_role is distinct from 'FOUNDER'
+     or not coalesce(v_approver_workspace_role in ('FOUNDER','ADMIN','OWNER'),false) then
     raise exception 'MISSION_APPROVAL_NOT_AUTHORIZED' using errcode='42501';
   end if;
 
@@ -351,6 +351,9 @@ begin
   end if;
   if v_mission.data->>'status'<>'WAITING_APPROVAL'
      or jsonb_typeof(v_mission.data->'taskIds') is distinct from 'array'
+     or jsonb_typeof(v_mission.data->'completedTaskIds') is distinct from 'array'
+     or jsonb_typeof(v_mission.data->'failedTaskIds') is distinct from 'array'
+     or jsonb_typeof(v_mission.data->'blockedTaskIds') is distinct from 'array'
      or jsonb_array_length(v_mission.data->'taskIds')<1
      or jsonb_array_length(v_mission.data->'completedTaskIds')<>0
      or jsonb_array_length(v_mission.data->'failedTaskIds')<>0
