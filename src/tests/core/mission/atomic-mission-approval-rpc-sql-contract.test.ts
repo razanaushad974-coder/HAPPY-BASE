@@ -30,7 +30,7 @@ assert.match(sql, /order by user_id/i);
 assert.match(sql, /order by record_id/i);
 assert.match(sql, /MISSION_TASK_GRAPH_INCOMPLETE/i);
 assert.match(sql, /MISSION_TASK_GRAPH_NOT_PENDING/i);
-assert.match(sql, /data->>'status'<>'WAITING_APPROVAL'/i);
+assert.match(sql, /data->>'status' is distinct from 'WAITING_APPROVAL'/i);
 assert.match(sql, /when 'APPROVED' then 'READY'[\s\S]*when 'REJECTED' then 'CANCELLED'/i);
 assert.match(sql, /if p_decision='REJECTED' then[\s\S]*data->>'status'='PENDING'[\s\S]*'CANCELLED'/i);
 assert.match(sql, /version=version\+1/i);
