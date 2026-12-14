@@ -629,7 +629,6 @@ create policy happy_execution_decision_file_grant_update
 
 grant usage on schema private,auth to happy_execution_request_decision_rpc_owner;
 grant select on private.execution_requests,
-  private.execution_request_approval_events,
   private.organizations,private.workspaces,
   private.organization_memberships,private.workspace_memberships
   to happy_execution_request_decision_rpc_owner;
