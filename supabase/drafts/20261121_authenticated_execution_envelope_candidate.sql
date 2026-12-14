@@ -546,10 +546,87 @@ $decision$;
 
 do $role$
 begin
-  create role happy_execution_request_decision_rpc_owner nologin bypassrls;
+  create role happy_execution_request_decision_rpc_owner nologin nobypassrls;
 exception when duplicate_object then null;
 end
 $role$;
+create policy happy_execution_decision_org_select
+  on private.organizations for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_org_lock
+  on private.organizations for update to happy_execution_request_decision_rpc_owner using (true) with check (false);
+create policy happy_execution_decision_workspace_select
+  on private.workspaces for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_workspace_lock
+  on private.workspaces for update to happy_execution_request_decision_rpc_owner using (true) with check (false);
+create policy happy_execution_decision_org_member_select
+  on private.organization_memberships for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_org_member_lock
+  on private.organization_memberships for update to happy_execution_request_decision_rpc_owner using (true) with check (false);
+create policy happy_execution_decision_workspace_member_select
+  on private.workspace_memberships for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_workspace_member_lock
+  on private.workspace_memberships for update to happy_execution_request_decision_rpc_owner using (true) with check (false);
+create policy happy_execution_decision_request_select
+  on private.execution_requests for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_request_update
+  on private.execution_requests for update to happy_execution_request_decision_rpc_owner
+  using (
+    status = 'WAITING_APPROVAL'
+    and approval_status = 'PENDING'
+    and required_approval_role = 'FOUNDER'
+    and requires_approval is true
+    and requester_user_id <> auth.uid()
+  )
+  with check (
+    approval_status in ('APPROVED','REJECTED')
+    and decided_by = auth.uid()
+    and decided_at is not null
+    and decision_reason is not null
+    and length(btrim(decision_reason)) > 0
+    and status = case approval_status
+      when 'APPROVED' then 'READY'
+      when 'REJECTED' then 'CANCELLED'
+      else null
+    end
+  );
+create policy happy_execution_decision_event_insert
+  on private.execution_request_approval_events for insert to happy_execution_request_decision_rpc_owner
+  with check (
+    actor_user_id = auth.uid()
+    and exists (
+      select 1 from private.execution_requests r
+       where r.request_id = execution_request_approval_events.request_id
+         and r.decided_by = auth.uid()
+         and r.approval_status = execution_request_approval_events.decision
+         and r.decision_reason = execution_request_approval_events.reason
+         and r.status = case execution_request_approval_events.decision
+           when 'APPROVED' then 'READY'
+           when 'REJECTED' then 'CANCELLED'
+           else null
+         end
+    )
+  );
+create policy happy_execution_decision_file_grant_select
+  on private.file_mutation_approval_grants for select to happy_execution_request_decision_rpc_owner using (true);
+create policy happy_execution_decision_file_grant_insert
+  on private.file_mutation_approval_grants for insert to happy_execution_request_decision_rpc_owner
+  with check (
+    status = 'PENDING'
+    and decided_at is null
+    and consumed_at is null
+    and approver_user_id = auth.uid()
+    and requester_user_id <> approver_user_id
+  );
+create policy happy_execution_decision_file_grant_update
+  on private.file_mutation_approval_grants for update to happy_execution_request_decision_rpc_owner
+  using (status = 'PENDING' and approver_user_id = auth.uid())
+  with check (
+    status = 'APPROVED'
+    and decided_at is not null
+    and consumed_at is null
+    and approver_user_id = auth.uid()
+  );
+
 grant usage on schema private,auth to happy_execution_request_decision_rpc_owner;
 grant select on private.execution_requests,
   private.execution_request_approval_events,
@@ -587,9 +664,9 @@ begin
     select 1 from pg_roles
      where rolname = 'happy_execution_request_decision_rpc_owner'
        and rolcanlogin = false
-       and rolbypassrls = true
+       and rolbypassrls = false
   ) then
-    raise exception 'execution decision RPC owner must be NOLOGIN BYPASSRLS';
+    raise exception 'execution decision RPC owner must be NOLOGIN NOBYPASSRLS';
   end if;
   if not has_function_privilege('happy_execution_request_decision_rpc_owner',
       'auth.uid()', 'EXECUTE')
