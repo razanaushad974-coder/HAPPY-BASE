@@ -1,0 +1,189 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+
+type VerifiedTenant = {
+  organizationId: string;
+  workspaceId: string;
+};
+
+type PlanStep = {
+  id: string;
+  order: number;
+  action: string;
+  title: string;
+  description: string;
+  risk: string;
+  requiresApproval: boolean;
+  verificationRequired: boolean;
+};
+
+type ExecutionPlan = {
+  id: string;
+  goal: string;
+  status: string;
+  risk: string;
+  steps: PlanStep[];
+  assumptions: string[];
+  unresolvedQuestions: string[];
+  expectedOutputs: string[];
+  verificationRequirements: string[];
+};
+
+type CommandResponse = {
+  status: string;
+  confidence: number;
+  requiresClarification: boolean;
+  clarificationQuestions: string[];
+  context: { memoriesUsed: number };
+  plan: ExecutionPlan;
+  executionStarted: false;
+};
+
+export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTenant | null }) {
+  const [command, setCommand] = useState("");
+  const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("Verify your workspace to start a command.");
+  const [error, setError] = useState(false);
+
+  async function understand(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tenant || !command.trim() || loading) return;
+    setLoading(true);
+    setError(false);
+    setPlanResult(null);
+    setMessage("HAPPY is resolving your command and verified workspace context…");
+    try {
+      const response = await fetch("/api/workspace/commands", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: tenant.organizationId,
+          workspaceId: tenant.workspaceId,
+          command: command.trim(),
+          source: "TEXT",
+        }),
+      });
+      const payload = await response.json() as CommandResponse & { status: string };
+      if (!response.ok) throw new Error(payload.status || "COMMAND_PLANNING_FAILED");
+      setPlanResult(payload);
+      setMessage(payload.requiresClarification
+        ? "HAPPY needs one reference clarified before it can create a mission."
+        : `Plan prepared for review. ${payload.context.memoriesUsed} relevant durable memories were considered.`);
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : "Could not understand this command.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createMission() {
+    if (!tenant || !planResult || planResult.requiresClarification || loading) return;
+    setLoading(true);
+    setError(false);
+    setMessage("Saving the reviewed plan as a durable mission…");
+    try {
+      const response = await fetch("/api/workspace/missions", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: tenant.organizationId,
+          workspaceId: tenant.workspaceId,
+          plan: planResult.plan,
+        }),
+      });
+      const payload = await response.json() as {
+        status?: string;
+        mission?: { id: string; status: string };
+        approvalRequired?: boolean;
+      };
+      if (!response.ok) throw new Error(payload.status || "MISSION_CREATE_FAILED");
+      setMessage(payload.approvalRequired
+        ? `Mission ${payload.mission?.id ?? ""} saved and is waiting for authorized approval. No task was executed.`
+        : `Mission ${payload.mission?.id ?? ""} saved with status ${payload.mission?.status ?? "READY"}. No task was executed by this request.`);
+      setPlanResult(null);
+      setCommand("");
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : "Could not save this mission.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="mt-8 rounded-2xl border border-cyan-200/15 bg-cyan-300/[0.035] p-5 sm:p-6" aria-labelledby="command-center-heading">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">COMMAND CENTER</p>
+          <h2 id="command-center-heading" className="mt-2 text-lg font-semibold">Talk to HAPPY</h2>
+        </div>
+        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] ${tenant ? "border-emerald-300/20 bg-emerald-300/[0.08] text-emerald-200" : "border-amber-300/20 bg-amber-300/[0.08] text-amber-200"}`}>
+          {tenant ? "TENANT VERIFIED" : "LOCKED"}
+        </span>
+      </div>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
+        Give HAPPY a command in Hindi, English, or Hinglish. It will use only this verified workspace's durable memory, prepare a plan, and wait for your review before creating a mission.
+      </p>
+      <form onSubmit={understand} className="mt-5 flex flex-col gap-3 sm:flex-row">
+        <textarea
+          aria-label="HAPPY command"
+          value={command}
+          onChange={(event) => setCommand(event.target.value)}
+          maxLength={8000}
+          rows={2}
+          disabled={!tenant || loading}
+          placeholder="Boss, HAPPY se kya karwana hai? / Tell HAPPY what you need…"
+          className="min-h-12 min-w-0 flex-1 resize-y rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/50 disabled:cursor-not-allowed disabled:opacity-40"
+        />
+        <button type="submit" disabled={!tenant || loading || !command.trim()} className="h-12 shrink-0 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-6 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
+          {loading ? "Working…" : "Understand & plan"}
+        </button>
+      </form>
+      <p role="status" aria-live="polite" className={`mt-3 text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
+
+      {planResult ? (
+        <div className="mt-5 rounded-xl border border-white/10 bg-black/15 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-bold tracking-[0.16em] text-cyan-200">PLAN PREVIEW</p>
+              <h3 className="mt-2 text-sm font-semibold text-white">{planResult.plan.goal}</h3>
+            </div>
+            <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-slate-300">{planResult.plan.status} · {planResult.plan.risk} RISK</span>
+          </div>
+          <ol className="mt-4 space-y-3">
+            {planResult.plan.steps.map((step) => (
+              <li key={step.id} className="flex gap-3">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/10 text-[10px] text-cyan-100">{step.order}</span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-200">{step.title}</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">{step.description}</p>
+                  <p className="mt-1 text-[10px] text-slate-600">{step.action} · {step.risk} · {step.requiresApproval ? "Approval required" : "No approval flagged"} · Verification required</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          {planResult.clarificationQuestions.length ? (
+            <div className="mt-4 rounded-lg border border-amber-300/20 bg-amber-300/[0.05] p-3">
+              <p className="text-xs font-semibold text-amber-100">Clarification required</p>
+              {planResult.clarificationQuestions.map((question) => <p key={question} className="mt-1 text-xs text-amber-100/80">{question}</p>)}
+            </div>
+          ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void createMission()} disabled={loading || planResult.requiresClarification} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
+              {loading ? "Saving…" : "Review complete — create mission"}
+            </button>
+            <button type="button" onClick={() => setPlanResult(null)} disabled={loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Discard plan</button>
+          </div>
+        </div>
+      ) : null}
+      <p className="mt-3 text-[11px] leading-5 text-slate-500">Planning and mission creation are separate from task execution. This interface never approves a mission or claims that work has run.</p>
+    </section>
+  );
+}
