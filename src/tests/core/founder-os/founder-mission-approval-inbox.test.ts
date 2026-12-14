@@ -20,7 +20,7 @@ assert.match(dashboard, /Reject mission/);
 assert.match(dashboard, /MISSION_APPROVAL_VERSION_CONFLICT/);
 assert.match(dashboard, /MISSION_APPROVAL_NOT_DEPLOYED/);
 assert.match(dashboard, /snapshot\?\.identity/);
-assert.match(dashboard, /refreshApprovalInbox\(identity\.organizationId, identity\.workspaceId\)/);
+assert.match(dashboard, /refreshApprovalInbox\(payload\.identity\.organizationId, payload\.identity\.workspaceId\)/);
 assert.doesNotMatch(dashboard, /body:\s*JSON\.stringify\([\s\S]*role\s*:/i);
 assert.doesNotMatch(dashboard, /setApprovalInbox\(\{[\s\S]*status:\s*["']READY["']/i);
 
