@@ -123,6 +123,28 @@ async function main() {
   });
   assert.equal(capacitySleeps, 0, "truncated scheduler scans must stop immediately for operator action");
 
+  const candidateCapacityController = new AbortController();
+  let candidateCapacitySleeps = 0;
+  const candidateCapacity = await runDurableWorkerLoop({
+    signal: candidateCapacityController.signal,
+    runOne: async () => ({
+      status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+      candidatesAttempted: 25,
+      candidatesAvailable: 87,
+    }),
+    sleep: async () => { candidateCapacitySleeps += 1; },
+  });
+  assert.deepEqual(candidateCapacity, {
+    status: "STOPPED",
+    reason: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 0,
+    candidatesAttempted: 25,
+    candidatesAvailable: 87,
+  });
+  assert.equal(candidateCapacitySleeps, 0,
+    "candidate scan truncation must stop for operator action instead of repeatedly rescanning the same backlog");
+
   const processedController = new AbortController();
   let processed = 0;
   const processedResult = await runDurableWorkerLoop({
