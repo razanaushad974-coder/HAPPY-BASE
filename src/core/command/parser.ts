@@ -19,12 +19,12 @@ function detectMode(input: string): CommandMode {
   ) return "RESEARCH";
 
   if (
-    /\b(create|build|make|generate|design|draft|write|banao|bana do|bana|taiyar karo|likho|tayar karo)\b/.test(text)
-  ) return "CREATE";
-
-  if (
     /\b(change|update|edit|modify|revise|improve|fix|badlo|badal do|sudharo|theek karo|update karo)\b/.test(text)
   ) return "MODIFY";
+
+  if (
+    /\b(create|build|make|generate|design|draft|write|banao|bana do|bana|taiyar karo|likho|tayar karo)\b/.test(text)
+  ) return "CREATE";
 
   if (
     /\b(automate|every day|every week|daily|weekly|schedule|automatically|automation|har din|roz|pratidin|schedule karo)\b/.test(text)
