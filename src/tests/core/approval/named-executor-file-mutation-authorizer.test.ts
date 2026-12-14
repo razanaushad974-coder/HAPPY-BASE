@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   const context: NamedExecutorContext = {
     executor: { userId: "executor-C", organizationIds: [scope.organizationId], workspaceIds: [scope.workspaceId] },
     requesterUserId: "requester-A",
+    inputDigest: "a".repeat(64),
     ...scope,
   };
   const approver = { userId: "approver-B", organizationIds: [scope.organizationId], workspaceIds: [scope.workspaceId] };
