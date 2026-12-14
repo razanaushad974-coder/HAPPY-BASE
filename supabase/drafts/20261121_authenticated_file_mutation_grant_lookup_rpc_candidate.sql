@@ -78,6 +78,15 @@ as $function$
     on w.organization_id = g.organization_id
    and w.workspace_id = g.workspace_id
    and w.status = 'ACTIVE'
+  join private.organization_memberships executor_om
+    on executor_om.organization_id = g.organization_id
+   and executor_om.user_id = auth.uid()
+   and executor_om.status = 'ACTIVE'
+  join private.workspace_memberships executor_wm
+    on executor_wm.organization_id = g.organization_id
+   and executor_wm.workspace_id = g.workspace_id
+   and executor_wm.user_id = auth.uid()
+   and executor_wm.status = 'ACTIVE'
   where auth.uid() is not null
     and g.executor_user_id = auth.uid()
     and r.executor_user_id = auth.uid()
