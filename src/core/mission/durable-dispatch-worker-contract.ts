@@ -767,12 +767,27 @@ export async function runNextRecoveredDispatch(input: {
     // so operators can detect infrastructure failure instead of false idleness.
     return { status: "RECOVERY_DISCOVERY_FAILED" };
   }
-  const candidate = candidates.find((item) => item.status === "RECOVERY_CANDIDATE");
+  if (!Array.isArray(candidates)) return { status: "RECOVERY_DISCOVERY_FAILED" };
+  const candidate = candidates.find((item) => item && item.status === "RECOVERY_CANDIDATE");
   if (!candidate) {
-    const reconciliation = candidates.find((item) => item.status === "RECONCILIATION_REQUIRED");
-    return reconciliation
+    const reconciliation = candidates.find((item) => item && item.status === "RECONCILIATION_REQUIRED");
+    return reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()
       ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
       : { status: "NO_RECOVERABLE_DISPATCH" };
+  }
+  // Treat broker-returned rows as untrusted runtime data. A malformed row
+  // must stop before it can select a recovery RPC or provider side effect.
+  if (!candidate || typeof candidate.outboxId !== "string" || !candidate.outboxId.trim() ||
+      typeof candidate.missionId !== "string" || !candidate.missionId.trim() ||
+      typeof candidate.taskId !== "string" || !candidate.taskId.trim() ||
+      typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
+      typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
+      !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
+      !candidate.request || typeof candidate.request !== "object" ||
+      candidate.request.id !== candidate.executionRequestId ||
+      candidate.request.missionId !== candidate.missionId ||
+      candidate.request.taskId !== candidate.taskId) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
 
   let recovered: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["recoverDispatchAttempt"]>>>;
@@ -793,14 +808,15 @@ export async function runNextRecoveredDispatch(input: {
   const { fence, capability } = recovered;
   const recoveryNow = input.now?.() ?? Date.now();
   if (!Number.isFinite(recoveryNow) ||
+      !fence || typeof fence !== "object" ||
+      typeof fence.ownerId !== "string" || !fence.ownerId.trim() ||
       !isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
       Date.parse(fence.expiresAt) <= recoveryNow ||
-      !/^[0-9a-f]{64}$/.test(capability.token) ||
+      !capability || typeof capability !== "object" ||
+      typeof capability.token !== "string" || !/^[0-9a-f]{64}$/.test(capability.token) ||
+      typeof capability.expiresAt !== "string" ||
       !Number.isFinite(Date.parse(capability.expiresAt)) ||
-      Date.parse(capability.expiresAt) <= recoveryNow ||
-      candidate.request.id !== candidate.executionRequestId ||
-      candidate.request.missionId !== candidate.missionId ||
-      candidate.request.taskId !== candidate.taskId) {
+      Date.parse(capability.expiresAt) <= recoveryNow) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
 
