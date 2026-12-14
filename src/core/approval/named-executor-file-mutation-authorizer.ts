@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
-
 import type { AuthenticatedApprovalActor, ApprovalRoleAuthorizer } from "./pipeline-approval-verifier";
-import type { FileMutationAuthorizer } from "../execution/file-execution-adapter";
+import { extractWorkspaceFileOperation, type FileMutationAuthorizer } from "../execution/file-execution-adapter";
 import type { ExecutionRequest } from "../execution/types";
 import type { WorkspaceFileOperationRequest } from "../execution/workspace-code-executor";
 
@@ -13,6 +11,8 @@ export interface NamedExecutorContext {
   executor: AuthenticatedApprovalActor;
   /** Loaded from the durable server-owned execution request, never request JSON. */
   requesterUserId: string;
+  /** SHA-256 digest of the immutable persisted execution-request input, computed by PostgreSQL. */
+  inputDigest: string;
   organizationId: string;
   workspaceId: string;
 }
@@ -62,24 +62,6 @@ export interface NamedExecutorGrantStore {
   consumeApprovedGrant(scope: Scope, grantId: string, binding: NamedExecutorGrantBinding, consumedAt: string): Promise<boolean>;
 }
 
-function operationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
-  const canonical = JSON.stringify({
-    requestId: request.id,
-    requestAction: request.action,
-    taskId: request.taskId,
-    missionId: request.missionId,
-    capability: request.capability,
-    action: operation.action,
-    sourcePath: operation.path,
-    destinationPath: operation.destinationPath ?? null,
-    content: operation.content ?? null,
-    expectedPreviousContentHash: operation.expectedPreviousContentHash ?? null,
-    targetEntityType: request.targetReference?.entityType ?? null,
-    targetEntityId: request.targetReference?.entityId ?? null,
-  });
-  return createHash("sha256").update(canonical, "utf8").digest("hex");
-}
-
 function validActor(actor: AuthenticatedApprovalActor | null, userId: string, scope: Scope): actor is AuthenticatedApprovalActor {
   return !!actor &&
     actor.userId === userId &&
@@ -119,8 +101,17 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
       const scope = { organizationId: context.organizationId, workspaceId: context.workspaceId };
       const executorId = context.executor?.userId?.trim();
       const requesterId = context.requesterUserId?.trim();
-      if (!executorId || !requesterId || !scope.organizationId.trim() || !scope.workspaceId.trim() ||
-          !validActor(context.executor, executorId, scope)) return false;
+      const inputDigest = context.inputDigest?.trim();
+      const persistedOperation = extractWorkspaceFileOperation(request.input);
+      if (!executorId || !requesterId || !inputDigest || !/^[0-9a-f]{64}$/.test(inputDigest) ||
+          !scope.organizationId.trim() || !scope.workspaceId.trim() ||
+          !validActor(context.executor, executorId, scope) ||
+          !persistedOperation ||
+          persistedOperation.action !== operation.action ||
+          persistedOperation.path !== operation.path ||
+          (persistedOperation.destinationPath ?? undefined) !== (operation.destinationPath ?? undefined) ||
+          (persistedOperation.content ?? undefined) !== (operation.content ?? undefined) ||
+          (persistedOperation.expectedPreviousContentHash ?? undefined) !== (operation.expectedPreviousContentHash ?? undefined)) return false;
 
       const lookup: NamedExecutorGrantLookup = {
         requestId: request.id,
@@ -135,7 +126,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         operation: operation.action,
         sourcePath: operation.path,
         destinationPath: operation.destinationPath ?? null,
-        inputDigest: operationDigest(request, operation),
+        inputDigest,
       };
 
       const grant = await this.grants.getApprovedGrant(scope, lookup);
