@@ -420,6 +420,13 @@ alter function public.consume_file_mutation_approval_grant(
 ) owner to happy_file_grant_consume_rpc_owner;
 revoke create on schema public from happy_file_grant_consume_rpc_owner;
 
+revoke all on function public.consume_file_mutation_approval_grant(
+  uuid,uuid,uuid,text,text,text,text,text,text,text,text
+) from public, anon, service_role;
+grant execute on function public.consume_file_mutation_approval_grant(
+  uuid,uuid,uuid,text,text,text,text,text,text,text,text
+) to authenticated;
+
 do $privileges$
 begin
   if not exists (
@@ -479,9 +486,4 @@ begin
 end
 $privileges$;
 
-revoke all on function public.consume_file_mutation_approval_grant(
-  uuid,uuid,uuid,text,text,text,text,text,text,text,text
-) from public, anon, service_role;
-grant execute on function public.consume_file_mutation_approval_grant(
-  uuid,uuid,uuid,text,text,text,text,text,text,text,text
-) to authenticated;
+
