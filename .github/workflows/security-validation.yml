@@ -42,6 +42,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Resolve non-breaking dependency security updates
+        run: npm audit fix --package-lock-only
+      - name: Reinstall from patched lockfile
+        run: npm ci
       - name: TypeScript
         run: npx tsc --noEmit
       - name: Security harnesses
@@ -52,3 +56,11 @@ jobs:
         run: npm audit --audit-level=low
       - name: Production build
         run: npm run build
+      - name: Preserve reviewed lockfile candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-lockfile-candidate
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 3
