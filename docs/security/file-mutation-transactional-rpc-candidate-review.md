@@ -62,3 +62,12 @@ The design is now made consistent:
 - The disposable PostgreSQL integration harness now seeds both workspace memberships and verifies that a revoked approver workspace membership denies consumption.
 
 This closes the scope-membership mismatch; it does not establish production integration. The candidate remains design-only, the test uses disposable PostgreSQL with a stubbed `auth.uid()`, and no live Supabase schema or data was changed.
+
+
+## Request-scoped runtime composition — 2026-12-14
+- Added `src/core/tenant/request-scoped-supabase-file-mutation-authorizer.ts`.
+- The composition creates one fresh Supabase SSR client per authorization attempt and uses that same cookie/JWT-bound client for `auth.getUser()`, durable execution-request lookup, active tenant membership, authenticated grant lookup, approver membership lookup, and the atomic consume RPC.
+- No service-role client, private-schema table reader, caller-supplied requester/executor/approver ID, or cross-request client cache is used by this composition.
+- Role mapping is explicit and matches the draft SQL policy: FOUNDER grants require organization role FOUNDER; ADMIN grants accept organization role FOUNDER or ADMIN. Workspace membership remains independently required to be active by the membership/approver RPCs.
+- Added `request-scoped-supabase-file-mutation-authorizer.test.ts` to `npm run test:security`; it verifies infrastructure failure, invalid session, and missing durable request all deny, and that no tenant/grant RPC runs before auth verification.
+- This is now a concrete request-scoped authorizer composition, but it is not yet injected into the orchestration engine's `FileExecutionAdapter`; the adapter also still requires a separately provisioned tenant workspace executor and READ authorizer. The SQL dependencies remain draft candidates and have not been applied to hosted Supabase.
