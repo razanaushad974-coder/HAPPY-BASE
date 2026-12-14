@@ -76,6 +76,13 @@ jobs:
           supabase --version
           supabase config validate
 
+      - name: Disable unused local email catcher for database-only integration
+        run: |
+          # These integration harnesses create confirmed users through the local Auth admin API;
+          # no SMTP capture is needed. Avoid binding the runner-reserved Inbucket port 54324.
+          sed -i '/^\[local_smtp\]/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
+          grep -A2 '^\[local_smtp\]' supabase/config.toml
+
       - name: Start isolated local Supabase stack
         run: supabase start
 
