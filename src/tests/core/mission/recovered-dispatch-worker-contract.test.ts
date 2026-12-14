@@ -241,6 +241,60 @@ async function run() {
   assert(getProviderCalls() === 2 && getOutcomes() === 1,
     "recovery discovery failure must never call a provider");
 
+  let expiredCapabilityStartCalls = 0;
+  const expiredCapability = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        return {
+          status: "RECOVERED" as const,
+          fence,
+          capability: { token: "c".repeat(64), expiresAt: new Date((now - 1) * 1000).toISOString() },
+        };
+      },
+      async markRecoveredProviderStartIntent() {
+        expiredCapabilityStartCalls += 1;
+        return { status: "COMMITTED" as const, fence };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(expiredCapability.status === "RECOVERY_CLAIM_FAILED" &&
+    expiredCapabilityStartCalls === 0 && getProviderCalls() === 2,
+    "expired recovery capability must be rejected before start-intent RPC or provider dispatch");
+
+  let expiredFenceStartCalls = 0;
+  const expiredFence = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        return {
+          status: "RECOVERED" as const,
+          fence: { ...fence, expiresAt: new Date((now - 1) * 1000).toISOString() },
+          capability,
+        };
+      },
+      async markRecoveredProviderStartIntent() {
+        expiredFenceStartCalls += 1;
+        return { status: "COMMITTED" as const, fence };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(expiredFence.status === "RECOVERY_CLAIM_FAILED" &&
+    expiredFenceStartCalls === 0 && getProviderCalls() === 2,
+    "expired recovery fence must be rejected before start-intent RPC or provider dispatch");
+
+  const invalidRecoveryClock = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => Number.NaN,
+  });
+  assert(invalidRecoveryClock.status === "RECOVERY_CLAIM_FAILED" &&
+    getProviderCalls() === 2,
+    "invalid recovery clock must fail closed before provider dispatch");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
