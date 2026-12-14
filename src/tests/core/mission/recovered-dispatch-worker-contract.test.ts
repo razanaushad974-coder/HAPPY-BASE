@@ -414,6 +414,9 @@ async function run() {
   const negativeRecoveryClock = await runNextRecoveredDispatch({
     broker: {
       ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, attemptExpiresAt: new Date(-1_000).toISOString() }];
+      },
       async recoverDispatchAttempt() {
         negativeClockClaimCalls += 1;
         return { status: "RECOVERED" as const, fence, capability };
