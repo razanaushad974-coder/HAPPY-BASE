@@ -64,3 +64,30 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
           retention-days: 3
+
+
+  commit-security-lockfile:
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+      - name: Download validated lockfile candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-audit-lockfile-candidate
+          path: .
+      - name: Commit non-breaking dependency security updates
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already contains the validated dependency tree."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix: update vulnerable transitive dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
