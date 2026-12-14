@@ -88,7 +88,7 @@ create_request() {
 }
 
 create_file_mutation_request() {
-  local user="$1" request="$2" idem="$3"
+  local user="$1" request="$2" idem="$3" source_path="${4:-docs/plan.md}"
   local task="task-$request" mission="mission-$request"
   psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
     INSERT INTO public.happy_tenant_records
@@ -108,7 +108,7 @@ create_file_mutation_request() {
       FROM public.create_authenticated_execution_request(
         '$request','$task','$mission','$ORG','$WS',
         'FILE','MODIFY',
-        '{\"operation\":\"MODIFY\",\"path\":\"docs/plan.md\",\"content\":\"approved\"}'::jsonb,
+        '{\"operation\":\"MODIFY\",\"path\":\"$source_path\",\"content\":\"approved\"}'::jsonb,
         '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-$request\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
         '$idem'
       );
@@ -281,6 +281,14 @@ actual="$(decide_request "$FOUNDER" 'req-file-reject-1' 'REJECTED')"
 expect t "$actual" 'founder rejects FILE mutation'
 rejected_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-file-reject-1';")"
 expect 0 "$rejected_grants" 'rejected FILE mutation creates no grant'
+actual="$(create_file_mutation_request "$REQUESTER" 'req-file-unsafe-1' 'idem-file-unsafe-1' '../secrets.txt')"
+expect 'WAITING_APPROVAL:HIGH:PENDING:FOUNDER:true' "$actual" 'unsafe FILE path remains pending'
+actual="$(decide_request "$FOUNDER" 'req-file-unsafe-1' 'APPROVED')"
+expect f "$actual" 'unsafe FILE path cannot be approved'
+unsafe_status="$(psql "$DATABASE_URL" -XqAt -c "SELECT status || ':' || approval_status FROM private.execution_requests WHERE request_id='req-file-unsafe-1';")"
+expect 'WAITING_APPROVAL:PENDING' "$unsafe_status" 'invalid FILE approval leaves request unchanged'
+unsafe_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-file-unsafe-1';")"
+expect 0 "$unsafe_grants" 'unsafe FILE path creates no grant'
 read_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-approve-1';")"
 expect 0 "$read_grants" 'FILE READ approval does not mint a mutation grant'
 actual="$(create_request "$REQUESTER" 'new-generated-id-1' 'idem-approve-1' 'READ' '{"path":"README.md"}' 'task-req-approve-1' 'mission-req-approve-1')"
