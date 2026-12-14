@@ -29,6 +29,22 @@ type FounderSnapshot = {
   };
 };
 
+type MissionApprovalTask = { id: string; title: string; action: string; status: string };
+type MissionApprovalItem = {
+  mission: { id: string; goal: string; status: string };
+  missionId: string;
+  requesterUserId: string;
+  version: number;
+  updatedAt: string;
+  tasks: MissionApprovalTask[];
+};
+type MissionApprovalInbox = {
+  missions: MissionApprovalItem[];
+  count: number;
+  limit: number;
+  hasMore: boolean;
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default function FounderDashboardClient({ userId }: { userId: string }) {
@@ -44,6 +60,11 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [bootstrapLoading, setBootstrapLoading] = useState(false);
   const [organizationName, setOrganizationName] = useState("HAPPY PERSON PRIVATE LIMITED");
   const [workspaceName, setWorkspaceName] = useState("Founder Workspace");
+  const [approvalInbox, setApprovalInbox] = useState<MissionApprovalInbox | null>(null);
+  const [approvalInboxMessage, setApprovalInboxMessage] = useState("Verify founder access to load pending mission approvals.");
+  const [approvalReasons, setApprovalReasons] = useState<Record<string, string>>({});
+  const [approvalBusyId, setApprovalBusyId] = useState("");
+  const [approvalError, setApprovalError] = useState(false);
 
   async function bootstrapTenant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,6 +128,113 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       .catch(() => { if (active) setTenantDiscovery("Automatic tenant discovery is unavailable. Enter your verified IDs below."); });
     return () => { active = false; };
   }, []);
+
+  async function refreshApprovalInbox(organization: string, workspace: string) {
+    setApprovalError(false);
+    try {
+      const query = new URLSearchParams({
+        organizationId: organization,
+        workspaceId: workspace,
+        view: "approvals",
+      });
+      const response = await fetch(`/api/workspace/missions?${query.toString()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const payload = await response.json() as {
+        status?: string;
+        inbox?: MissionApprovalInbox;
+      };
+      if (!response.ok || payload.status !== "MISSION_APPROVAL_INBOX_READ" ||
+          !payload.inbox || !Array.isArray(payload.inbox.missions)) {
+        setApprovalInbox(null);
+        setApprovalError(true);
+        setApprovalInboxMessage(
+          payload.status === "MISSION_APPROVAL_NOT_AUTHORIZED"
+            ? "This workspace does not grant founder approval access."
+            : payload.status === "MISSION_APPROVAL_INBOX_NOT_DEPLOYED"
+              ? "Founder approval inbox SQL is not deployed yet. The approval action remains fail-closed."
+              : "Pending mission approvals could not be loaded from the authoritative database.",
+        );
+        return;
+      }
+      setApprovalInbox(payload.inbox);
+      setApprovalInboxMessage(
+        payload.inbox.hasMore
+          ? `Showing ${payload.inbox.count} pending missions. The inbox reached its safe read limit.`
+          : `${payload.inbox.count} pending mission approval(s) in this founder workspace.`,
+      );
+    } catch {
+      setApprovalInbox(null);
+      setApprovalError(true);
+      setApprovalInboxMessage("Could not reach the founder approval inbox service.");
+    }
+  }
+
+  async function decideMission(
+    item: MissionApprovalItem,
+    decision: "APPROVED" | "REJECTED",
+  ) {
+    const reason = (approvalReasons[item.missionId] ?? "").trim();
+    if (!reason || reason.length > 1000) {
+      setApprovalError(true);
+      setApprovalInboxMessage("Enter a decision reason between 1 and 1000 characters.");
+      return;
+    }
+    setApprovalBusyId(item.missionId);
+    setApprovalError(false);
+    setApprovalInboxMessage(`${decision === "APPROVED" ? "Approving" : "Rejecting"} mission through the authenticated database approval workflow…`);
+    try {
+      const response = await fetch("/api/workspace/missions", {
+        method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: snapshot?.identity?.organizationId,
+          workspaceId: snapshot?.identity?.workspaceId,
+          missionId: item.missionId,
+          expectedMissionVersion: item.version,
+          decision,
+          reason,
+        }),
+      });
+      const payload = await response.json() as { status?: string };
+      if (!response.ok || payload.status !== "MISSION_APPROVAL_RECORDED") {
+        setApprovalError(true);
+        setApprovalInboxMessage(
+          payload.status === "MISSION_APPROVAL_VERSION_CONFLICT"
+            ? "This mission changed after the inbox loaded. Refresh the inbox before deciding."
+            : payload.status === "MISSION_APPROVAL_NOT_AUTHORIZED"
+              ? "The database denied this decision. Your founder approval membership may have changed."
+              : payload.status === "MISSION_APPROVAL_NOT_DEPLOYED"
+                ? "The mission approval RPC is not deployed. No approval was recorded."
+                : "Mission approval could not be recorded. No client-side status change was made.",
+        );
+        return;
+      }
+      setApprovalReasons((current) => ({ ...current, [item.missionId]: "" }));
+      setApprovalInboxMessage(decision === "APPROVED" ? "Mission approved and moved to READY." : "Mission rejected and pending tasks cancelled.");
+      await refreshApprovalInbox(
+        snapshot?.identity?.organizationId ?? "",
+        snapshot?.identity?.workspaceId ?? "",
+      );
+    } catch {
+      setApprovalError(true);
+      setApprovalInboxMessage("Approval service could not be reached. Verify the inbox before retrying.");
+    } finally {
+      setApprovalBusyId("");
+    }
+  }
+
+  useEffect(() => {
+    const identity = snapshot?.identity;
+    if (!identity) {
+      setApprovalInbox(null);
+      return;
+    }
+    void refreshApprovalInbox(identity.organizationId, identity.workspaceId);
+  }, [snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -247,6 +375,70 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
               </div>
               <p className="mt-4 text-xs leading-5 text-slate-500">AI provider status reflects server-side credential configuration only, not a live API health check. Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
             </article>
+          </section>
+        ) : null}
+
+        {snapshot?.identity ? (
+          <section className="mt-6 rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.035] p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">FOUNDER APPROVAL INBOX</p>
+                <h2 className="mt-2 text-lg font-semibold">Pending mission decisions</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshApprovalInbox(snapshot.identity!.organizationId, snapshot.identity!.workspaceId)}
+                className="h-9 rounded-lg border border-white/10 px-3 text-xs text-slate-200 hover:border-cyan-300/40"
+              >Refresh inbox</button>
+            </div>
+            <p role="status" aria-live="polite" className={`mt-3 text-xs ${approvalError ? "text-amber-200" : "text-slate-400"}`}>{approvalInboxMessage}</p>
+            {approvalInbox?.missions.length ? (
+              <div className="mt-4 space-y-3">
+                {approvalInbox.missions.map((item) => (
+                  <article key={item.missionId} className="rounded-xl border border-white/[0.08] bg-black/20 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{item.mission.goal}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">{item.tasks.length} task(s) · Version {item.version} · {new Date(item.updatedAt).toLocaleString()}</p>
+                      </div>
+                      <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1 text-[10px] text-amber-100">WAITING APPROVAL</span>
+                    </div>
+                    <div className="mt-3 space-y-1">
+                      {item.tasks.slice(0, 8).map((task) => (
+                        <p key={task.id} className="text-xs text-slate-400"><span className="text-cyan-200">{task.action}</span> · {task.title}</p>
+                      ))}
+                      {item.tasks.length > 8 ? <p className="text-[10px] text-slate-500">And {item.tasks.length - 8} more task(s)</p> : null}
+                    </div>
+                    <label className="mt-4 block text-xs font-medium text-slate-300">Decision reason
+                      <textarea
+                        value={approvalReasons[item.missionId] ?? ""}
+                        maxLength={1000}
+                        rows={2}
+                        onChange={(event) => setApprovalReasons((current) => ({ ...current, [item.missionId]: event.target.value }))}
+                        placeholder="Record why this mission is approved or rejected…"
+                        className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-cyan-300/50"
+                      />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={approvalBusyId !== "" || !(approvalReasons[item.missionId] ?? "").trim()}
+                        onClick={() => void decideMission(item, "APPROVED")}
+                        className="h-9 rounded-lg bg-emerald-300 px-4 text-xs font-semibold text-slate-950 disabled:opacity-40"
+                      >{approvalBusyId === item.missionId ? "Saving…" : "Approve mission"}</button>
+                      <button
+                        type="button"
+                        disabled={approvalBusyId !== "" || !(approvalReasons[item.missionId] ?? "").trim()}
+                        onClick={() => void decideMission(item, "REJECTED")}
+                        className="h-9 rounded-lg border border-rose-300/30 px-4 text-xs font-semibold text-rose-100 disabled:opacity-40"
+                      >Reject mission</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : approvalInbox ? (
+              <p className="mt-4 text-sm text-slate-500">No other member missions are waiting for founder approval.</p>
+            ) : null}
           </section>
         ) : null}
 
