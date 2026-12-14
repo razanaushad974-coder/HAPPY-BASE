@@ -11,7 +11,7 @@ const APPROVAL_REQUIRED_ACTIONS = new Set([
 ]);
 
 function requiresExecutionApproval(request: ExecutionRequest): boolean {
-  const action = request.action.trim().toUpperCase().replace(/[\\s-]+/g, "_");
+  const action = request.action.trim().toUpperCase().replace(/[\s-]+/g, "_");
   return request.requiresApproval ||
     request.risk !== "LOW" ||
     APPROVAL_REQUIRED_ACTIONS.has(action);
