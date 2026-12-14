@@ -283,7 +283,7 @@ begin
     from private.organizations
    where organization_id=p_organization_id
    for share;
-  if not found or v_org_status<>'ACTIVE' then
+  if not found or v_org_status is distinct from 'ACTIVE' then
     raise exception 'MISSION_APPROVAL_SCOPE_DENIED' using errcode='42501';
   end if;
 
@@ -291,7 +291,7 @@ begin
     from private.workspaces
    where organization_id=p_organization_id and workspace_id=p_workspace_id
    for share;
-  if not found or v_workspace_status<>'ACTIVE' then
+  if not found or v_workspace_status is distinct from 'ACTIVE' then
     raise exception 'MISSION_APPROVAL_SCOPE_DENIED' using errcode='42501';
   end if;
 
@@ -353,7 +353,7 @@ begin
   if v_mission.version<>p_expected_mission_version then
     raise exception 'MISSION_APPROVAL_VERSION_CONFLICT' using errcode='40001';
   end if;
-  if v_mission.data->>'status'<>'WAITING_APPROVAL'
+  if v_mission.data->>'status' is distinct from 'WAITING_APPROVAL'
      or jsonb_typeof(v_mission.data->'taskIds') is distinct from 'array'
      or jsonb_typeof(v_mission.data->'completedTaskIds') is distinct from 'array'
      or jsonb_typeof(v_mission.data->'failedTaskIds') is distinct from 'array'
@@ -389,8 +389,8 @@ begin
      for update
   loop
     v_task_count := v_task_count+1;
-    if v_task.data->>'missionId'<>p_mission_id
-       or v_task.data->>'status'<>'PENDING' then
+    if v_task.data->>'missionId' is distinct from p_mission_id
+       or v_task.data->>'status' is distinct from 'PENDING' then
       raise exception 'MISSION_TASK_GRAPH_NOT_PENDING' using errcode='55000';
     end if;
   end loop;
