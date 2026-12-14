@@ -80,3 +80,12 @@ This closes the scope-membership mismatch; it does not establish production inte
 - The grant lookup RPC requires `grant.input_digest = execution_request.input_digest`; the consume RPC independently rechecks the same equality while locking the request. A unique index allows only one FILE grant per execution request.
 - PostgreSQL integration now checks founder approval creates exactly one APPROVED grant with the exact request digest and approver identity; READ requests do not create mutation grants; replay is denied.
 - These changes remain draft SQL and isolated CI integration. They have not been applied to hosted staging because the original candidate creates canonical tables that already exist in staging and still needs a schema-compatible migration plus dedicated function-owner privilege review.
+
+
+## Atomic FILE grant issuance and dedicated owner hardening — 2026-12-14
+- The founder's authenticated execution-request decision now mints the FILE mutation grant inside the same PostgreSQL transaction. It validates action, FILE target, relative source/destination paths, digest, and required role before changing request state. Invalid paths leave the request in WAITING_APPROVAL and create no grant.
+- Only one grant may exist per execution request. The grant stores the database-computed immutable `execution_requests.input_digest`; lookup and consume independently compare it to the durable request row.
+- The full isolated PostgreSQL harness now covers approval → grant creation → executor-only grant discovery → persisted approver membership/role → one-time consume → replay denial. It also covers rejected requests, READ requests, path traversal, and service-role denial from grant creation.
+- The consume RPC is owned by a dedicated `NOLOGIN BYPASSRLS` role with SELECT plus column-limited row-lock privileges, only `status/consumed_at` updates on grants, and INSERT on append-only events. It cannot rewrite membership/request status, insert grants, delete grants/events, or invoke as anon/service_role. The immutable grant trigger is invoker-only.
+- The authenticated lookup RPC owner has SELECT-only table rights; temporary CREATE on public is revoked immediately after function ownership transfer.
+- The original SQL candidates still create canonical core tables and therefore cannot be applied verbatim to the current hosted staging schema. A staging-specific additive migration is still required, and the complete file-grant approval chain must pass the exact-head CI before any staging DDL.
