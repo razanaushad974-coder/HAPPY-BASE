@@ -47,9 +47,9 @@ assert(/create role happy_execution_request_create_rpc_owner nologin bypassrls/i
   /create policy happy_execution_decision_request_update/i.test(sql) &&
   /happy_is_active_founder_approval_scope/i.test(sql),
   "Request creation uses its isolated owner; founder decision is NOLOGIN NOBYPASSRLS and RLS-scoped.");
-assert(/insert into private\\.file_mutation_approval_grants/i.test(sql) &&
-  /v_request\\.input_digest/i.test(sql) &&
-  sql.includes("v_file_source_path ~ '(^|/)\\\\.\\\\.(/|$)'"),
+assert(/insert into private\.file_mutation_approval_grants/i.test(sql) &&
+  /v_request\.input_digest/i.test(sql) &&
+  sql.includes("v_file_source_path ~ '(^|/)\\.\\.(/|$)'"),
   "Founder approval must atomically mint an exact-digest FILE grant and reject traversal paths.");
 assert(!/create\s+(?:or replace\s+)?function\s+(?:public|private)\.[a-z0-9_]*(?:claim|dispatch|finish|complete)[a-z0-9_]*\s*\(/i.test(sql),
   "This candidate must not introduce a worker claim, dispatch, or completion endpoint.");
