@@ -474,7 +474,7 @@ begin
        and rolcanlogin = false
        and rolbypassrls = false
   ) then
-    raise exception 'FILE consume RPC owner must be NOLOGIN BYPASSRLS';
+    raise exception 'FILE consume RPC owner must be NOLOGIN NOBYPASSRLS';
   end if;
   if not has_function_privilege('happy_file_grant_consume_rpc_owner',
       'auth.uid()', 'EXECUTE')
