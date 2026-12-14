@@ -408,9 +408,11 @@ grant update (status, consumed_at) on private.file_mutation_approval_grants
 grant insert on private.file_mutation_approval_events
   to happy_file_grant_consume_rpc_owner;
 
+grant usage, create on schema public to happy_file_grant_consume_rpc_owner;
 alter function public.consume_file_mutation_approval_grant(
   uuid,uuid,uuid,text,text,text,text,text,text,text,text
 ) owner to happy_file_grant_consume_rpc_owner;
+revoke create on schema public from happy_file_grant_consume_rpc_owner;
 
 do $privileges$
 begin
