@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
+import { MissionOrchestrator } from "@/core/mission/orchestrator";
+import type { ExecutionPlan, PlanStep, PlanStepAction, PlanRisk } from "@/core/reasoning/types";
+import { PlanningEngine } from "@/core/reasoning/planning-engine";
+
 import { SupabaseTenantPersistenceAdapter } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import type { Mission, MissionTask } from "@/core/mission/types";
@@ -129,5 +134,185 @@ export async function GET(request: NextRequest) {
       return response(503, { status: "DURABLE_MISSION_GRAPH_INCONSISTENT" });
     }
     return response(503, { status: "DURABLE_MISSION_READ_NOT_YET_CONNECTED" });
+  }
+}
+
+
+const MAX_CREATE_BODY_BYTES = 64 * 1024;
+const ALLOWED_ACTIONS = new Set<PlanStepAction>([
+  "UNDERSTAND", "RESEARCH", "CREATE", "MODIFY", "BUILD", "TEST", "REQUEST",
+  "CALL", "GET", "POST", "PUT", "PATCH", "DELETE", "VERIFY", "DEPLOY",
+  "PUBLISH", "AUTOMATE", "CONTROL", "DB_SELECT", "DB_QUERY", "DB_INSERT",
+  "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
+]);
+const ALLOWED_RISKS = new Set<PlanRisk>(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
+const APPROVAL_REQUIRED_ACTIONS = new Set<PlanStepAction>([
+  "POST", "PUT", "PATCH", "DELETE", "DEPLOY", "PUBLISH", "CONTROL",
+  "DB_INSERT", "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
+]);
+
+function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
+}
+
+function parseExecutionPlan(value: unknown): ExecutionPlan | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const plan = value as Record<string, unknown>;
+  if (!isNonEmptyString(plan.id, 128) ||
+      !isNonEmptyString(plan.reasoningRequestId, 128) ||
+      !isNonEmptyString(plan.goal, 4_000) ||
+      !["READY", "WAITING_APPROVAL"].includes(String(plan.status)) ||
+      !ALLOWED_RISKS.has(plan.risk as PlanRisk) ||
+      !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 100 ||
+      !Array.isArray(plan.resolvedReferences) || plan.resolvedReferences.length > 100 ||
+      !Array.isArray(plan.assumptions) || plan.assumptions.length > 100 ||
+      !Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length > 100 ||
+      !Array.isArray(plan.requiredCapabilities) || plan.requiredCapabilities.length > 100 ||
+      !Array.isArray(plan.expectedOutputs) || plan.expectedOutputs.length > 100 ||
+      !Array.isArray(plan.failureConditions) || plan.failureConditions.length > 100 ||
+      !Array.isArray(plan.verificationRequirements) || plan.verificationRequirements.length > 100 ||
+      !isNonEmptyString(plan.createdAt, 64) || !Number.isFinite(Date.parse(plan.createdAt))) {
+    return null;
+  }
+
+  const steps: PlanStep[] = [];
+  for (const item of plan.steps) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const step = item as Record<string, unknown>;
+    if (!isNonEmptyString(step.id, 128) ||
+        !Number.isSafeInteger(step.order) || Number(step.order) < 1 ||
+        !ALLOWED_ACTIONS.has(step.action as PlanStepAction) ||
+        !isNonEmptyString(step.title, 500) ||
+        !isNonEmptyString(step.description, 4_000) ||
+        !Array.isArray(step.dependencies) || step.dependencies.length > 100 ||
+        step.dependencies.some((dependency) => !isNonEmptyString(dependency, 128)) ||
+        typeof step.requiresApproval !== "boolean" ||
+        !ALLOWED_RISKS.has(step.risk as PlanRisk) ||
+        typeof step.verificationRequired !== "boolean" ||
+        (step.targetReference !== undefined &&
+          (!step.targetReference || typeof step.targetReference !== "object" || Array.isArray(step.targetReference)))) {
+      return null;
+    }
+    steps.push({
+      id: step.id,
+      order: Number(step.order),
+      action: step.action as PlanStepAction,
+      title: step.title,
+      description: step.description,
+      dependencies: step.dependencies as string[],
+      requiresApproval: step.requiresApproval,
+      risk: step.risk as PlanRisk,
+      verificationRequired: step.verificationRequired,
+      ...(step.targetReference ? { targetReference: step.targetReference as PlanStep["targetReference"] } : {}),
+    });
+  }
+
+  const parsed: ExecutionPlan = {
+    id: plan.id,
+    reasoningRequestId: plan.reasoningRequestId,
+    goal: plan.goal,
+    status: plan.status as ExecutionPlan["status"],
+    risk: plan.risk as PlanRisk,
+    resolvedReferences: plan.resolvedReferences as ExecutionPlan["resolvedReferences"],
+    assumptions: plan.assumptions as string[],
+    unresolvedQuestions: plan.unresolvedQuestions as string[],
+    requiredCapabilities: plan.requiredCapabilities as string[],
+    steps,
+    expectedOutputs: plan.expectedOutputs as string[],
+    failureConditions: plan.failureConditions as string[],
+    verificationRequirements: plan.verificationRequirements as string[],
+    createdAt: plan.createdAt,
+  };
+
+  const validation = new PlanningEngine().validate(parsed);
+  if (!validation.valid) return null;
+  return parsed;
+}
+
+/**
+ * Creates a durable mission graph under the request's verified tenant.
+ * Approval-requiring work is persisted in WAITING_APPROVAL; this endpoint
+ * deliberately cannot approve or execute it.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const origin = request.headers.get("origin");
+    if (!origin || origin !== new URL(request.url).origin) {
+      return response(403, { status: "ORIGIN_NOT_ALLOWED" });
+    }
+    if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      return response(415, { status: "UNSUPPORTED_MEDIA_TYPE" });
+    }
+
+    const parsedBody = await readBoundedJsonRequest(request, MAX_CREATE_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return response(parsedBody.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsedBody.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
+    }
+    if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) {
+      return response(400, { status: "INVALID_REQUEST" });
+    }
+
+    const body = parsedBody.value as Record<string, unknown>;
+    if (Object.keys(body).some((key) => !["organizationId", "workspaceId", "plan"].includes(key))) {
+      return response(400, { status: "INVALID_REQUEST_FIELDS" });
+    }
+    const organizationId = typeof body.organizationId === "string" ? body.organizationId.trim() : "";
+    const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : "";
+    if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(workspaceId)) {
+      return response(400, { status: "INVALID_TENANT_SELECTION" });
+    }
+    const plan = parseExecutionPlan(body.plan);
+    if (!plan) return response(400, { status: "INVALID_EXECUTION_PLAN" });
+
+    const supabase = await createClient();
+    const tenant = await resolveSupabaseRequestTenantContext(
+      {
+        async createForCurrentRequest() {
+          return supabase as unknown as RequestScopedSupabaseClient;
+        },
+      },
+      { organizationId, workspaceId },
+    );
+    if (tenant.status === "UNAUTHENTICATED") return response(401, { status: "UNAUTHENTICATED" });
+    if (tenant.status === "TENANT_CONTEXT_UNAVAILABLE") return response(503, { status: "TENANT_CONTEXT_NOT_YET_CONNECTED" });
+    if (tenant.status !== "AUTHENTICATED") return response(403, { status: "TENANT_ACCESS_DENIED" });
+
+    const scope = {
+      organizationId: tenant.context.organizationId,
+      workspaceId: tenant.context.workspaceId,
+      userId: tenant.context.actor.userId,
+    };
+    const requiresApproval = plan.steps.some((step) =>
+      step.requiresApproval || step.risk !== "LOW" || APPROVAL_REQUIRED_ACTIONS.has(step.action)
+    );
+    const safePlan: ExecutionPlan = {
+      ...plan,
+      status: requiresApproval ? "WAITING_APPROVAL" : plan.status,
+    };
+    const persistence = new SupabaseTenantPersistenceAdapter(
+      supabase as unknown as SupabaseTenantPersistenceClient,
+    );
+    const snapshot = await new MissionOrchestrator().createDurable(safePlan, scope, persistence);
+
+    return response(requiresApproval ? 202 : 201, {
+      status: requiresApproval ? "MISSION_CREATED_WAITING_APPROVAL" : "MISSION_CREATED",
+      mission: snapshot.mission,
+      graph: snapshot.graph,
+      approvalRequired: requiresApproval,
+      approvalWorkflow: requiresApproval ? "NOT_YET_CONNECTED_FAIL_CLOSED" : "NOT_REQUIRED",
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("INVALID_TENANT_SCOPE")) return response(403, { status: "TENANT_ACCESS_DENIED" });
+    if (message.includes("RECORD_ALREADY_EXISTS")) return response(409, { status: "MISSION_ID_CONFLICT" });
+    if (message.includes("VERSION_CONFLICT")) return response(409, { status: "MISSION_VERSION_CONFLICT" });
+    if (message.includes("MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC") ||
+        message.includes("PERSISTENCE_NOT_CONNECTED") ||
+        message.includes("happy_create_mission_graph")) {
+      return response(503, { status: "ATOMIC_MISSION_PERSISTENCE_NOT_DEPLOYED" });
+    }
+    return response(503, { status: "MISSION_CREATE_NOT_YET_CONNECTED" });
   }
 }
