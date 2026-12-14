@@ -152,6 +152,32 @@ async function run(): Promise<void> {
   assert(success.status === "RECORDED" && success.outcome === "ACKNOWLEDGED", "acknowledged provider result was not recorded");
   assert(providerCalls === 1 && persisted?.status === "ACKNOWLEDGED", "provider call/result persistence mismatch");
 
+  let persistenceTimeoutProviderCalls = 0;
+  const persistenceTimeoutDispatch = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "persistence-timeout-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        persistenceTimeoutProviderCalls += 1;
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "persistence-timeout-provider",
+          providerRequestId: "remote-persistence-timeout-1",
+          response: {},
+        };
+      },
+    },
+    recorderFor(async () => await new Promise<void>(() => {})),
+    testStartBarrier,
+    () => Date.now(),
+    25,
+  );
+  assert(persistenceTimeoutDispatch.status === "OUTCOME_PERSISTENCE_FAILED" &&
+    persistenceTimeoutProviderCalls === 1,
+  "a hung outcome persistence RPC must time out without replaying the provider side effect");
+
   let identityReads = 0;
   const freshIdentityDispatch = await dispatchWithTrustedWorkerIdentity(
     { async getVerifiedWorkerIdentity() { identityReads += 1; return workerIdentity; } },
