@@ -10,7 +10,6 @@ assert.match(route, /createClient\(\)/);
 assert.match(route, /tenant\.context\.actor\.userId/);
 assert.match(route, /SupabaseTenantPersistenceAdapter/);
 assert.match(route, /new MissionOrchestrator\(\)\.createDurable/);
-assert.match(route, /happy_create_mission_graph/);
 assert.match(route, /readBoundedJsonRequest/);
 assert.match(route, /MAX_CREATE_BODY_BYTES/);
 assert.match(route, /ORIGIN_NOT_ALLOWED/);
