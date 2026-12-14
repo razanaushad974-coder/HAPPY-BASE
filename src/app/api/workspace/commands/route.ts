@@ -97,9 +97,12 @@ export async function POST(request: NextRequest) {
     const memory = new AsyncPersistentMemoryService(scope, persistence);
     const commandResult = parseCommand(command, (source as CommandSource | undefined) ?? "TEXT");
     const relevantMemories = await memory.search({ text: commandResult.command.normalizedInput, limit: 20 });
-    const memoryFacts = relevantMemories.slice(0, 12).map((item) =>
-      `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`
-    );
+    const sensitiveMemory = /password|secret|token|credential|api[_ -]?key|private[_ -]?key|access[_ -]?key|recovery[_ -]?code/i;
+    const opaqueCredential = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\\b/i;
+    const memoryFacts = relevantMemories
+      .filter((item) => !sensitiveMemory.test(item.key) && !sensitiveMemory.test(item.value) && !opaqueCredential.test(item.value))
+      .slice(0, 12)
+      .map((item) => `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`);
 
     const ambiguousReference = /(?:^|\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\s,.!?])/i.test(commandResult.command.normalizedInput);
     const unresolvedQuestions = ambiguousReference && memoryFacts.length === 0
