@@ -12,6 +12,9 @@ assert.match(sql, /create or replace function public\.decide_authenticated_missi
 assert.match(sql, /create or replace function public\.list_authenticated_mission_approvals/i);
 assert.match(sql, /MISSION_APPROVAL_GRAPH_INCOMPLETE/i);
 assert.match(sql, /grant execute on function public\.list_authenticated_mission_approvals[\s\S]*to authenticated/i);
+assert.match(sql, /revoke all on function public\.list_authenticated_mission_approvals[\s\S]*from public,anon,authenticated,service_role/i);
+assert.match(sql, /om\.status='ACTIVE' and wm\.status='ACTIVE'/i);
+assert.match(sql, /user_id<>v_actor/i);
 assert.match(sql, /private\.happy_current_authenticated_user_id\(\)/i);
 assert.match(sql, /p_decision is null/i);
 assert.match(sql, /p_decision not in \('APPROVED','REJECTED'\)/i);
