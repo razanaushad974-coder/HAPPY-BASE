@@ -410,6 +410,22 @@ async function run() {
     malformedEpochClaimCalls === 0 && getProviderCalls() === 2,
     "a non-positive persisted attempt epoch must fail before recovery claim or provider dispatch");
 
+  let negativeClockClaimCalls = 0;
+  const negativeRecoveryClock = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        negativeClockClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => -1,
+  });
+  assert(negativeRecoveryClock.status === "RECOVERY_CLAIM_FAILED" &&
+    negativeClockClaimCalls === 0 && getProviderCalls() === 2,
+    "a negative recovery clock must fail closed before recovery claim or provider dispatch");
+
   let malformedExpiryClaimCalls = 0;
   const malformedExpiry = await runNextRecoveredDispatch({
     broker: {
