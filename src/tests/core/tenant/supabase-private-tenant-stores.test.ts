@@ -1,6 +1,7 @@
 import {
   SupabaseCanonicalTenantMembershipStore,
   SupabaseNamedExecutorGrantStore,
+  SupabaseTransactionalNamedExecutorGrantStore,
   type SupabasePrivateQuery,
   type SupabasePrivateSchemaClient,
 } from "../../../core/tenant/supabase-private-tenant-stores";
@@ -146,6 +147,58 @@ async function main(): Promise<void> {
     "Membership query did not constrain the verified user.");
   assert(membershipQuery.calls.some((call) => call[0] === "eq" && call[1] === "organization_id" && call[2] === "org-1"),
     "Membership query did not constrain the requested organization.");
+
+
+  // The transactional path must use the executor's user-scoped JWT RPC,
+  // never the REST UPDATE fallback or caller-supplied principal IDs.
+  let rpcName = "";
+  let rpcArgs: Record<string, unknown> = {};
+  let rpcError: { message?: string } | null = null;
+  const transactionalStore = new SupabaseTransactionalNamedExecutorGrantStore(
+    {
+      async getApprovedGrant() { return null; },
+    },
+    {
+      async rpc(name, args) {
+        rpcName = name;
+        rpcArgs = args;
+        return { data: true, error: rpcError };
+      },
+    },
+  );
+  const transactionalConsumed = await transactionalStore.consumeApprovedGrant(
+    { organizationId: "org-1", workspaceId: "workspace-1" },
+    "grant-1",
+    binding,
+    "2026-11-19T12:00:00.000Z",
+  );
+  assert(transactionalConsumed, "A successful transactional RPC was not accepted.");
+  assert(rpcName === "consume_file_mutation_approval_grant", "Unexpected transactional RPC.");
+  for (const [key, value] of [
+    ["p_grant_id", "grant-1"],
+    ["p_organization_id", "org-1"],
+    ["p_workspace_id", "workspace-1"],
+    ["p_request_id", "request-1"],
+    ["p_task_id", "task-1"],
+    ["p_mission_id", "mission-1"],
+    ["p_target_entity_id", "file-1"],
+    ["p_operation", "MODIFY"],
+    ["p_source_path", "docs/plan.md"],
+    ["p_destination_path", null],
+    ["p_input_digest", "a".repeat(64)],
+  ] as const) {
+    assert(rpcArgs[key] === value, `Transactional RPC binding mismatch: ${key}`);
+  }
+  for (const forbidden of ["requester_user_id", "executor_user_id", "approver_user_id"]) {
+    assert(!(forbidden in rpcArgs), `Caller-supplied principal leaked into RPC: ${forbidden}`);
+  }
+  rpcError = { message: "JWT subject mismatch" };
+  assert(!(await transactionalStore.consumeApprovedGrant(
+    { organizationId: "org-1", workspaceId: "workspace-1" },
+    "grant-1",
+    binding,
+    "2026-11-19T12:00:00.000Z",
+  )), "Transactional RPC error did not fail closed.");
 
   console.log("Supabase private tenant/grant adapter contract: PASS");
 }
