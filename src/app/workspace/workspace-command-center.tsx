@@ -40,7 +40,7 @@ type CommandResponse = {
   executionStarted: false;
 };
 
-export default function WorkspaceCommandCenter({ tenant, onMissionCreated }: { tenant: VerifiedTenant | null; onMissionCreated?: () => void }) {
+export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTenant | null }) {
   const [command, setCommand] = useState("");
   const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
   const [planTenantKey, setPlanTenantKey] = useState<string | null>(null);
@@ -108,7 +108,6 @@ export default function WorkspaceCommandCenter({ tenant, onMissionCreated }: { t
         approvalRequired?: boolean;
       };
       if (!response.ok) throw new Error(payload.status || "MISSION_CREATE_FAILED");
-      onMissionCreated?.();
       setMessage(payload.approvalRequired
         ? `Mission ${payload.mission?.id ?? ""} saved and is waiting for authorized approval. No task was executed.`
         : `Mission ${payload.mission?.id ?? ""} saved with status ${payload.mission?.status ?? "READY"}. No task was executed by this request.`);
