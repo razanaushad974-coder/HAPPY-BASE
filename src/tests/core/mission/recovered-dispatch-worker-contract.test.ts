@@ -375,6 +375,22 @@ async function run() {
     malformedMetadataClaimCalls === 0 && getProviderCalls() === 2,
     "malformed attempt digest metadata must fail before recovery claim or provider dispatch");
 
+  let clockFailureClaimCalls = 0;
+  const clockFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        clockFailureClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => { throw new Error("clock unavailable"); },
+  });
+  assert(clockFailure.status === "RECOVERY_CLAIM_FAILED" &&
+    clockFailureClaimCalls === 0 && getProviderCalls() === 2,
+    "an unavailable recovery clock must fail closed before recovery claim or provider dispatch");
+
   let malformedEpochClaimCalls = 0;
   const malformedEpoch = await runNextRecoveredDispatch({
     broker: {
