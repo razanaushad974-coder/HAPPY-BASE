@@ -227,12 +227,6 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     }
   }
 
-  useEffect(() => {
-    const identity = snapshot?.identity;
-    if (!identity) return;
-    void refreshApprovalInbox(identity.organizationId, identity.workspaceId);
-  }, [refreshApprovalInbox, snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId]);
-
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSnapshot(null);
@@ -272,6 +266,9 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         return;
       }
       setSnapshot(payload);
+      if (payload.identity) {
+        void refreshApprovalInbox(payload.identity.organizationId, payload.identity.workspaceId);
+      }
       setMessage(payload.metricsStatus === "AUTHORITATIVE_TENANT_READ_MODEL_VERIFIED" ? "Founder role and tenant-scoped persisted read model verified." : "Founder role verified; persisted operational read model is not connected.");
     } catch {
       setError(true);
