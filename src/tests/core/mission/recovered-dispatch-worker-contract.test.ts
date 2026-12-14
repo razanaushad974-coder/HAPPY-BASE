@@ -510,7 +510,7 @@ async function run() {
       supportsIdempotencyKeys: true,
       async dispatch() {
         heartbeatFailureProviderCalls += 1;
-        await new Promise((resolve) => setTimeout(resolve, 175));
+        await new Promise((resolve) => setTimeout(resolve, 350));
         return {
           kind: "ACKNOWLEDGED" as const,
           provider: "provider-1",
@@ -527,7 +527,7 @@ async function run() {
     heartbeatFailureCalls >= 1 &&
     heartbeatFailureProviderCalls === 1 &&
     heartbeatFailureOutcome === "AMBIGUOUS",
-    "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement");
+    "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement" + `: ${JSON.stringify({ result: heartbeatFailure, heartbeatFailureCalls, heartbeatFailureProviderCalls, heartbeatFailureOutcome })}`);
 
   let hangingHeartbeatCalls = 0;
   let hangingHeartbeatProviderCalls = 0;
