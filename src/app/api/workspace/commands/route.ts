@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
       .map((item) => `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`);
 
     const ambiguousReference = /(?:^|\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\s,.!?])/i.test(commandResult.command.normalizedInput);
-    const unresolvedQuestions = ambiguousReference && memoryFacts.length === 0
+    const unresolvedQuestions = ambiguousReference
       ? ["Aap 'isko/usko/ye wala' se kis specific item, file, project ya mission ka reference de rahe hain?"]
       : [];
 
