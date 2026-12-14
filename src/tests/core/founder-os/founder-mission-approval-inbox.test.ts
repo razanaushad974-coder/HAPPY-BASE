@@ -21,7 +21,11 @@ assert.match(dashboard, /MISSION_APPROVAL_VERSION_CONFLICT/);
 assert.match(dashboard, /MISSION_APPROVAL_NOT_DEPLOYED/);
 assert.match(dashboard, /snapshot\?\.identity/);
 assert.match(dashboard, /refreshApprovalInbox\(payload\.identity\.organizationId, payload\.identity\.workspaceId\)/);
-assert.doesNotMatch(dashboard, /body:\s*JSON\.stringify\([\s\S]*role\s*:/i);
+const approvalRequest = dashboard.match(
+  /method: "PATCH"[\s\S]*?body: JSON\.stringify\(\{([\s\S]*?)\}\),/,
+);
+assert.ok(approvalRequest, "Founder approval PATCH request must exist.");
+assert.doesNotMatch(approvalRequest[1], /\b(?:role|userId|approverId)\s*:/i);
 assert.doesNotMatch(dashboard, /setApprovalInbox\(\{[\s\S]*status:\s*["']READY["']/i);
 
 console.log("Founder mission approval inbox UI contract: PASS");
