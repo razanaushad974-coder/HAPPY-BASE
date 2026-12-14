@@ -7,6 +7,7 @@ import {
 import {
   BrowserExecutionAdapter,
 } from "../../../core/execution/browser-execution-adapter";
+import type { ExecutionRequest } from "../../../core/execution/types";
 
 function assert(
   condition: boolean,
@@ -82,8 +83,8 @@ function makeRequest(
   action: string,
   url: string,
   input: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
-): any {
+  overrides: Partial<ExecutionRequest> = {},
+): ExecutionRequest {
   return {
     id:
       `browser-${action.toLowerCase()}`,

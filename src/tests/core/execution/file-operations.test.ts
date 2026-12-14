@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import {
   FileExecutionAdapter,
 } from "../../../core/execution/file-execution-adapter";
+import type { ExecutionRequest } from "../../../core/execution/types";
 
 import {
   WorkspaceCodeExecutor,
@@ -27,10 +28,10 @@ function assert(
 
 function request(
   action: string,
-  targetReference: object,
+  targetReference: NonNullable<ExecutionRequest["targetReference"]>,
   input: unknown,
-  overrides: Record<string, unknown> = {},
-): any {
+  overrides: Partial<ExecutionRequest> = {},
+): ExecutionRequest {
   return {
     id: `file-op-${action.toLowerCase()}`,
     taskId: "task-file-ops",

@@ -1,0 +1,42 @@
+name: Server approval validation gates
+
+on:
+  push:
+    branches:
+      - ci/server-approval-validation-gates
+  pull_request:
+    branches:
+      - happy/server-verified-pipeline-approval
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-approval-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Approval tests, lint, typecheck, production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run persisted approval security contract
+        run: npx --yes tsx@4.20.6 src/tests/core/approval/pipeline-approval-verifier.test.ts
+      - name: Run approval and change-control contract
+        run: npx --yes tsx@4.20.6 src/tests/core/approval/approval.test.ts
+      - name: ESLint
+        run: npm run lint
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Production build
+        run: npm run build
