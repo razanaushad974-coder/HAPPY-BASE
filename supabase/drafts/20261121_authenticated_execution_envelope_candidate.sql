@@ -550,6 +550,43 @@ begin
 exception when duplicate_object then null;
 end
 $role$;
+create or replace function private.happy_is_active_founder_approval_scope(
+  p_organization_id uuid,
+  p_workspace_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog
+as $scope$
+  select exists (
+    select 1
+      from private.organizations o
+      join private.workspaces w
+        on w.organization_id = o.organization_id
+      join private.organization_memberships om
+        on om.organization_id = o.organization_id
+      join private.workspace_memberships wm
+        on wm.organization_id = w.organization_id
+       and wm.workspace_id = w.workspace_id
+       and wm.user_id = om.user_id
+     where o.organization_id = p_organization_id
+       and w.workspace_id = p_workspace_id
+       and o.status = 'ACTIVE'
+       and w.status = 'ACTIVE'
+       and om.user_id = auth.uid()
+       and om.status = 'ACTIVE'
+       and om.role = 'FOUNDER'
+       and wm.status = 'ACTIVE'
+       and wm.role in ('FOUNDER','ADMIN','OWNER')
+  );
+$scope$;
+revoke all on function private.happy_is_active_founder_approval_scope(uuid,uuid)
+  from public, anon, service_role;
+grant execute on function private.happy_is_active_founder_approval_scope(uuid,uuid)
+  to happy_execution_request_decision_rpc_owner;
+
 create policy happy_execution_decision_org_select
   on private.organizations for select to happy_execution_request_decision_rpc_owner using (true);
 create policy happy_execution_decision_org_lock
