@@ -726,6 +726,49 @@ async function run(): Promise<void> {
     hangingHeartbeatOutcome?.status === "AMBIGUOUS",
   "a hung lease heartbeat RPC must be bounded, persisted as ambiguous, and never retried");
 
+  let hangingAttemptHeartbeatCalls = 0;
+  let hangingAttemptHeartbeatOutcome: PersistedDispatchOutcome | undefined;
+  const hangingAttemptHeartbeatRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() { return queuedOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async heartbeatDispatchAttempt() {
+        hangingAttemptHeartbeatCalls += 1;
+        return await new Promise<never>(() => {});
+      },
+      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+        hangingAttemptHeartbeatOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
+      async recordDispatchOutcome(input) {
+        hangingAttemptHeartbeatOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
+      async appendReconciliationEvidence() { return "unused"; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 5_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 2_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "hanging-attempt-heartbeat-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        await new Promise((resolve) => setTimeout(resolve, 1_250));
+        return { kind: "ACKNOWLEDGED", provider: "hanging-attempt-heartbeat-provider", providerRequestId: "late-attempt-heartbeat-1", response: {} };
+      },
+    },
+  });
+  assert(hangingAttemptHeartbeatRun.status === "PROCESSED" &&
+    hangingAttemptHeartbeatRun.result.status === "RECORDED" &&
+    hangingAttemptHeartbeatRun.result.outcome === "AMBIGUOUS" &&
+    hangingAttemptHeartbeatCalls === 1 &&
+    hangingAttemptHeartbeatOutcome?.status === "AMBIGUOUS",
+  "a hung dispatch-attempt heartbeat RPC must be bounded, persisted as ambiguous, and never retried");
+
   const exactOutbox = { ...queuedOutbox, outboxId: "outbox-exact-claim-1", status: "PENDING" as const };
   let exactClaimDispatchCalls = 0;
   let accidentalNextClaimCalls = 0;
