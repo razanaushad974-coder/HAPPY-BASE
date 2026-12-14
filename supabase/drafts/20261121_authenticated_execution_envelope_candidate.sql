@@ -375,6 +375,11 @@ declare
   v_approver_org_active boolean := false;
   v_requester_workspace_active boolean := false;
   v_approver_workspace_active boolean := false;
+  v_file_operation text;
+  v_file_source_path text;
+  v_file_destination_path text;
+  v_file_target_entity_id text;
+  v_file_grant_id uuid;
 begin
   if v_approver is null or p_request_id is null or length(btrim(p_request_id)) = 0
      or p_decision is null or p_decision not in ('APPROVED','REJECTED')
@@ -448,6 +453,117 @@ begin
   if not v_requester_workspace_active or not v_approver_workspace_active
      or v_approver_workspace_role not in ('FOUNDER','ADMIN','OWNER') then
     return false;
+  end if;
+
+  -- A FILE mutation approval must atomically mint the exact one-time
+  -- mutation grant. Its digest is the immutable PostgreSQL digest of the
+  -- entire persisted execution-request input, not a caller-supplied hash.
+  if p_decision = 'APPROVED'
+     and v_request.capability = 'FILE'
+     and v_request.action in ('CREATE','MODIFY','COPY','MOVE','RENAME','DELETE') then
+    v_file_operation := upper(coalesce(
+      nullif(v_request.input ->> 'operation', ''),
+      nullif(v_request.input ->> 'action', '')
+    ));
+    v_file_source_path := v_request.input ->> 'path';
+    v_file_destination_path := nullif(v_request.input ->> 'destinationPath', '');
+    v_file_target_entity_id := v_request.target_reference ->> 'entityId';
+
+    if v_file_operation is distinct from v_request.action
+       or v_file_operation not in ('CREATE','MODIFY','COPY','MOVE','RENAME','DELETE')
+       or v_request.target_reference ->> 'entityType' is distinct from 'FILE'
+       or v_file_target_entity_id is null
+       or length(btrim(v_file_target_entity_id)) = 0
+       or v_file_source_path is null
+       or length(btrim(v_file_source_path)) = 0
+       or left(v_file_source_path, 1) = '/'
+       or position(chr(92) in v_file_source_path) > 0
+       or v_file_source_path ~ '(^|/)\.\.(/|$)'
+       or v_file_source_path ~ '^[A-Za-z]:'
+       or v_file_source_path ~ '[[:cntrl:]]'
+       or (v_file_destination_path is not null and (
+         length(btrim(v_file_destination_path)) = 0
+         or left(v_file_destination_path, 1) = '/'
+         or position(chr(92) in v_file_destination_path) > 0
+         or v_file_destination_path ~ '(^|/)\.\.(/|$)'
+         or v_file_destination_path ~ '^[A-Za-z]:'
+         or v_file_destination_path ~ '[[:cntrl:]]'
+       ))
+       or (v_file_operation in ('COPY','MOVE','RENAME') and v_file_destination_path is null)
+       or v_request.input_digest !~ '^[0-9a-f]{64}
+     set approval_status = p_decision,
+         decided_at = v_decided_at,
+         decided_by = v_approver,
+         decision_reason = btrim(p_reason),
+         status = case when p_decision = 'APPROVED' then 'READY' else 'CANCELLED' end
+   where request_id = p_request_id
+     and approval_status = 'PENDING'
+     and status = 'WAITING_APPROVAL';
+  if not found then return false; end if;
+
+  insert into private.execution_request_approval_events(
+    request_id,actor_user_id,decision,reason,occurred_at
+  ) values (p_request_id,v_approver,p_decision,btrim(p_reason),v_decided_at);
+
+  if p_decision = 'APPROVED'
+     and v_request.capability = 'FILE'
+     and v_file_operation is not null then
+    insert into private.file_mutation_approval_grants (
+      grant_id, request_id, task_id, mission_id,
+      requester_user_id, executor_user_id, approver_user_id,
+      organization_id, workspace_id, target_entity_type, target_entity_id,
+      operation, source_path, destination_path, input_digest,
+      required_role, status, expires_at
+    ) values (
+      gen_random_uuid(), v_request.request_id, v_request.task_id, v_request.mission_id,
+      v_request.requester_user_id, v_request.executor_user_id, v_approver,
+      v_request.organization_id, v_request.workspace_id, 'FILE', v_file_target_entity_id,
+      v_file_operation, v_file_source_path, v_file_destination_path, v_request.input_digest,
+      v_request.required_approval_role, 'PENDING', v_decided_at + interval '15 minutes'
+    ) returning grant_id into v_file_grant_id;
+
+    update private.file_mutation_approval_grants
+       set status = 'APPROVED',
+           decided_at = v_decided_at
+     where grant_id = v_file_grant_id
+       and status = 'PENDING';
+    if not found then
+      raise exception 'FILE mutation grant approval transition failed';
+    end if;
+  end if;
+  return true;
+end;
+$decision$;
+
+do $role$
+begin
+  create role happy_execution_request_decision_rpc_owner nologin bypassrls;
+exception when duplicate_object then null;
+end
+$role$;
+grant usage on schema private,auth to happy_execution_request_decision_rpc_owner;
+grant select,update on private.execution_requests to happy_execution_request_decision_rpc_owner;
+grant insert,select on private.execution_request_approval_events to happy_execution_request_decision_rpc_owner;
+grant select,update on private.organizations,private.workspaces,
+  private.organization_memberships,private.workspace_memberships
+  to happy_execution_request_decision_rpc_owner;
+grant select,insert,update on private.file_mutation_approval_grants
+  to happy_execution_request_decision_rpc_owner;
+grant execute on function auth.uid() to happy_execution_request_decision_rpc_owner;
+alter function public.decide_authenticated_execution_request(text,text,text)
+  owner to happy_execution_request_decision_rpc_owner;
+revoke all on function public.decide_authenticated_execution_request(text,text,text)
+  from public,anon,service_role;
+grant execute on function public.decide_authenticated_execution_request(text,text,text)
+  to authenticated;
+
+-- Remaining blockers before dispatch: a separately authenticated worker claim,
+-- fenced one-shot dispatch, durable outcome evidence, and crash reconciliation
+-- are not implemented here. No execution route or worker is enabled.
+
+       or v_request.required_approval_role not in ('FOUNDER','ADMIN') then
+      return false;
+    end if;
   end if;
 
   v_decided_at := clock_timestamp();
