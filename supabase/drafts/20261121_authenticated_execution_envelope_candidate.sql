@@ -491,7 +491,9 @@ begin
        ))
        or (v_file_operation in ('COPY','MOVE','RENAME') and v_file_destination_path is null)
        or v_request.input_digest is null
-       or v_request.input_digest !~ '^[0-9a-f]{64}
+       or v_request.input_digest !~ '^[0-9a-f]{64}$'
+       or v_request.required_approval_role is null
+       or v_request.required_approval_role not in ('FOUNDER','ADMIN') then
       return false;
     end if;
   end if;
