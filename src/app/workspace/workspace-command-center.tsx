@@ -180,6 +180,30 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
               {planResult.clarificationQuestions.map((question) => <p key={question} className="mt-1 text-xs text-amber-100/80">{question}</p>)}
             </div>
           ) : null}
+          {planResult.plan.assumptions.length ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">ASSUMPTIONS</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
+                {planResult.plan.assumptions.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {planResult.plan.expectedOutputs.length ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">EXPECTED OUTPUTS</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
+                {planResult.plan.expectedOutputs.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {planResult.plan.verificationRequirements.length ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">VERIFICATION</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
+                {planResult.plan.verificationRequirements.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void createMission()} disabled={loading || planTenantKey !== tenantKey || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
               {loading ? "Saving…" : "Review complete — create mission"}
