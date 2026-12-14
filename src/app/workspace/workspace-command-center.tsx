@@ -134,7 +134,7 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
         </span>
       </div>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-        Give HAPPY a command in Hindi, English, or Hinglish. It will use only this verified workspace's durable memory, prepare a plan, and wait for your review before creating a mission.
+        Give HAPPY a command in Hindi, English, or Hinglish. It will use only this verified workspace&apos;s durable memory, prepare a plan, and wait for your review before creating a mission.
       </p>
       <form onSubmit={understand} className="mt-5 flex flex-col gap-3 sm:flex-row">
         <textarea
