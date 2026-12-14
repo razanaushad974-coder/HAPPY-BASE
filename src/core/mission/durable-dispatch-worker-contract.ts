@@ -859,6 +859,7 @@ export async function runNextRecoveredDispatch(input: {
   let heartbeatFailed = false;
   let heartbeatInFlight: Promise<void> | null = null;
   const renewRecoveredAttempt = (): Promise<void> => {
+    if (heartbeatFailed) return Promise.resolve();
     if (heartbeatInFlight) return heartbeatInFlight;
     const heartbeatTimeoutMilliseconds = Math.min(
       dispatchTimeout,
