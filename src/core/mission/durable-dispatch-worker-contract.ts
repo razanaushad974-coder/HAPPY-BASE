@@ -791,9 +791,13 @@ export async function runNextRecoveredDispatch(input: {
       : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
   const { fence, capability } = recovered;
-  if (!isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
+  const recoveryNow = input.now?.() ?? Date.now();
+  if (!Number.isFinite(recoveryNow) ||
+      !isValidDispatchAttemptFence(fence, { outboxId: candidate.outboxId, ownerId: fence.ownerId }) ||
+      Date.parse(fence.expiresAt) <= recoveryNow ||
       !/^[0-9a-f]{64}$/.test(capability.token) ||
       !Number.isFinite(Date.parse(capability.expiresAt)) ||
+      Date.parse(capability.expiresAt) <= recoveryNow ||
       candidate.request.id !== candidate.executionRequestId ||
       candidate.request.missionId !== candidate.missionId ||
       candidate.request.taskId !== candidate.taskId) {
