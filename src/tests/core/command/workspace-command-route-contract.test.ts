@@ -29,7 +29,8 @@ assert.match(ui, /plan: planResult\.plan/);
 assert.match(ui, /No task was executed/);
 assert.match(ui, /planResult\.plan\.status !== "READY" && planResult\.plan\.status !== "WAITING_APPROVAL"/);
 assert.doesNotMatch(ui, /\/api\/execution|approveMission|executeTask|runWorker/i);
-assert.match(runtime, /<WorkspaceCommandCenter key=\{tenant \? `\$\{tenant\.organizationId\}:\$\{tenant\.workspaceId\}` : "locked"\} tenant=\{tenant\}\/>/);
-assert.match(runtime, /<MemoryPanel key=\{tenant \? `\$\{tenant\.organizationId\}:\$\{tenant\.workspaceId\}` : "locked"\} tenant=\{tenant\}\/>/);
+assert.match(runtime, /<WorkspaceCommandCenter key=\{tenant \? `\$\{tenant\.organizationId\}:\$\{tenant\.workspaceId\}` : "locked"\} tenant=\{tenant\} onMissionCreated=\{\(\) => setMissionRefreshToken\(\(value\) => value \+ 1\)\} \/>/);
+assert.match(runtime, /<WorkspaceMissionBoard key=\{tenant \? `\$\{tenant\.organizationId\}:\$\{tenant\.workspaceId\}` : "locked"\} tenant=\{tenant\} refreshToken=\{missionRefreshToken\} \/>/);
+assert.match(runtime, /<MemoryPanel key=\{tenant \? `\$\{tenant\.organizationId\}:\$\{tenant\.workspaceId\}` : "locked"\} tenant=\{tenant\} \/>/);
 
 console.log("Workspace command understanding and review contract: PASS");
