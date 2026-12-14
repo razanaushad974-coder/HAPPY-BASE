@@ -54,3 +54,11 @@ No SQL has been executed against the connected Supabase project. No migration, s
 - The RPC now locks both executor and approver workspace membership rows in deterministic user-ID order and requires both to remain ACTIVE at the consume serialization point. The organization membership continues to be the source of the explicit FOUNDER/ADMIN role policy; workspace role does not grant approval authority.
 - The disposable PostgreSQL integration fixture now seeds the approver workspace membership, rejects a revoked approver workspace membership, and tests workspace-membership revocation racing with grant consumption. Revocation-first must deny and produce no audit event.
 - This is still a draft SQL candidate and disposable fixture only; no Supabase project was modified.
+
+
+## Workspace-membership race and dependency checkpoint (2026-12-14)
+- PostgreSQL RPC now locks and revalidates both executor and approver workspace membership rows in deterministic user-ID order. The organization membership remains the sole source for the explicit FOUNDER/ADMIN role mapping.
+- Disposable PostgreSQL 17 integration passed on the updated SQL candidate, including revoked approver workspace membership and workspace-revocation-first race denial with no audit event (GitHub run `49334926937`).
+- The initial security workflow found three transitive dependency advisories (cross-spawn critical, ws high, minimatch low). A non-forced `npm audit fix --package-lock-only` produced a lockfile with zero reported vulnerabilities; after `npm ci`, the complete TypeScript, ten security harnesses, ESLint, audit, and Next.js production build all passed (GitHub run `49334926878`).
+- The exact lockfile produced by that successful run was committed to this feature branch as `8f80bc3b334ec7d493b9761b9c642c2cbaa1341c`. A subsequent exact-head validation run is required before recording the lockfile commit as fully verified.
+- These checks use an isolated GitHub Actions PostgreSQL container and CI runner only. The SQL remains under `supabase/drafts/`; no connected Supabase project, hosted database, production deployment, merge, or `main` branch was changed.
