@@ -351,6 +351,7 @@ export class SupabaseNamedExecutorContextProvider implements NamedExecutorContex
       return {
         executor: tenant.actor,
         requesterUserId: durable.requesterUserId,
+        inputDigest: durable.inputDigest,
         organizationId: tenant.organizationId,
         workspaceId: tenant.workspaceId,
       };
