@@ -6,13 +6,15 @@ create schema if not exists private;
 
 create table private.organizations (
   organization_id uuid primary key,
-  status text not null check (status in ('ACTIVE','SUSPENDED','REVOKED'))
+  status text not null check (status in ('ACTIVE','SUSPENDED','REVOKED')),
+  created_at timestamptz not null default clock_timestamp()
 );
 
 create table private.workspaces (
   workspace_id uuid primary key,
   organization_id uuid not null references private.organizations(organization_id) on delete restrict,
   status text not null check (status in ('ACTIVE','SUSPENDED','REVOKED')),
+  created_at timestamptz not null default clock_timestamp(),
   unique (organization_id, workspace_id)
 );
 
@@ -21,6 +23,7 @@ create table private.organization_memberships (
   user_id uuid not null references auth.users(id) on delete restrict,
   status text not null check (status in ('ACTIVE','SUSPENDED','REVOKED')),
   role text not null,
+  created_at timestamptz not null default clock_timestamp(),
   primary key (organization_id, user_id)
 );
 
@@ -30,6 +33,7 @@ create table private.workspace_memberships (
   user_id uuid not null references auth.users(id) on delete restrict,
   status text not null check (status in ('ACTIVE','SUSPENDED','REVOKED')),
   role text not null,
+  created_at timestamptz not null default clock_timestamp(),
   primary key (organization_id, workspace_id, user_id),
   foreign key (organization_id, workspace_id)
     references private.workspaces(organization_id, workspace_id) on delete restrict
@@ -44,7 +48,9 @@ create table private.execution_requests (
   organization_id uuid not null references private.organizations(organization_id) on delete restrict,
   workspace_id uuid not null,
   status text not null check (status in ('READY','CANCELLED','COMPLETED')),
-  input_digest text not null check (input_digest ~ '^[0-9a-f]{64}
+  input_digest text not null check (input_digest ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default clock_timestamp(),
+  foreign key (organization_id, workspace_id)
     references private.workspaces(organization_id, workspace_id) on delete restrict
 );
 
