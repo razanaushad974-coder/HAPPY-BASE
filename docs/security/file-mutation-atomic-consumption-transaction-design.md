@@ -23,21 +23,21 @@ It must validate and lock, in a documented deterministic order:
 1. Canonical organization and workspace rows; both ACTIVE and correctly related.
 2. Durable execution request; immutable tenant, request/task/mission, requester and named executor must match.
 3. Executor organization and workspace memberships; both ACTIVE in the exact tenant.
-4. Persisted approver organization membership; ACTIVE and current role explicitly maps to required FOUNDER/ADMIN. Workspace roles must not confer organization approval authority.
+4. Persisted approver organization and workspace memberships; both ACTIVE. The organization role explicitly maps to required FOUNDER/ADMIN; workspace roles must not confer organization approval authority.
 5. Grant row; APPROVED, unexpired by database clock, unconsumed, unrevoked, and exact match for grant id, tenant, request/task/mission, requester, executor, approver, FILE target, operation, source/destination path and canonical digest.
 
 Only after all checks pass may the transaction transition exactly one grant to CONSUMED, set the database consumption timestamp, and append one audit event. Any missing row, inactive status, role mismatch, expiry, binding mismatch, SQL error, or unexpected affected-row count must deny without partial state.
 
 ## 3. Revocation serialization
 
-Membership and role changes must participate in the same locking protocol. The revocation transaction must lock/update the same membership row that consumption locks for validation. A role downgrade is a membership-row update and must serialize identically.
+Organization and workspace membership changes, plus organization-role changes, must participate in the same locking protocol. The revocation transaction must lock/update the same membership row that consumption locks for validation. A role downgrade is a membership-row update and must serialize identically.
 
 Required invariant:
 - If revocation/demotion commits first, consumption denies.
 - If consumption commits first, it was authorized at its serialization point; subsequent revocation does not retroactively undo that completed operation.
 - No outcome may allow consumption after revocation commits using a pre-revocation role snapshot.
 
-Use row locks (SELECT ... FOR UPDATE) or an equivalent serializable protocol with explicit retry handling. Define one global lock order across organization, workspace, execution request, membership rows, and grant. Do not rely on application-side prechecks or separate REST calls.
+Use row locks (SELECT ... FOR UPDATE) or an equivalent serializable protocol with explicit retry handling. Define one global lock order across organization, workspace, execution request, organization membership rows ordered by user ID, workspace membership rows ordered by user ID, and grant. Do not rely on application-side prechecks or separate REST calls.
 
 ## 4. Trusted caller boundary remains open
 
@@ -71,3 +71,7 @@ Do not wire the authorizer into FILE execution composition until the schema/UUID
 ## 7. Explicit non-actions
 
 This document does not create/apply SQL, migrations, tables, functions, grants, RLS policies, Supabase data, or production configuration. It does not activate FILE READ or FILE mutations. PR merge and deployment remain separate approval gates.
+
+## Approver workspace membership race closure (2026-12-14)
+
+The transactional candidate now locks both the executor and persisted approver workspace-membership rows in deterministic user-ID order. It denies if either row is missing or not ACTIVE. The approver's FOUNDER/ADMIN authorization remains derived from the organization membership role; a workspace role cannot elevate approval authority. Disposable PostgreSQL coverage now includes revoked approver workspace membership and a revocation-first race against consumption.
