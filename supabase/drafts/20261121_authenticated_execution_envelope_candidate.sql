@@ -551,10 +551,17 @@ exception when duplicate_object then null;
 end
 $role$;
 grant usage on schema private,auth to happy_execution_request_decision_rpc_owner;
-grant select,update on private.execution_requests to happy_execution_request_decision_rpc_owner;
-grant insert,select on private.execution_request_approval_events to happy_execution_request_decision_rpc_owner;
-grant select,update on private.organizations,private.workspaces,
+grant select on private.execution_requests,
+  private.execution_request_approval_events,
+  private.organizations,private.workspaces,
   private.organization_memberships,private.workspace_memberships
+  to happy_execution_request_decision_rpc_owner;
+grant update (approval_status,decided_at,decided_by,decision_reason,status)
+  on private.execution_requests to happy_execution_request_decision_rpc_owner;
+grant update (created_at) on private.organizations,private.workspaces,
+  private.organization_memberships,private.workspace_memberships
+  to happy_execution_request_decision_rpc_owner;
+grant insert on private.execution_request_approval_events
   to happy_execution_request_decision_rpc_owner;
 grant select,insert on private.file_mutation_approval_grants
   to happy_execution_request_decision_rpc_owner;
@@ -565,8 +572,10 @@ grant execute on function private.guard_file_mutation_grant_insert()
 grant execute on function private.guard_file_mutation_grant_update()
   to happy_execution_request_decision_rpc_owner;
 grant execute on function auth.uid() to happy_execution_request_decision_rpc_owner;
+grant usage, create on schema public to happy_execution_request_decision_rpc_owner;
 alter function public.decide_authenticated_execution_request(text,text,text)
   owner to happy_execution_request_decision_rpc_owner;
+revoke create on schema public from happy_execution_request_decision_rpc_owner;
 revoke all on function public.decide_authenticated_execution_request(text,text,text)
   from public,anon,service_role;
 grant execute on function public.decide_authenticated_execution_request(text,text,text)
