@@ -86,6 +86,34 @@ create_request() {
     COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
 }
 
+create_file_mutation_request() {
+  local user="$1" request="$2" idem="$3"
+  local task="task-$request" mission="mission-$request"
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+    INSERT INTO public.happy_tenant_records
+      (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+    VALUES
+      ('$ORG','$WS','$user','MISSION','$mission',1,
+        jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
+      ('$ORG','$WS','$user','TASK','$task',1,
+        jsonb_build_object('id','$task','missionId','$mission','status','READY'))
+    ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+    BEGIN;
+    SET LOCAL ROLE authenticated;
+    SET LOCAL request.jwt.claim.sub = '$user';
+    SELECT status || ':' || risk || ':' || approval_status || ':' ||
+           required_approval_role || ':' || requires_approval::text
+      FROM public.create_authenticated_execution_request(
+        '$request','$task','$mission','$ORG','$WS',
+        'FILE','MODIFY',
+        '{\"operation\":\"MODIFY\",\"path\":\"docs/plan.md\",\"content\":\"approved\"}'::jsonb,
+        '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-$request\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
+        '$idem'
+      );
+    COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+}
+
 resolve_request() {
   local user="$1" request="$2"
   psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
@@ -174,6 +202,30 @@ actual="$(resolve_request "$REQUESTER" 'req-approve-1')"
 expect 'READY:FILE:READ:HIGH:APPROVED:FOUNDER' "$actual" 'approved request moves to READY'
 event="$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT actor_user_id::text || ':' || decision FROM private.execution_request_approval_events WHERE request_id='req-approve-1';")"
 expect "$FOUNDER:APPROVED" "$event" 'append-only approval event records founder decision'
+
+# A FILE mutation approval must atomically create one exact, short-lived grant.
+actual="$(create_file_mutation_request "$REQUESTER" 'req-file-grant-1' 'idem-file-grant-1')"
+expect 'WAITING_APPROVAL:HIGH:PENDING:FOUNDER:true' "$actual" 'FILE mutation request awaits founder approval'
+actual="$(decide_request "$FOUNDER" 'req-file-grant-1' 'APPROVED')"
+expect t "$actual" 'founder approval atomically mints FILE mutation grant'
+request_digest="$(psql "$DATABASE_URL" -XqAt -c "SELECT input_digest FROM private.execution_requests WHERE request_id='req-file-grant-1';")"
+grant_binding="$(psql "$DATABASE_URL" -XqAt -F ':' -c "
+  SELECT count(*)::text || ':' || coalesce(max(input_digest),'') || ':' ||
+         coalesce(max(approver_user_id::text),'') || ':' ||
+         coalesce(max(status),'') || ':' || coalesce(max(required_role),'')
+    FROM private.file_mutation_approval_grants
+   WHERE request_id='req-file-grant-1';")"
+expect "1:$request_digest:$FOUNDER:APPROVED:FOUNDER" "$grant_binding" 'grant is bound to exact durable input digest and founder'
+grant_expiry="$(psql "$DATABASE_URL" -XqAt -c "
+  SELECT (expires_at > clock_timestamp() AND decided_at IS NOT NULL)::text
+    FROM private.file_mutation_approval_grants WHERE request_id='req-file-grant-1';")"
+expect true "$grant_expiry" 'FILE grant expiry and decision timestamp'
+actual="$(decide_request "$FOUNDER" 'req-file-grant-1' 'APPROVED')"
+expect f "$actual" 'FILE grant creation cannot replay after approval'
+grant_count="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-file-grant-1';")"
+expect 1 "$grant_count" 'exactly one grant for the durable request'
+read_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-approve-1';")"
+expect 0 "$read_grants" 'FILE READ approval does not mint a mutation grant'
 actual="$(create_request "$REQUESTER" 'new-generated-id-1' 'idem-approve-1' 'READ' '{"path":"README.md"}' 'task-req-approve-1' 'mission-req-approve-1')"
 expect 'READY:HIGH:APPROVED:FOUNDER:true' "$actual" 'idempotent retry after approval returns existing READY state'
 actual="$(decide_request "$FOUNDER" 'req-approve-1' 'APPROVED')"
