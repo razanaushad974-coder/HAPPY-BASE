@@ -860,18 +860,34 @@ export async function runNextRecoveredDispatch(input: {
   let heartbeatInFlight: Promise<void> | null = null;
   const renewRecoveredAttempt = (): Promise<void> => {
     if (heartbeatInFlight) return heartbeatInFlight;
-    heartbeatInFlight = input.broker.heartbeatRecoveredDispatchAttempt!({
+    const heartbeatTimeoutMilliseconds = Math.min(
+      dispatchTimeout,
+      Math.max(1_000, heartbeatInterval * 2),
+    );
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const heartbeatOperation = input.broker.heartbeatRecoveredDispatchAttempt!({
       tenantScope: input.tenantScope,
       fence,
       capability,
       leaseMilliseconds: input.leaseMilliseconds,
-    }).then((result) => {
-      if (result.status !== "RECORDED") heartbeatFailed = true;
-    }).catch(() => {
-      heartbeatFailed = true;
-    }).finally(() => {
-      heartbeatInFlight = null;
     });
+    const heartbeatTimeout = new Promise<never>((_resolve, reject) => {
+      timeoutHandle = setTimeout(
+        () => reject(new Error("RECOVERED_ATTEMPT_HEARTBEAT_TIMEOUT")),
+        heartbeatTimeoutMilliseconds,
+      );
+    });
+    heartbeatInFlight = Promise.race([heartbeatOperation, heartbeatTimeout])
+      .then((result) => {
+        if (result.status !== "RECORDED") heartbeatFailed = true;
+      })
+      .catch(() => {
+        heartbeatFailed = true;
+      })
+      .finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        heartbeatInFlight = null;
+      });
     return heartbeatInFlight;
   };
 
