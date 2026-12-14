@@ -549,6 +549,10 @@ grant select,update on private.organizations,private.workspaces,
   to happy_execution_request_decision_rpc_owner;
 grant select,insert,update on private.file_mutation_approval_grants
   to happy_execution_request_decision_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_insert()
+  to happy_execution_request_decision_rpc_owner;
+grant execute on function private.guard_file_mutation_grant_update()
+  to happy_execution_request_decision_rpc_owner;
 grant execute on function auth.uid() to happy_execution_request_decision_rpc_owner;
 alter function public.decide_authenticated_execution_request(text,text,text)
   owner to happy_execution_request_decision_rpc_owner;
