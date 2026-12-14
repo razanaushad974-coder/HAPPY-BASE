@@ -337,6 +337,25 @@ async function run() {
     getProviderCalls() === 2,
     "a malformed persisted request must fail closed before recovery claim or provider dispatch");
 
+  let invalidApprovalClaimCalls = 0;
+  const invalidApproval = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, request: { ...candidate.request, approved: false } }] as never;
+      },
+      async recoverDispatchAttempt() {
+        invalidApprovalClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(invalidApproval.status === "RECOVERY_CLAIM_FAILED" &&
+    invalidApprovalClaimCalls === 0 && getProviderCalls() === 2,
+    "an unapproved recovered request must fail before recovery claim or provider dispatch");
+
   let malformedMetadataClaimCalls = 0;
   const malformedMetadata = await runNextRecoveredDispatch({
     broker: {
