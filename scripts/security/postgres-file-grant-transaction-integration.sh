@@ -169,8 +169,7 @@ expect_result f "$actual" 'replay'
 audit_count="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_events WHERE grant_id='10000000-0000-0000-0000-000000000001' AND event_type='CONSUMED';")"
 expect_result 1 "$audit_count" 'exactly one audit event'
 
-# The service role may create pending grants but cannot bypass the approval RPC
-# to update a grant or rewrite its append-only audit history.
+# The service role cannot create/approve grants or rewrite their append-only audit history.
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
  SET ROLE service_role;
  UPDATE private.file_mutation_approval_grants
@@ -185,6 +184,21 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
  SET event_type='CONSUMED'
  WHERE grant_id='10000000-0000-0000-0000-000000000001';" >/dev/null 2>&1; then
   echo "FAIL: service_role rewrote an audit event" >&2
+  exit 1
+fi
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE service_role;
+ INSERT INTO private.file_mutation_approval_grants (
+   grant_id,request_id,task_id,mission_id,requester_user_id,executor_user_id,
+   approver_user_id,organization_id,workspace_id,target_entity_type,target_entity_id,
+   operation,source_path,input_digest,required_role,status,expires_at
+ ) VALUES (
+   '10000000-0000-0000-0000-000000000099','request-1','task-1','mission-1',
+   '$REQUESTER','$EXECUTOR','$APPROVER','$ORG','$WS','FILE','file-1',
+   'MODIFY','source-1','$DIGEST','FOUNDER','PENDING',clock_timestamp()+interval '15 minutes'
+ );" >/dev/null 2>&1; then
+  echo "FAIL: service_role directly inserted a FILE grant" >&2
   exit 1
 fi
 
