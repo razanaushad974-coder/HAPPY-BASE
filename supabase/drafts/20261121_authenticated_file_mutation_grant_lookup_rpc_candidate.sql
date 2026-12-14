@@ -106,10 +106,23 @@ $function$;
 -- Dedicated non-login read-only function owner. Never use service_role.
 do $role$
 begin
-  create role happy_file_grant_lookup_rpc_owner nologin bypassrls;
+  create role happy_file_grant_lookup_rpc_owner nologin nobypassrls;
 exception when duplicate_object then null;
 end
 $role$;
+create policy happy_file_grant_lookup_grant_select
+  on private.file_mutation_approval_grants for select to happy_file_grant_lookup_rpc_owner using (true);
+create policy happy_file_grant_lookup_request_select
+  on private.execution_requests for select to happy_file_grant_lookup_rpc_owner using (true);
+create policy happy_file_grant_lookup_org_select
+  on private.organizations for select to happy_file_grant_lookup_rpc_owner using (true);
+create policy happy_file_grant_lookup_workspace_select
+  on private.workspaces for select to happy_file_grant_lookup_rpc_owner using (true);
+create policy happy_file_grant_lookup_org_member_select
+  on private.organization_memberships for select to happy_file_grant_lookup_rpc_owner using (true);
+create policy happy_file_grant_lookup_workspace_member_select
+  on private.workspace_memberships for select to happy_file_grant_lookup_rpc_owner using (true);
+
 
 grant usage on schema private, auth to happy_file_grant_lookup_rpc_owner;
 grant select on private.file_mutation_approval_grants,
@@ -136,9 +149,9 @@ begin
     select 1 from pg_roles
      where rolname = 'happy_file_grant_lookup_rpc_owner'
        and rolcanlogin = false
-       and rolbypassrls = true
+       and rolbypassrls = false
   ) then
-    raise exception 'file grant lookup RPC owner must be NOLOGIN BYPASSRLS';
+    raise exception 'file grant lookup RPC owner must be NOLOGIN NOBYPASSRLS';
   end if;
   if not has_table_privilege('happy_file_grant_lookup_rpc_owner',
       'private.file_mutation_approval_grants', 'SELECT')
