@@ -529,6 +529,44 @@ async function run() {
     heartbeatFailureOutcome === "AMBIGUOUS",
     "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement");
 
+  let timeoutProviderCalls = 0;
+  let timeoutOutcome: string | undefined;
+  const providerTimeout = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recordRecoveredDispatchOutcome(input: { status: string; outcome: string }) {
+        timeoutOutcome = input.outcome;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    heartbeatIntervalMilliseconds: 15_000,
+    dispatchTimeoutMilliseconds: 1_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        timeoutProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 1_200));
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "provider-1",
+          providerRequestId: "late-provider-response",
+          response: { ok: true },
+        };
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(providerTimeout.status === "PROCESSED" &&
+    providerTimeout.result.status === "RECORDED" &&
+    providerTimeout.result.outcome === "AMBIGUOUS" &&
+    timeoutProviderCalls === 1 &&
+    timeoutOutcome === "AMBIGUOUS",
+    "a provider response arriving after the recovery dispatch timeout must be recorded as ambiguous and never acknowledged");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
