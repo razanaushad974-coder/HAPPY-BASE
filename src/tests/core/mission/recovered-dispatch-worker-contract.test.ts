@@ -410,6 +410,25 @@ async function run() {
     malformedEpochClaimCalls === 0 && getProviderCalls() === 2,
     "a non-positive persisted attempt epoch must fail before recovery claim or provider dispatch");
 
+  let malformedExpiryClaimCalls = 0;
+  const malformedExpiry = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, attemptExpiresAt: "not-a-date" }] as never;
+      },
+      async recoverDispatchAttempt() {
+        malformedExpiryClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(malformedExpiry.status === "RECOVERY_CLAIM_FAILED" &&
+    malformedExpiryClaimCalls === 0 && getProviderCalls() === 2,
+    "a malformed persisted attempt expiry must fail before recovery claim or provider dispatch");
+
   let liveAttemptRecoveryClaims = 0;
   const liveAttempt = await runNextRecoveredDispatch({
     broker: {
