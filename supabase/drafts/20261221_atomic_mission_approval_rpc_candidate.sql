@@ -499,7 +499,7 @@ begin
            on wm.organization_id=om.organization_id
           and wm.workspace_id=p_workspace_id and wm.user_id=om.user_id
          where om.organization_id=p_organization_id
-           and om.user_id=public.happy_tenant_records.user_id
+           and om.user_id=m.user_id
            and om.status='ACTIVE' and wm.status='ACTIVE'
        )
      order by m.updated_at desc,m.record_id
