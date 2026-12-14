@@ -156,6 +156,43 @@ SQL
 # Authorized founder approval: mission becomes READY, task remains PENDING,
 # version advances once, and one immutable decision event is recorded.
 create_waiting_mission "$requester_id" "$approved_mission" "$approved_task"
+# Founder inbox returns only another member's pending mission and its complete
+# graph. A non-founder cannot use the same read RPC.
+inbox="$(psql "$DB_URL" -XAtq -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'founder_id', true) \gset
+SELECT set_config('request.jwt.claim.role', 'authenticated', true) \gset
+SET LOCAL ROLE authenticated;
+SELECT public.list_authenticated_mission_approvals(:'org_id'::uuid,:'workspace_id'::uuid,50);
+COMMIT;
+SQL
+)"
+jq -e --arg mission "$approved_mission" --arg task "$approved_task" \
+  '.count == 1 and (.missions | any(.missionId == $mission and (.tasks | any(.id == $task))))' \
+  <<<"$inbox" >/dev/null || {
+    echo "Founder approval inbox omitted the pending mission graph." >&2
+    echo "$inbox" >&2
+    exit 1
+  }
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v member_id="$member_id" <<'SQL' \
+  >"$tmp_dir/inbox-denied.out" 2>"$tmp_dir/inbox-denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'member_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.list_authenticated_mission_approvals(:'org_id'::uuid,:'workspace_id'::uuid,50);
+COMMIT;
+SQL
+  echo "Non-founder unexpectedly read the mission approval inbox." >&2
+  exit 1
+fi
+grep -q "MISSION_APPROVAL_NOT_AUTHORIZED" "$tmp_dir/inbox-denied.err" || {
+  echo "Non-founder inbox denial returned an unexpected error." >&2
+  cat "$tmp_dir/inbox-denied.err" >&2
+  exit 1
+}
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" \
   -v mission_id="$approved_mission" <<'SQL'
