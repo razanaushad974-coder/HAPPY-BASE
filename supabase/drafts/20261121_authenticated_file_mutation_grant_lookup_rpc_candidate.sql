@@ -117,6 +117,7 @@ grant select on private.file_mutation_approval_grants,
   private.organization_memberships, private.workspace_memberships
   to happy_file_grant_lookup_rpc_owner;
 grant execute on function auth.uid() to happy_file_grant_lookup_rpc_owner;
+grant usage, create on schema public to happy_file_grant_lookup_rpc_owner;
 
 alter function public.resolve_authenticated_file_mutation_approval_grant(
   uuid,uuid,text,text,text,uuid,text,text,text,text,text
@@ -246,6 +247,7 @@ $function$;
 alter function public.resolve_authenticated_file_mutation_approver_membership(
   uuid,uuid,uuid
 ) owner to happy_file_grant_lookup_rpc_owner;
+revoke create on schema public from happy_file_grant_lookup_rpc_owner;
 
 revoke all on function public.resolve_authenticated_file_mutation_approver_membership(
   uuid,uuid,uuid
