@@ -5,7 +5,7 @@ trap 'rc=$?; printf "ERROR: mission approval integration line %s failed (exit %s
 # Disposable local Supabase only. Never point this harness at a hosted project.
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
-for command in supabase curl jq psql openssl; do
+for command in supabase curl jq psql openssl python3; do
   command -v "$command" >/dev/null 2>&1 || { echo "Required command not found: $command" >&2; exit 1; }
 done
 eval "$(supabase status --output env)"
@@ -55,11 +55,6 @@ member_task="approval-member-task-$suffix"
 created_at="2026-12-14T00:00:00Z"
 
 cleanup() {
-  for id in "$requester_id" "$founder_id" "$member_id"; do
-    curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$id" \
-      -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
-      >/dev/null || true
-  done
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
 DELETE FROM private.mission_approval_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
 DELETE FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
@@ -68,6 +63,11 @@ DELETE FROM private.organization_memberships WHERE organization_id=:'org_id';
 DELETE FROM private.workspaces WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
 DELETE FROM private.organizations WHERE organization_id=:'org_id';
 SQL
+  for id in "$requester_id" "$founder_id" "$member_id"; do
+    curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$id" \
+      -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+      >/dev/null || true
+  done
 }
 trap 'rc=$?; cleanup || true; rm -rf "$tmp_dir"; if [[ "$rc" -ne 0 ]]; then printf "ERROR: mission approval integration failed (exit %s)\n" "$rc" >&2; fi; exit "$rc"' EXIT
 
