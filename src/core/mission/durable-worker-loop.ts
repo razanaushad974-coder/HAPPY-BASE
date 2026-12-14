@@ -163,6 +163,7 @@ export async function runDurableWorkerLoop(
     if (
       result.status === "CLAIM_FAILED" ||
       result.status === "RECOVERY_CLAIM_FAILED" ||
+      result.status === "RECOVERY_DISCOVERY_FAILED" ||
       result.status === "LEASE_RENEWAL_FAILED" ||
       result.status === "OUTCOME_PERSISTENCE_FAILED"
     ) {
