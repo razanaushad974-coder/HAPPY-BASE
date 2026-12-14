@@ -454,10 +454,107 @@ begin
 end;
 $decide_mission$;
 
+
+-- Read-only founder inbox. It exposes only other users' WAITING_APPROVAL
+-- missions in the caller's active founder scope, with a complete pending graph.
+create or replace function public.list_authenticated_mission_approvals(
+  p_organization_id uuid,
+  p_workspace_id uuid,
+  p_limit integer default 50
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path=pg_catalog
+as $list_mission_approvals$
+declare
+  v_actor uuid := private.happy_current_authenticated_user_id();
+  v_mission public.happy_tenant_records%rowtype;
+  v_task_ids text[];
+  v_tasks jsonb;
+  v_task_count integer;
+  v_seen integer := 0;
+  v_has_more boolean := false;
+  v_missions jsonb := '[]'::jsonb;
+begin
+  if v_actor is null or p_organization_id is null or p_workspace_id is null
+     or p_limit is null or p_limit<1 or p_limit>100 then
+    raise exception 'INVALID_MISSION_APPROVAL_INBOX_INPUT' using errcode='22023';
+  end if;
+  if not private.happy_is_active_mission_approver_scope(p_organization_id,p_workspace_id) then
+    raise exception 'MISSION_APPROVAL_NOT_AUTHORIZED' using errcode='42501';
+  end if;
+
+  for v_mission in
+    select *
+      from public.happy_tenant_records
+     where organization_id=p_organization_id
+       and workspace_id=p_workspace_id
+       and entity_type='MISSION'
+       and user_id<>v_actor
+       and data->>'status'='WAITING_APPROVAL'
+     order by updated_at desc,record_id
+     limit p_limit+1
+  loop
+    v_seen := v_seen+1;
+    if v_seen>p_limit then
+      v_has_more := true;
+      exit;
+    end if;
+
+    if jsonb_typeof(v_mission.data->'taskIds') is distinct from 'array'
+       or jsonb_array_length(v_mission.data->'taskIds')<1 then
+      raise exception 'MISSION_APPROVAL_GRAPH_INCOMPLETE' using errcode='55000';
+    end if;
+    select array_agg(value order by value)
+      into v_task_ids
+      from jsonb_array_elements_text(v_mission.data->'taskIds') ids(value);
+    if v_task_ids is null or cardinality(v_task_ids)<>(
+      select count(distinct value)
+        from jsonb_array_elements_text(v_mission.data->'taskIds') ids(value)
+    ) then
+      raise exception 'MISSION_APPROVAL_GRAPH_INVALID' using errcode='55000';
+    end if;
+
+    select coalesce(jsonb_agg(t.data order by t.record_id),'[]'::jsonb),count(*)
+      into v_tasks,v_task_count
+      from public.happy_tenant_records t
+     where t.organization_id=p_organization_id
+       and t.workspace_id=p_workspace_id
+       and t.user_id=v_mission.user_id
+       and t.entity_type='TASK'
+       and t.record_id=any(v_task_ids)
+       and t.data->>'missionId'=v_mission.record_id
+       and t.data->>'status'='PENDING';
+    if v_task_count<>cardinality(v_task_ids) then
+      raise exception 'MISSION_APPROVAL_GRAPH_INCOMPLETE' using errcode='55000';
+    end if;
+
+    v_missions := v_missions || jsonb_build_array(jsonb_build_object(
+      'mission',v_mission.data,
+      'missionId',v_mission.record_id,
+      'requesterUserId',v_mission.user_id,
+      'version',v_mission.version,
+      'updatedAt',v_mission.updated_at,
+      'tasks',v_tasks
+    ));
+  end loop;
+
+  return jsonb_build_object(
+    'missions',v_missions,
+    'count',jsonb_array_length(v_missions),
+    'limit',p_limit,
+    'hasMore',v_has_more
+  );
+end;
+$list_mission_approvals$;
+
 grant create on schema public to happy_mission_approval_rpc_owner;
 alter function public.decide_authenticated_mission_approval(
   uuid,uuid,text,bigint,text,text
 ) owner to happy_mission_approval_rpc_owner;
+alter function public.list_authenticated_mission_approvals(uuid,uuid,integer)
+  owner to happy_mission_approval_rpc_owner;
 revoke create on schema public from happy_mission_approval_rpc_owner;
 
 revoke all on function public.decide_authenticated_mission_approval(
@@ -466,6 +563,10 @@ revoke all on function public.decide_authenticated_mission_approval(
 grant execute on function public.decide_authenticated_mission_approval(
   uuid,uuid,text,bigint,text,text
 ) to authenticated;
+revoke all on function public.list_authenticated_mission_approvals(uuid,uuid,integer)
+  from public,anon,authenticated,service_role;
+grant execute on function public.list_authenticated_mission_approvals(uuid,uuid,integer)
+  to authenticated;
 
 do $assertions$
 begin
@@ -483,6 +584,22 @@ begin
     'EXECUTE'
   ) then
     raise exception 'Mission approval RPC execute ACL mismatch';
+  end if;
+
+  if not has_function_privilege(
+    'authenticated',
+    'public.list_authenticated_mission_approvals(uuid,uuid,integer)',
+    'EXECUTE'
+  ) or has_function_privilege(
+    'anon',
+    'public.list_authenticated_mission_approvals(uuid,uuid,integer)',
+    'EXECUTE'
+  ) or has_function_privilege(
+    'service_role',
+    'public.list_authenticated_mission_approvals(uuid,uuid,integer)',
+    'EXECUTE'
+  ) then
+    raise exception 'Mission approval inbox RPC execute ACL mismatch';
   end if;
 
   if has_table_privilege('happy_mission_approval_rpc_owner',
