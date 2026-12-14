@@ -275,6 +275,12 @@ actual="$(decide_request "$FOUNDER" 'req-file-grant-1' 'APPROVED')"
 expect f "$actual" 'FILE grant creation cannot replay after approval'
 grant_count="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-file-grant-1';")"
 expect 1 "$grant_count" 'exactly one grant for the durable request'
+actual="$(create_file_mutation_request "$REQUESTER" 'req-file-reject-1' 'idem-file-reject-1')"
+expect 'WAITING_APPROVAL:HIGH:PENDING:FOUNDER:true' "$actual" 'second FILE mutation awaits founder decision'
+actual="$(decide_request "$FOUNDER" 'req-file-reject-1' 'REJECTED')"
+expect t "$actual" 'founder rejects FILE mutation'
+rejected_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-file-reject-1';")"
+expect 0 "$rejected_grants" 'rejected FILE mutation creates no grant'
 read_grants="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_grants WHERE request_id='req-approve-1';")"
 expect 0 "$read_grants" 'FILE READ approval does not mint a mutation grant'
 actual="$(create_request "$REQUESTER" 'new-generated-id-1' 'idem-approve-1' 'READ' '{"path":"README.md"}' 'task-req-approve-1' 'mission-req-approve-1')"
