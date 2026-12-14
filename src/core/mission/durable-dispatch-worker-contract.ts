@@ -564,6 +564,7 @@ export async function dispatchWithTrustedWorkerIdentity(
   recorder: DispatchOutcomeRecorder,
   beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
+  outcomePersistenceTimeoutMilliseconds = 30_000,
 ): Promise<DispatchWorkerResult> {
   let identity: WorkerIdentityResolution;
   try {
@@ -706,15 +707,32 @@ export async function dispatchClaimedOutboxItem(
     };
   }
 
+  if (!Number.isSafeInteger(outcomePersistenceTimeoutMilliseconds) ||
+      outcomePersistenceTimeoutMilliseconds < 1 ||
+      outcomePersistenceTimeoutMilliseconds > 300_000) {
+    return {
+      status: "OUTCOME_PERSISTENCE_FAILED",
+      reason: "OUTCOME_PERSISTENCE_TIMEOUT_CONFIGURATION_INVALID; DO_NOT_REPLAY",
+    };
+  }
+  let persistenceTimeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    await recorder.recordOnce(dispatch, outcome);
+    const persistenceTimeout = new Promise<never>((_resolve, reject) => {
+      persistenceTimeoutHandle = setTimeout(
+        () => reject(new Error("OUTCOME_PERSISTENCE_TIMEOUT")),
+        outcomePersistenceTimeoutMilliseconds,
+      );
+    });
+    await Promise.race([recorder.recordOnce(dispatch, outcome), persistenceTimeout]);
   } catch {
-    // Never call the provider again from this invocation. The DISPATCHED
-    // outbox item must be reconciled against provider-side idempotency/status.
+    // Never call the provider again from this invocation. A late database
+    // acknowledgement must be reconciled; it cannot authorize a provider replay.
     return {
       status: "OUTCOME_PERSISTENCE_FAILED",
       reason: "PROVIDER_RESULT_NOT_DURABLY_RECORDED; DO_NOT_REPLAY",
     };
+  } finally {
+    if (persistenceTimeoutHandle) clearTimeout(persistenceTimeoutHandle);
   }
 
   return { status: "RECORDED", outcome: outcome.status };
