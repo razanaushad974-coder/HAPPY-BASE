@@ -2,6 +2,7 @@
 
 import { useCallback, useState, type FormEvent } from "react";
 import TenantContextSelector from "./tenant-context-selector";
+import WorkspaceCommandCenter from "./workspace-command-center";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -175,6 +176,7 @@ export default function WorkspaceRuntimeClient() {
   return (
     <>
       <TenantContextSelector onVerified={setTenant}/>
+      <WorkspaceCommandCenter tenant={tenant}/>
       <MemoryPanel tenant={tenant}/>
     </>
   );
