@@ -38,14 +38,17 @@ function assert(condition: boolean, message: string): void {
 }
 
 async function main(): Promise<void> {
-  let stored: PersistedPipelineApproval | null = approval;
+  let stored: PersistedPipelineApproval | null = approval;\n  let forceDecisionRace = false;
   let session: AuthenticatedApprovalActor | null = actor;
   let roleAllowed = true;
+  let roleThrows = false;
+  let storeThrows = false;
 
   const verifier = new PersistedPipelineApprovalVerifier(
     { async getAuthenticatedActor() { return session; } },
     {
       async getByRequestId(scope, requestId) {
+        if (storeThrows) throw new Error("approval store unavailable");
         assert(scope.organizationId === context.organizationId, "Approval lookup lost organization scope.");
         assert(scope.workspaceId === context.workspaceId, "Approval lookup lost workspace scope.");
         assert(requestId === context.requestId, "Approval lookup used the wrong request ID.");
@@ -57,7 +60,7 @@ async function main(): Promise<void> {
         return true;
       },
     },
-    { async hasRequiredRole() { return roleAllowed; } },
+    { async hasRequiredRole() { if (roleThrows) throw new Error("role provider unavailable"); return roleAllowed; } },
     () => now,
   );
 
