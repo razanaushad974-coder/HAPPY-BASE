@@ -564,7 +564,6 @@ export async function dispatchWithTrustedWorkerIdentity(
   recorder: DispatchOutcomeRecorder,
   beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
-  outcomePersistenceTimeoutMilliseconds = 30_000,
 ): Promise<DispatchWorkerResult> {
   let identity: WorkerIdentityResolution;
   try {
@@ -588,6 +587,7 @@ export async function dispatchClaimedOutboxItem(
   recorder: DispatchOutcomeRecorder,
   beforeProviderCall: () => Promise<boolean>,
   now: () => number = () => Date.now(),
+  outcomePersistenceTimeoutMilliseconds = 30_000,
 ): Promise<DispatchWorkerResult> {
   if (
     !dispatch || typeof dispatch !== "object" ||
