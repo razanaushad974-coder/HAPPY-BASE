@@ -9,6 +9,7 @@ assert.match(route, /resolveSupabaseRequestTenantContext/);
 assert.match(route, /createClient\(\)/);
 assert.match(route, /tenant\.context\.actor\.userId/);
 assert.match(route, /SupabaseTenantPersistenceAdapter/);
+assert.match(route, /const MAX_TASKS = 500/);
 assert.match(route, /new MissionOrchestrator\(\)\.createDurable/);
 assert.match(route, /readBoundedJsonRequest/);
 assert.match(route, /MAX_CREATE_BODY_BYTES/);
