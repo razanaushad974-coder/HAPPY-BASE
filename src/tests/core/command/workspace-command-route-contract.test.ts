@@ -13,6 +13,8 @@ assert.match(route, /auth\.getUser\(\)/);
 assert.match(route, /tenant\.context\.actor\.userId !== authData\.user\.id/);
 assert.match(route, /new AsyncPersistentMemoryService\(scope, persistence\)/);
 assert.match(route, /memory\.search\(\{ text: commandResult\.command\.normalizedInput, limit: 20 \}\)/);
+assert.match(route, /sensitiveMemory\.test\(item\.key\)/);
+assert.match(route, /opaqueCredential\.test\(item\.value\)/);
 assert.match(route, /new ReasoningOrchestrator\(\)\.createAIExecutionPlan/);
 assert.match(route, /executionStarted: false/);
 assert.doesNotMatch(route, /createDurable|decide_authenticated_mission_approval|runDurableWorkerLoop/);
