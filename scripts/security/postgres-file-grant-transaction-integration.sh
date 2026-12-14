@@ -31,7 +31,7 @@ APPROVER='00000000-0000-0000-0000-000000000103'
 DIGEST='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 
 seed_grant() {
-  local grant="$1" request="$2" approver_status="${3:-ACTIVE}" approver_role="${4:-ADMIN}" executor_status="${5:-ACTIVE}" expiry="${6:-5 minutes}"
+  local grant="$1" request="$2" approver_status="${3:-ACTIVE}" approver_role="${4:-ADMIN}" executor_status="${5:-ACTIVE}" expiry="${6:-5 minutes}" approver_workspace_status="${7:-ACTIVE}"
   psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<SQL
 INSERT INTO auth.users(id) VALUES
  ('$REQUESTER'),('$EXECUTOR'),('$APPROVER')
@@ -46,8 +46,10 @@ INSERT INTO private.organization_memberships VALUES
 ON CONFLICT (organization_id,user_id) DO UPDATE
  SET status=excluded.status, role=excluded.role;
 INSERT INTO private.workspace_memberships VALUES
- ('$ORG','$WS','$EXECUTOR','ACTIVE','MEMBER')
-ON CONFLICT (organization_id,workspace_id,user_id) DO UPDATE SET status='ACTIVE';
+ ('$ORG','$WS','$EXECUTOR','ACTIVE','MEMBER'),
+ ('$ORG','$WS','$APPROVER','$approver_workspace_status','MEMBER')
+ON CONFLICT (organization_id,workspace_id,user_id) DO UPDATE
+ SET status=excluded.status, role=excluded.role;
 INSERT INTO private.execution_requests
  (request_id,task_id,mission_id,requester_user_id,executor_user_id,organization_id,workspace_id,status)
  VALUES ('$request','task-$request','mission-$request','$REQUESTER','$EXECUTOR','$ORG','$WS','READY')
@@ -136,6 +138,10 @@ seed_grant '10000000-0000-0000-0000-000000000007' 'revoked-executor-1' 'ACTIVE' 
 actual="$(invoke_grant '10000000-0000-0000-0000-000000000007' 'revoked-executor-1' "$EXECUTOR")"
 expect_result f "$actual" 'revoked executor membership'
 
+seed_grant '10000000-0000-0000-0000-000000000013' 'revoked-approver-workspace-1' 'ACTIVE' 'ADMIN' 'ACTIVE' '5 minutes' 'REVOKED'
+actual="$(invoke_grant '10000000-0000-0000-0000-000000000013' 'revoked-approver-workspace-1' "$EXECUTOR")"
+expect_result f "$actual" 'revoked approver workspace membership'
+
 seed_grant '10000000-0000-0000-0000-000000000008' 'concurrent-1'
 invoke_grant '10000000-0000-0000-0000-000000000008' 'concurrent-1' "$EXECUTOR" > /tmp/happy-txn-consume-a.out & p1=$!
 invoke_grant '10000000-0000-0000-0000-000000000008' 'concurrent-1' "$EXECUTOR" > /tmp/happy-txn-consume-b.out & p2=$!
@@ -175,6 +181,21 @@ expect_result f "$actual" 'role downgrade commits before consume'
 audit_count="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_events WHERE grant_id='10000000-0000-0000-0000-000000000011';")"
 expect_result 0 "$audit_count" 'no audit on role-downgrade denied consume'
 
+seed_grant '10000000-0000-0000-0000-000000000014' 'workspace-revocation-race-1'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ BEGIN;
+ UPDATE private.workspace_memberships SET status='REVOKED'
+ WHERE organization_id='$ORG' AND workspace_id='$WS' AND user_id='$APPROVER';
+ SELECT pg_sleep(1.5);
+ COMMIT;" &
+workspace_revoke_pid=$!
+sleep 0.2
+actual="$(invoke_grant '10000000-0000-0000-0000-000000000014' 'workspace-revocation-race-1' "$EXECUTOR")"
+wait "$workspace_revoke_pid"
+expect_result f "$actual" 'approver workspace revocation commits before consume'
+audit_count="$(psql "$DATABASE_URL" -XqAt -c "SELECT count(*) FROM private.file_mutation_approval_events WHERE grant_id='10000000-0000-0000-0000-000000000014';")"
+expect_result 0 "$audit_count" 'no audit on workspace-revocation denied consume'
+
 seed_grant '10000000-0000-0000-0000-000000000012' 'null-binding-1'
 actual="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
  BEGIN;
@@ -206,4 +227,4 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   exit 1
 fi
 
-echo "PASS: migration-candidate RPC; JWT-derived executor; distinct principals; exact binding; expiry/replay; live approver/executor membership and role checks; one audit; concurrent single winner; revoke-vs-consume serialization; anon invocation denial."
+echo "PASS: migration-candidate RPC; JWT-derived executor; distinct principals; exact binding; expiry/replay; live approver/executor organization and workspace membership plus role checks; one audit; concurrent single winner; organization/workspace revoke and role-downgrade serialization; anon invocation denial."
