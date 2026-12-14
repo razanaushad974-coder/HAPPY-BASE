@@ -207,6 +207,42 @@ async function main() {
     tenantScopes: { async listAuthorizedTenantScopes() { return []; } },
   }), /maximumTenantScopesPerPoll/);
 
+  const candidateLimitController = new AbortController();
+  let candidateLimitPendingCalls = 0;
+  let candidateLimitReadyCalls = 0;
+  let candidateLimitSleeps = 0;
+  const candidateLimit = await runVercelHappyWorkerProcess({
+    signal: candidateLimitController.signal,
+    worker: {
+      async runOnePendingDispatch() {
+        candidateLimitPendingCalls += 1;
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+      async runOneReadyTask() {
+        candidateLimitReadyCalls += 1;
+        return {
+          status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+          candidatesAttempted: 25,
+          candidatesAvailable: 87,
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { candidateLimitSleeps += 1; },
+  });
+  assert.equal(candidateLimit.status, "STOPPED");
+  if (candidateLimit.status === "STOPPED") {
+    assert.equal(candidateLimit.reason, "SCHEDULER_CANDIDATE_LIMIT_REACHED");
+    assert.equal(candidateLimit.candidatesAttempted, 25);
+    assert.equal(candidateLimit.candidatesAvailable, 87);
+  }
+  assert.equal(candidateLimitPendingCalls, 1,
+    "candidate cap must stop before scanning another tenant's pending queue");
+  assert.equal(candidateLimitReadyCalls, 1,
+    "candidate cap must be surfaced after one bounded ready-task scan");
+  assert.equal(candidateLimitSleeps, 0,
+    "candidate cap is operator-visible stop, not an idle retry");
+
   console.log("Vercel HAPPY worker process tests: PASS");
 }
 
