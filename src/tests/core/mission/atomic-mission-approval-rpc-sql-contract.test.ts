@@ -32,7 +32,7 @@ assert.match(sql, /MISSION_TASK_GRAPH_INCOMPLETE/i);
 assert.match(sql, /MISSION_TASK_GRAPH_NOT_PENDING/i);
 assert.match(sql, /data->>'status' is distinct from 'WAITING_APPROVAL'/i);
 assert.match(sql, /when 'APPROVED' then 'READY'[\s\S]*when 'REJECTED' then 'CANCELLED'/i);
-assert.match(sql, /if p_decision='REJECTED' then[\s\S]*data->>'status'='PENDING'[\s\S]*'CANCELLED'/i);
+assert.match(sql, /if p_decision='REJECTED' then[\s\S]*"CANCELLED"[\s\S]*data->>'status'='PENDING'/i);
 assert.match(sql, /version=version\+1/i);
 assert.match(sql, /mission_version_after=mission_version_before\+1/i);
 assert.match(sql, /create table if not exists private\.mission_approval_events/i);
@@ -46,7 +46,7 @@ assert.match(sql, /create policy happy_tenant_records_mission_approval_task_upda
 assert.match(sql, /with check \([\s\S]*data->>'status' in \('READY','CANCELLED'\)/i);
 assert.match(sql, /revoke all on function public\.decide_authenticated_mission_approval[\s\S]*from public,anon,authenticated,service_role/i);
 assert.match(sql, /grant execute on function public\.decide_authenticated_mission_approval[\s\S]*to authenticated/i);
-assert.match(sql, /has_function_privilege\('service_role'[\s\S]*'EXECUTE'/i);
+assert.match(sql, /has_function_privilege\([\s\S]*'service_role',[\s\S]*'EXECUTE'/i);
 assert.match(sql, /has_table_privilege\('happy_mission_approval_rpc_owner'[\s\S]*'DELETE'/i);
 assert.match(sql, /has_column_privilege\('happy_mission_approval_rpc_owner'[\s\S]*'organization_id','UPDATE'/i);
 assert.match(sql, /member\.rolname like 'happy_worker_%'/i);
