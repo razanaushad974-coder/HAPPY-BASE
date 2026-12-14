@@ -581,6 +581,65 @@ revoke all on function public.decide_authenticated_execution_request(text,text,t
 grant execute on function public.decide_authenticated_execution_request(text,text,text)
   to authenticated;
 
+do $decision_privileges$
+begin
+  if not exists (
+    select 1 from pg_roles
+     where rolname = 'happy_execution_request_decision_rpc_owner'
+       and rolcanlogin = false
+       and rolbypassrls = true
+  ) then
+    raise exception 'execution decision RPC owner must be NOLOGIN BYPASSRLS';
+  end if;
+  if not has_function_privilege('happy_execution_request_decision_rpc_owner',
+      'auth.uid()', 'EXECUTE')
+     or not has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_requests', 'status', 'UPDATE')
+     or not has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_requests', 'approval_status', 'UPDATE')
+     or not has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'status', 'UPDATE')
+     or not has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'decided_at', 'UPDATE')
+     or not has_table_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'INSERT')
+     or not has_table_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_request_approval_events', 'INSERT') then
+    raise exception 'execution decision RPC owner lacks required approval privileges';
+  end if;
+  if has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_requests', 'input', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_requests', 'input_digest', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_requests', 'target_reference', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.organization_memberships', 'status', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.workspace_memberships', 'status', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'input_digest', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'approver_user_id', 'UPDATE')
+     or has_column_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'consumed_at', 'UPDATE')
+     or has_table_privilege('happy_execution_request_decision_rpc_owner',
+      'private.file_mutation_approval_grants', 'DELETE')
+     or has_table_privilege('happy_execution_request_decision_rpc_owner',
+      'private.execution_request_approval_events', 'UPDATE,DELETE') then
+    raise exception 'execution decision RPC owner has unexpected mutation privileges';
+  end if;
+  if has_function_privilege('anon',
+      'public.decide_authenticated_execution_request(text,text,text)', 'EXECUTE')
+     or has_function_privilege('service_role',
+      'public.decide_authenticated_execution_request(text,text,text)', 'EXECUTE')
+     or not has_function_privilege('authenticated',
+      'public.decide_authenticated_execution_request(text,text,text)', 'EXECUTE') then
+    raise exception 'execution decision RPC execute grants are not least-privilege';
+  end if;
+end
+$decision_privileges$;
+
 -- Remaining blockers before dispatch: a separately authenticated worker claim,
 -- fenced one-shot dispatch, durable outcome evidence, and crash reconciliation
 -- are not implemented here. No execution route or worker is enabled.
