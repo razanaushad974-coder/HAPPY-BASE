@@ -176,8 +176,8 @@ export default function WorkspaceRuntimeClient() {
   return (
     <>
       <TenantContextSelector onVerified={setTenant}/>
-      <WorkspaceCommandCenter tenant={tenant}/>
-      <MemoryPanel tenant={tenant}/>
+      <WorkspaceCommandCenter key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
+      <MemoryPanel key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked"} tenant={tenant}/>
     </>
   );
 }
