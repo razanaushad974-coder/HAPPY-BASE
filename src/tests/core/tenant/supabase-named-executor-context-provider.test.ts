@@ -105,6 +105,7 @@ async function main(): Promise<void> {
   const context = await contexts.getContext(request);
   assert(context?.requesterUserId === "requester-1", "Requester must come from durable request.");
   assert(context.executor.userId === "executor-1", "Executor must come from verified session.");
+  assert(context.inputDigest === "a".repeat(64), "FILE input digest must come from the durable PostgreSQL request.");
   assert(context.organizationId === "org-1" && context.workspaceId === "workspace-1",
     "Tenant scope must come from durable request plus active membership.");
 
