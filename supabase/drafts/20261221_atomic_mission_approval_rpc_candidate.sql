@@ -228,6 +228,10 @@ create policy happy_tenant_records_mission_approval_task_update
 grant create on schema private to happy_mission_approval_rpc_owner;
 alter function private.happy_is_active_mission_approver_scope(uuid,uuid)
   owner to happy_mission_approval_rpc_owner;
+revoke all on function private.happy_is_active_mission_approver_scope(uuid,uuid)
+  from public,anon,authenticated,service_role;
+revoke all on function private.reject_mission_approval_event_mutation()
+  from public,anon,authenticated,service_role;
 revoke create on schema private from happy_mission_approval_rpc_owner;
 
 create or replace function public.decide_authenticated_mission_approval(
