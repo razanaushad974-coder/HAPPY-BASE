@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type FounderTenantOption = { organizationId: string; workspaceId: string; organizationRole: string; workspaceRole: string; organizationName?: string; workspaceName?: string };
 
@@ -129,7 +129,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     return () => { active = false; };
   }, []);
 
-  async function refreshApprovalInbox(organization: string, workspace: string) {
+  const refreshApprovalInbox = useCallback(async (organization: string, workspace: string) => {
     setApprovalError(false);
     try {
       const query = new URLSearchParams({
@@ -169,7 +169,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       setApprovalError(true);
       setApprovalInboxMessage("Could not reach the founder approval inbox service.");
     }
-  }
+  }, []);
 
   async function decideMission(
     item: MissionApprovalItem,
@@ -234,7 +234,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       return;
     }
     void refreshApprovalInbox(identity.organizationId, identity.workspaceId);
-  }, [snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId]);
+  }, [refreshApprovalInbox, snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
