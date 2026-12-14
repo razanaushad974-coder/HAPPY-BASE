@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+
+import { runVercelHappyWorkerProcess } from "./vercel-happy-worker-process";
+import type { WorkerTenantScope } from "./worker-database-broker";
+
+const scopeA: WorkerTenantScope = {
+  workerPrincipalId: "principal-a",
+  organizationId: "org-a",
+  workspaceId: "workspace-a",
+  userId: "user-a",
+};
+const scopeB: WorkerTenantScope = {
+  workerPrincipalId: "principal-a",
+  organizationId: "org-b",
+  workspaceId: "workspace-b",
+  userId: "user-b",
+};
+
+async function main() {
+  const controller = new AbortController();
+  const visited: string[] = [];
+  let calls = 0;
+  const result = await runVercelHappyWorkerProcess({
+    signal: controller.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        visited.push(scope.organizationId);
+        calls += 1;
+        if (calls === 1) return { status: "NO_PENDING_DISPATCH" };
+        controller.abort();
+        return { status: "PROCESSED", outboxId: "outbox-1", result: { status: "RECORDED", outcome: "ACKNOWLEDGED" } };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { throw new Error("successful dispatch must not idle before next poll"); },
+  });
+  assert.equal(result.status, "STOPPED");
+  assert.equal(calls, 2, "tenant scan must stop after first processed dispatch");
+  assert.deepEqual(visited, ["org-a", "org-b"], "tenant scopes must be processed sequentially");
+
+  const fairnessController = new AbortController();
+  const fairnessVisited: string[] = [];
+  let fairnessCalls = 0;
+  const fairness = await runVercelHappyWorkerProcess({
+    signal: fairnessController.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        fairnessVisited.push(scope.organizationId);
+        fairnessCalls += 1;
+        if (fairnessCalls === 2) fairnessController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: `outbox-${fairnessCalls}`,
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { throw new Error("processed work must immediately rotate to the next tenant"); },
+  });
+  assert.equal(fairness.status, "STOPPED");
+  assert.deepEqual(
+    fairnessVisited,
+    ["org-a", "org-b"],
+    "a continuously busy tenant must not starve the next authorized tenant",
+  );
+
+  const readyController = new AbortController();
+  const readyCalls: string[] = [];
+  const readyTask = await runVercelHappyWorkerProcess({
+    signal: readyController.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        readyCalls.push(`outbox:${scope.organizationId}`);
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+      async runOneReadyTask(scope) {
+        readyCalls.push(`ready:${scope.organizationId}`);
+        readyController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: "ready-task-outbox",
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { throw new Error("ready task should execute without an idle delay"); },
+  });
+  assert.equal(readyTask.status, "STOPPED");
+  assert.deepEqual(
+    readyCalls,
+    ["outbox:org-a", "ready:org-a"],
+    "worker must recover pending outbox work first, then discover a new ready mission task",
+  );
+
+  const idleController = new AbortController();
+  let idleSleeps = 0;
+  const idle = await runVercelHappyWorkerProcess({
+    signal: idleController.signal,
+    idleDelayMilliseconds: 10,
+    worker: { async runOnePendingDispatch() { return { status: "NO_PENDING_DISPATCH" }; } },
+    tenantScopes: { async listAuthorizedTenantScopes() { return []; } },
+    sleep: async (milliseconds) => {
+      assert.equal(milliseconds, 10);
+      idleSleeps += 1;
+      idleController.abort();
+    },
+  });
+  assert.equal(idle.status, "STOPPED");
+  if (idle.status === "STOPPED") assert.equal(idle.reason, "ABORTED");
+  assert.equal(idleSleeps, 1, "empty grant index must idle instead of hot-looping");
+
+  const brokerSourceController = new AbortController();
+  let brokerSourcePolls = 0;
+  const brokerSource = await runVercelHappyWorkerProcess({
+    signal: brokerSourceController.signal,
+    worker: {
+      async listAuthorizedTenantScopes() { return [scopeA]; },
+      async runOnePendingDispatch() { brokerSourcePolls += 1; return { status: "NO_PENDING_DISPATCH" }; },
+    },
+    sleep: async () => { brokerSourceController.abort(); },
+  });
+  assert.equal(brokerSource.status, "STOPPED");
+  assert.equal(brokerSourcePolls, 1,
+    "worker should use its guarded database tenant-scope source when no external source is supplied");
+
+  const denied = await runVercelHappyWorkerProcess({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 3,
+    worker: { async runOnePendingDispatch() { return { status: "DENIED", reason: "PRINCIPAL_NOT_AUTHORIZED" }; } },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { throw new Error("identity denial must stop immediately"); },
+  });
+  assert.equal(denied.status, "STOPPED");
+  if (denied.status === "STOPPED") assert.equal(denied.reason, "WORKER_IDENTITY_DENIED");
+
+  const duplicate = await runVercelHappyWorkerProcess({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    worker: { async runOnePendingDispatch() { throw new Error("must not dispatch invalid scopes"); } },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeA]; } },
+    sleep: async () => undefined,
+  });
+  assert.equal(duplicate.status, "STOPPED");
+  if (duplicate.status === "STOPPED") {
+    assert.equal(duplicate.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(duplicate.lastFailure, "WORKER_ITERATION_THROWN");
+  }
+
+  assert.throws(() => runVercelHappyWorkerProcess({
+    signal: new AbortController().signal,
+    maximumTenantScopesPerPoll: 0,
+    worker: { async runOnePendingDispatch() { return { status: "NO_PENDING_DISPATCH" }; } },
+    tenantScopes: { async listAuthorizedTenantScopes() { return []; } },
+  }), /maximumTenantScopesPerPoll/);
+
+  console.log("Vercel HAPPY worker process tests: PASS");
+}
+
+void main();

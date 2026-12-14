@@ -1,0 +1,74 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DescribeOnlyInStagingRegion",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribePrefixLists"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-2"
+        }
+      }
+    },
+    {
+      "Sid": "AuthorizeEgressOnExactWorkerGroup",
+      "Effect": "Allow",
+      "Action": "ec2:AuthorizeSecurityGroupEgress",
+      "Resource": "arn:aws:ec2:ap-southeast-2:388439401318:security-group/sg-020d8b5b34c74159c",
+      "Condition": {
+        "StringEquals": {
+          "ec2:Vpc": "arn:aws:ec2:ap-southeast-2:388439401318:vpc/vpc-03cb6ee00972fe9b6",
+          "aws:RequestedRegion": "ap-southeast-2"
+        }
+      }
+    },
+    {
+      "Sid": "AuthorizeOnlyTaggedHappyRules",
+      "Effect": "Allow",
+      "Action": "ec2:AuthorizeSecurityGroupEgress",
+      "Resource": "arn:aws:ec2:ap-southeast-2:388439401318:security-group-rule/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/ManagedBy": "happy-staging-egress-reconciler",
+          "aws:RequestTag/Environment": "staging",
+          "aws:RequestTag/Project": "HAPPY",
+          "aws:RequestedRegion": "ap-southeast-2"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "ManagedBy",
+            "Environment",
+            "Project"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "RevokeEgressOnlyOnExactWorkerGroup",
+      "Effect": "Allow",
+      "Action": "ec2:RevokeSecurityGroupEgress",
+      "Resource": "arn:aws:ec2:ap-southeast-2:388439401318:security-group/sg-020d8b5b34c74159c",
+      "Condition": {
+        "StringEquals": {
+          "ec2:Vpc": "arn:aws:ec2:ap-southeast-2:388439401318:vpc/vpc-03cb6ee00972fe9b6",
+          "aws:RequestedRegion": "ap-southeast-2"
+        }
+      }
+    },
+    {
+      "Sid": "WriteOnlyToReconcilerLogStreams",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:ap-southeast-2:388439401318:log-group:/happy/staging/egress-reconciler:log-stream:*"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+import {
+  PostgresExecutionInvocationLedger,
+} from "../../../core/mission/postgres-execution-invocation-ledger";
+import type { WorkerDatabaseSessionProvider } from "../../../core/mission/postgres-worker-database-broker";
+import type { WorkerTenantScope } from "../../../core/mission/worker-database-broker";
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+async function main(): Promise<void> {
+  const scope: WorkerTenantScope = {
+    workerPrincipalId: "principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const calls: Array<{ sql: string; values: readonly unknown[] }> = [];
+  const observation = {
+    kind: "ACKNOWLEDGED",
+    provider: "happy-execution-engine:v1",
+    providerRequestId: "happy-execution:key-1",
+    response: { evidenceIds: ["evidence-1"] },
+  } as const;
+  const sessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query(sql: string, values: readonly unknown[] = []) {
+          calls.push({ sql, values });
+          if (sql.includes("claim_execution_invocation")) {
+            return { rows: [{
+              claim_status: "ACQUIRED",
+              claim_token: "claim-token-1",
+              provider_request_id: "happy-execution:key-1",
+              observation: null,
+            }] };
+          }
+          if (sql.includes("complete_execution_invocation")) {
+            return { rows: [{ completed: true }] };
+          }
+          if (sql.includes("lookup_execution_invocation")) {
+            return { rows: [{
+              claim_status: "COMPLETED",
+              provider_request_id: "happy-execution:key-1",
+              observation,
+            }] };
+          }
+          throw new Error("UNEXPECTED_LEDGER_RPC");
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+
+  const ledger = new PostgresExecutionInvocationLedger(sessions, scope);
+  const claim = await ledger.claim({
+    outboxId: "outbox-1",
+    idempotencyKey: "key-1",
+    payloadDigest: "sha256:" + "a".repeat(64),
+    requestId: "request-1",
+    providerRequestId: "happy-execution:key-1",
+  });
+  assert(claim.status === "ACQUIRED" && claim.claimToken === "claim-token-1",
+    "ledger did not return the database-issued claim token");
+  assert(calls[0].values[4] === "outbox-1",
+    "claim was not bound to the immutable outbox id");
+
+  await ledger.complete({
+    outboxId: "outbox-1",
+    idempotencyKey: "key-1",
+    payloadDigest: "sha256:" + "a".repeat(64),
+    claimToken: "claim-token-1",
+    observation,
+  });
+  assert(calls[1].values[4] === "outbox-1" && calls[1].values[7] === "claim-token-1",
+    "completion did not carry outbox identity and fencing token");
+
+  const found = await ledger.lookup({
+    idempotencyKey: "key-1",
+    providerRequestId: "happy-execution:key-1",
+  });
+  assert(found.status === "COMPLETED" && found.observation.kind === "ACKNOWLEDGED",
+    "completed database observation was not recovered");
+  assert(calls.every((call) => call.sql.startsWith("select ")),
+    "ledger exposed a non-fixed SQL operation");
+
+  console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
+}
+
+void main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,0 +1,51 @@
+name: HAPPY CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "agent/**"
+
+permissions:
+  contents: read
+
+# Keep PR and branch-push validations serialized without cancelling an in-flight
+# security/build run when another commit is pushed to the same pull request.
+concurrency:
+  group: happy-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    name: Lint, typecheck, security contracts and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Build-only placeholders. No production credentials or provider calls are used.
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: TypeScript
+        run: npx tsc --noEmit
+
+      - name: Security and contract tests
+        run: npm run test:security
+
+      - name: Production build
+        run: npm run build

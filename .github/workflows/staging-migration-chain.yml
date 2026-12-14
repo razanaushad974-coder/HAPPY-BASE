@@ -1,0 +1,110 @@
+name: HAPPY Supabase canonical migration and ledger replay
+
+on:
+  pull_request:
+    branches:
+      - platform/full-happy-audit-and-integration
+    paths:
+      - "supabase/config.toml"
+      - "supabase/migrations/**"
+      - "supabase/drafts/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - ".github/workflows/staging-migration-chain.yml"
+  push:
+    branches:
+      - agent/happy-completion-hardening-20261204
+    paths:
+      - "supabase/config.toml"
+      - "supabase/migrations/**"
+      - "supabase/drafts/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - ".github/workflows/staging-migration-chain.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: happy-canonical-migration-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Replay canonical migrations plus invocation ledger on local Supabase PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout proposed PR branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.2.0
+
+      - name: Verify existing canonical migration checksums before extension
+        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+
+      - name: Validate migration generator shell syntax
+        run: bash -n scripts/security/generate-staging-migration-chain.sh
+
+      - name: Generate three additive ledger migrations through Supabase CLI
+        run: bash scripts/security/generate-staging-migration-chain.sh
+
+      - name: Verify complete migration-chain checksums
+        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+
+      - name: Validate Supabase configuration
+        run: |
+          supabase --version
+          supabase config validate
+
+      - name: Start isolated local Supabase stack
+        run: supabase start
+
+      - name: Replay all committed migrations from an empty local database
+        run: supabase db reset
+
+      - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
+        run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
+
+      - name: Verify real Supabase Auth JWT tenant isolation
+        run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
+
+      - name: Show local migration history after clean replay
+        run: supabase migration list
+
+      - name: Upload migration replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: happy-canonical-migration-replay
+          path: |
+            supabase/config.toml
+            supabase/migrations/*.sql
+            docs/security/supabase-staging-migration-chain.md
+            docs/security/supabase-staging-migration-checksums.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit generated ledger migrations after clean replay
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations/*.sql docs/security/supabase-staging-migration-chain.md docs/security/supabase-staging-migration-checksums.sha256
+          if git diff --cached --quiet; then
+            echo "All CLI-generated migrations are already committed."
+            exit 0
+          fi
+          git commit -m "Add CLI-generated execution invocation ledger migrations"
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
