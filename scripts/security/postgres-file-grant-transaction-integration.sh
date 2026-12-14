@@ -53,8 +53,8 @@ INSERT INTO private.workspace_memberships VALUES
  ('$ORG','$WS','$APPROVER','ACTIVE','MEMBER')
 ON CONFLICT (organization_id,workspace_id,user_id) DO UPDATE SET status='ACTIVE';
 INSERT INTO private.execution_requests
- (request_id,task_id,mission_id,requester_user_id,executor_user_id,organization_id,workspace_id,status)
- VALUES ('$request','task-$request','mission-$request','$REQUESTER','$EXECUTOR','$ORG','$WS','READY')
+ (request_id,task_id,mission_id,requester_user_id,executor_user_id,organization_id,workspace_id,status,input_digest)
+ VALUES ('$request','task-$request','mission-$request','$REQUESTER','$EXECUTOR','$ORG','$WS','READY','$DIGEST')
 ON CONFLICT (request_id) DO UPDATE SET status='READY';
 INSERT INTO private.file_mutation_approval_grants
  (grant_id,request_id,task_id,mission_id,requester_user_id,executor_user_id,approver_user_id,
