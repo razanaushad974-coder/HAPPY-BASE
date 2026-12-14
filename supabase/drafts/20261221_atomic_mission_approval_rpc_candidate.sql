@@ -493,6 +493,15 @@ begin
        and entity_type='MISSION'
        and user_id<>v_actor
        and data->>'status'='WAITING_APPROVAL'
+       and exists (
+         select 1 from private.organization_memberships om
+         join private.workspace_memberships wm
+           on wm.organization_id=om.organization_id
+          and wm.workspace_id=p_workspace_id and wm.user_id=om.user_id
+         where om.organization_id=p_organization_id
+           and om.user_id=public.happy_tenant_records.user_id
+           and om.status='ACTIVE' and wm.status='ACTIVE'
+       )
      order by updated_at desc,record_id
      limit p_limit+1
   loop
