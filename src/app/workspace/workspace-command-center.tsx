@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -45,14 +45,6 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
   const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
   const [planTenantKey, setPlanTenantKey] = useState<string | null>(null);
   const tenantKey = tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "";
-  const activeTenantKey = useRef(tenantKey);
-  activeTenantKey.current = tenantKey;
-
-  useEffect(() => {
-    setPlanResult(null);
-    setPlanTenantKey(null);
-    setMessage(tenant ? "Verified workspace changed. Enter a new command for this workspace." : "Verify your workspace to start a command.");
-  }, [tenantKey]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("Verify your workspace to start a command.");
   const [error, setError] = useState(false);
@@ -64,7 +56,6 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
     setError(false);
     setPlanResult(null);
     setPlanTenantKey(null);
-    const requestedTenantKey = tenantKey;
     setMessage("HAPPY is resolving your command and verified workspace context…");
     try {
       const response = await fetch("/api/workspace/commands", {
@@ -81,7 +72,6 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
       });
       const payload = await response.json() as CommandResponse & { status: string };
       if (!response.ok) throw new Error(payload.status || "COMMAND_PLANNING_FAILED");
-      if (activeTenantKey.current !== requestedTenantKey) return;
       setPlanResult(payload);
       setPlanTenantKey(requestedTenantKey);
       setMessage(payload.requiresClarification
@@ -118,7 +108,6 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
         approvalRequired?: boolean;
       };
       if (!response.ok) throw new Error(payload.status || "MISSION_CREATE_FAILED");
-      if (activeTenantKey.current !== tenantKey) return;
       setMessage(payload.approvalRequired
         ? `Mission ${payload.mission?.id ?? ""} saved and is waiting for authorized approval. No task was executed.`
         : `Mission ${payload.mission?.id ?? ""} saved with status ${payload.mission?.status ?? "READY"}. No task was executed by this request.`);
