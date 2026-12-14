@@ -406,27 +406,46 @@ export async function runNextDurableDispatch(input: {
       let heartbeatFailed = false;
       let heartbeatInFlight: Promise<void> | null = null;
       const renewLease = (): Promise<void> => {
+        if (heartbeatFailed) return Promise.resolve();
         if (heartbeatInFlight) return heartbeatInFlight;
-        heartbeatInFlight = input.broker.heartbeatLease({
-          tenantScope: input.tenantScope,
-          missionId: outbox.missionId,
-          taskId: outbox.taskId,
-          leaseId: outbox.leaseId,
-          ownerId: input.ownerId,
-          fencingToken: outbox.fencingToken,
-          leaseMilliseconds: input.leaseMilliseconds,
-        }).then(async () => {
+        const heartbeatTimeoutMilliseconds = Math.min(
+          dispatchTimeout,
+          Math.max(1_000, heartbeatInterval * 2),
+        );
+        let heartbeatTimeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        const heartbeatOperation = (async () => {
+          await input.broker.heartbeatLease({
+            tenantScope: input.tenantScope,
+            missionId: outbox.missionId,
+            taskId: outbox.taskId,
+            leaseId: outbox.leaseId,
+            ownerId: input.ownerId,
+            fencingToken: outbox.fencingToken,
+            leaseMilliseconds: input.leaseMilliseconds,
+          });
           const attemptHeartbeat = await attemptOperations.heartbeatDispatchAttempt!({
             tenantScope: input.tenantScope,
             fence: attemptFence,
             leaseMilliseconds: input.leaseMilliseconds,
           });
-          if (attemptHeartbeat.status !== "RECORDED") heartbeatFailed = true;
-        }).catch(() => {
-          heartbeatFailed = true;
-        }).finally(() => {
-          heartbeatInFlight = null;
+          if (attemptHeartbeat.status !== "RECORDED") {
+            throw new Error("DISPATCH_ATTEMPT_HEARTBEAT_NOT_RECORDED");
+          }
+        })();
+        const heartbeatTimeout = new Promise<never>((_resolve, reject) => {
+          heartbeatTimeoutHandle = setTimeout(
+            () => reject(new Error("DISPATCH_LEASE_HEARTBEAT_TIMEOUT")),
+            heartbeatTimeoutMilliseconds,
+          );
         });
+        heartbeatInFlight = Promise.race([heartbeatOperation, heartbeatTimeout])
+          .catch(() => {
+            heartbeatFailed = true;
+          })
+          .finally(() => {
+            if (heartbeatTimeoutHandle) clearTimeout(heartbeatTimeoutHandle);
+            heartbeatInFlight = null;
+          });
         return heartbeatInFlight;
       };
       const heartbeatTimer = setInterval(() => {
