@@ -252,7 +252,8 @@ begin
    where g.grant_id = p_grant_id
      and g.organization_id = p_organization_id
      and g.workspace_id = p_workspace_id;
-  if not found or v_approver_user_id is null then
+  if not found or v_approver_user_id is null
+     or v_approver_user_id = v_executor_user_id then
     return false;
   end if;
 
