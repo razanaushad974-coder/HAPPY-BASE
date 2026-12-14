@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
       `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`
     );
 
-    const ambiguousReference = /(?:^|\\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\\s,.!?])/i.test(commandResult.command.normalizedInput);
+    const ambiguousReference = /(?:^|\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\s,.!?])/i.test(commandResult.command.normalizedInput);
     const unresolvedQuestions = ambiguousReference && memoryFacts.length === 0
       ? ["Aap 'isko/usko/ye wala' se kis specific item, file, project ya mission ka reference de rahe hain?"]
       : [];
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     const plan = await new ReasoningOrchestrator().createAIExecutionPlan({
       goal: commandResult.command.normalizedInput,
       contextSummary: memoryFacts.length
-        ? `Verified durable context from this user and workspace only:\\n${memoryFacts.join("\\n")}`
+        ? `Verified durable context from this user and workspace only:\n${memoryFacts.join("\n")}`
         : "No relevant durable memory matched this command. Do not invent prior context.",
       knownFacts: memoryFacts,
       unresolvedQuestions,
