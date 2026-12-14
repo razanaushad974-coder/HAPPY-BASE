@@ -316,3 +316,122 @@ export async function POST(request: NextRequest) {
     return response(503, { status: "MISSION_CREATE_NOT_YET_CONNECTED" });
   }
 }
+
+
+const MAX_APPROVAL_BODY_BYTES = 8 * 1024;
+
+/**
+ * Records a founder's mission-level approval decision through the dedicated
+ * authenticated PostgreSQL RPC. Client role claims are never accepted; the
+ * RPC derives auth.uid(), rechecks founder membership, and commits evidence
+ * and mission/task state atomically. Missing SQL deployment fails closed.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const origin = request.headers.get("origin");
+    if (!origin || origin !== new URL(request.url).origin) {
+      return response(403, { status: "ORIGIN_NOT_ALLOWED" });
+    }
+    if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      return response(415, { status: "UNSUPPORTED_MEDIA_TYPE" });
+    }
+
+    const parsedBody = await readBoundedJsonRequest(request, MAX_APPROVAL_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return response(parsedBody.reason === "TOO_LARGE" ? 413 : 400, {
+        status: parsedBody.reason === "TOO_LARGE" ? "REQUEST_TOO_LARGE" : "INVALID_JSON",
+      });
+    }
+    if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) {
+      return response(400, { status: "INVALID_REQUEST" });
+    }
+
+    const body = parsedBody.value as Record<string, unknown>;
+    const allowedFields = new Set([
+      "organizationId", "workspaceId", "missionId",
+      "expectedMissionVersion", "decision", "reason",
+    ]);
+    if (Object.keys(body).some((key) => !allowedFields.has(key))) {
+      return response(400, { status: "INVALID_REQUEST_FIELDS" });
+    }
+
+    const organizationId = typeof body.organizationId === "string" ? body.organizationId.trim() : "";
+    const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : "";
+    const missionId = typeof body.missionId === "string" ? body.missionId.trim() : "";
+    const expectedMissionVersion = body.expectedMissionVersion;
+    const decision = body.decision;
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(workspaceId)) {
+      return response(400, { status: "INVALID_TENANT_SELECTION" });
+    }
+    if (!isNonEmptyString(missionId, 128) ||
+        !Number.isSafeInteger(expectedMissionVersion) || Number(expectedMissionVersion) < 1 ||
+        (decision !== "APPROVED" && decision !== "REJECTED") ||
+        !isNonEmptyString(reason, 1000)) {
+      return response(400, { status: "INVALID_MISSION_APPROVAL" });
+    }
+
+    const supabase = await createClient();
+    const tenant = await resolveSupabaseRequestTenantContext(
+      {
+        async createForCurrentRequest() {
+          return supabase as unknown as RequestScopedSupabaseClient;
+        },
+      },
+      { organizationId, workspaceId },
+    );
+    if (tenant.status === "UNAUTHENTICATED") return response(401, { status: "UNAUTHENTICATED" });
+    if (tenant.status === "TENANT_CONTEXT_UNAVAILABLE") return response(503, { status: "TENANT_CONTEXT_NOT_YET_CONNECTED" });
+    if (tenant.status !== "AUTHENTICATED") return response(403, { status: "TENANT_ACCESS_DENIED" });
+
+    // Keep the server client request-scoped. The database function, not this
+    // route or the request body, is authoritative for founder authorization.
+    const rpcClient = supabase as unknown as {
+      rpc: (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+    };
+    const { data, error } = await rpcClient.rpc("decide_authenticated_mission_approval", {
+      p_organization_id: tenant.context.organizationId,
+      p_workspace_id: tenant.context.workspaceId,
+      p_mission_id: missionId,
+      p_expected_mission_version: Number(expectedMissionVersion),
+      p_decision: decision,
+      p_reason: reason,
+    });
+
+    if (error) {
+      const message = error.message ?? "";
+      if (message.includes("MISSION_APPROVAL_VERSION_CONFLICT")) {
+        return response(409, { status: "MISSION_APPROVAL_VERSION_CONFLICT" });
+      }
+      if (message.includes("MISSION_APPROVAL_NOT_AUTHORIZED") ||
+          message.includes("MISSION_APPROVAL_SCOPE_DENIED")) {
+        return response(403, { status: "MISSION_APPROVAL_NOT_AUTHORIZED" });
+      }
+      if (message.includes("MISSION_APPROVAL_NOT_FOUND")) {
+        return response(404, { status: "MISSION_NOT_FOUND" });
+      }
+      if (message.includes("MISSION_NOT_AWAITING_APPROVAL") ||
+          message.includes("MISSION_TASK_GRAPH")) {
+        return response(409, { status: "MISSION_NOT_AWAITING_APPROVAL" });
+      }
+      if (message.includes("decide_authenticated_mission_approval") ||
+          message.includes("PGRST202") || message.includes("42883")) {
+        return response(503, { status: "MISSION_APPROVAL_NOT_DEPLOYED" });
+      }
+      return response(503, { status: "MISSION_APPROVAL_NOT_YET_CONNECTED" });
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return response(503, { status: "MISSION_APPROVAL_INVALID_RPC_RESPONSE" });
+    }
+
+    return response(200, {
+      status: "MISSION_APPROVAL_RECORDED",
+      approval: data,
+    });
+  } catch {
+    return response(503, { status: "MISSION_APPROVAL_NOT_YET_CONNECTED" });
+  }
+}
