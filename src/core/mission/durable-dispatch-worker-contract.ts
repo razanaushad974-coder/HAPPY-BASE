@@ -809,7 +809,7 @@ export async function runNextRecoveredDispatch(input: {
   } catch {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
-  if (!Number.isFinite(recoveryNow) || Date.parse(candidate.attemptExpiresAt) > recoveryNow) {
+  if (!Number.isFinite(recoveryNow) || recoveryNow < 0 || Date.parse(candidate.attemptExpiresAt) > recoveryNow) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
 
