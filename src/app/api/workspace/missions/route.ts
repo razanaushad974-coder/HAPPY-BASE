@@ -284,7 +284,7 @@ export async function POST(request: NextRequest) {
       workspaceId: tenant.context.workspaceId,
       userId: tenant.context.actor.userId,
     };
-    const requiresApproval = plan.steps.some((step) =>
+    const requiresApproval = plan.risk !== "LOW" || plan.steps.some((step) =>
       step.requiresApproval || step.risk !== "LOW" || APPROVAL_REQUIRED_ACTIONS.has(step.action)
     );
     const safePlan: ExecutionPlan = {
