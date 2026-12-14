@@ -485,6 +485,7 @@ async function run() {
     getProviderCalls() === 2,
     "a recovered fence must advance beyond the expired attempt epoch before provider dispatch");
 
+  startStatus = "COMMITTED";
   let heartbeatFailureCalls = 0;
   let heartbeatFailureProviderCalls = 0;
   let heartbeatFailureOutcome: string | undefined;
