@@ -375,6 +375,43 @@ async function run() {
     malformedMetadataClaimCalls === 0 && getProviderCalls() === 2,
     "malformed attempt digest metadata must fail before recovery claim or provider dispatch");
 
+  let liveAttemptRecoveryClaims = 0;
+  const liveAttempt = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, attemptExpiresAt: new Date((now + 60) * 1000).toISOString() }];
+      },
+      async recoverDispatchAttempt() {
+        liveAttemptRecoveryClaims += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(liveAttempt.status === "RECOVERY_CLAIM_FAILED" &&
+    liveAttemptRecoveryClaims === 0 && getProviderCalls() === 2,
+    "a candidate with an unexpired prior attempt must not be recovered or dispatched");
+
+  const staleRecoveryEpoch = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async recoverDispatchAttempt() {
+        return {
+          status: "RECOVERED" as const,
+          fence: { ...fence, epoch: candidate.attemptEpoch },
+          capability,
+        };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(staleRecoveryEpoch.status === "RECOVERY_CLAIM_FAILED" &&
+    getProviderCalls() === 2,
+    "a recovered fence must advance beyond the expired attempt epoch before provider dispatch");
+
   console.log("Model B recovered dispatch worker contract: PASS");
 }
 
