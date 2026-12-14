@@ -1,5 +1,6 @@
 import { createClient } from "../../lib/supabase/server";
-import { NamedExecutorFileMutationAuthorizer, type FileMutationAuthorizer } from "../approval/named-executor-file-mutation-authorizer";
+import { NamedExecutorFileMutationAuthorizer } from "../approval/named-executor-file-mutation-authorizer";
+import type { FileMutationAuthorizer } from "../execution/file-execution-adapter";
 import type { ApprovalMembershipRolePolicy } from "./supabase-named-executor-context-provider";
 import {
   SupabaseDurableExecutionRequestStore,
