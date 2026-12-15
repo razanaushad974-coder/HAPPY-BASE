@@ -7,6 +7,7 @@ import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapter
 import { ReasoningOrchestrator } from "@/core/reasoning/orchestrator";
 import { parseCommand } from "@/core/command/parser";
 import { resolveContext } from "@/core/context/resolver";
+import type { Mission, MissionTask } from "@/core/mission/types";
 import type { CommandSource } from "@/core/command/types";
 import {
   resolveSupabaseRequestTenantContext,
@@ -61,15 +62,17 @@ export async function POST(request: NextRequest) {
       });
     }
     if (!isRecord(parsed.value) ||
-        Object.keys(parsed.value).some((key) => !["organizationId", "workspaceId", "command", "source"].includes(key))) {
+        Object.keys(parsed.value).some((key) => !["organizationId", "workspaceId", "command", "source", "activeMissionId", "activeTaskId"].includes(key))) {
       return response(400, { status: "INVALID_REQUEST_FIELDS" });
     }
 
-    const { organizationId, workspaceId, command, source } = parsed.value;
+    const { organizationId, workspaceId, command, source, activeMissionId, activeTaskId } = parsed.value;
     if (typeof organizationId !== "string" || !UUID_PATTERN.test(organizationId) ||
         typeof workspaceId !== "string" || !UUID_PATTERN.test(workspaceId) ||
         typeof command !== "string" || !command.trim() || command.length > 8_000 ||
-        (source !== undefined && (typeof source !== "string" || !SOURCES.has(source as CommandSource)))) {
+        (source !== undefined && (typeof source !== "string" || !SOURCES.has(source as CommandSource))) ||
+        (activeMissionId !== undefined && (typeof activeMissionId !== "string" || !UUID_PATTERN.test(activeMissionId))) ||
+        (activeTaskId !== undefined && (typeof activeTaskId !== "string" || !UUID_PATTERN.test(activeTaskId)))) {
       return response(400, { status: "INVALID_COMMAND_REQUEST" });
     }
 
@@ -95,6 +98,27 @@ export async function POST(request: NextRequest) {
     const persistence = new SupabaseTenantPersistenceAdapter(
       supabase as unknown as SupabaseTenantPersistenceClient,
     );
+    let verifiedActiveMissionId: string | undefined;
+    let verifiedActiveTaskId: string | undefined;
+    if (typeof activeMissionId === "string") {
+      const record = await persistence.get<Mission>(scope, "MISSION", activeMissionId);
+      if (!record || record.data.id !== activeMissionId || !Array.isArray(record.data.taskIds)) {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      verifiedActiveMissionId = record.id;
+    }
+    if (typeof activeTaskId === "string") {
+      const taskRecord = await persistence.get<MissionTask>(scope, "TASK", activeTaskId);
+      if (!taskRecord || taskRecord.data.id !== activeTaskId || typeof taskRecord.data.missionId !== "string") {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      const parent = await persistence.get<Mission>(scope, "MISSION", taskRecord.data.missionId);
+      if (!parent || parent.data.id !== taskRecord.data.missionId || !Array.isArray(parent.data.taskIds) || !parent.data.taskIds.includes(activeTaskId) || (verifiedActiveMissionId && verifiedActiveMissionId !== parent.id)) {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      verifiedActiveMissionId = parent.id;
+      verifiedActiveTaskId = taskRecord.id;
+    }
     const memory = new AsyncPersistentMemoryService(scope, persistence);
     const commandResult = parseCommand(command, (source as CommandSource | undefined) ?? "TEXT");
     const relevantMemories = await memory.search({ text: commandResult.command.normalizedInput, limit: 20 });
@@ -111,6 +135,8 @@ export async function POST(request: NextRequest) {
       {
         userId: scope.userId,
         workspaceId: scope.workspaceId,
+        activeMissionId: verifiedActiveMissionId,
+        activeTaskId: verifiedActiveTaskId,
         recentCommand: commandResult.command.normalizedInput,
       },
       commandResult.command.normalizedInput,
