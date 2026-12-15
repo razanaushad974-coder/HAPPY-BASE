@@ -1,4 +1,3 @@
-import type { AuthenticatedApprovalActor } from "../approval/pipeline-approval-verifier";
 import { NamedExecutorFileMutationAuthorizer } from "../approval/named-executor-file-mutation-authorizer";
 import type { ExecutionRequest } from "./types";
 import { FileExecutionAdapter } from "./file-execution-adapter";
@@ -32,12 +31,6 @@ import {
   SupabaseVerifiedServerIdentityProvider,
   type SupabaseServerAuthClient,
 } from "../tenant/supabase-verified-server-identity-provider";
-
-export type FileApprovalRolePolicy = (
-  organizationRole: string,
-  workspaceRole: string,
-  requiredRole: "FOUNDER" | "ADMIN",
-) => boolean;
 
 /**
  * Explicit policy mirrored by the PostgreSQL consume RPC:
@@ -94,7 +87,6 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   request: ExecutionRequest,
   options: {
     workspaceProvisioner?: TenantWorkspaceProvisioner;
-    rolePolicy?: FileApprovalRolePolicy;
   } = {},
 ): Promise<FileExecutionCompositionResult> {
   if (!client || !request || request.capability !== "FILE") {
@@ -156,7 +148,7 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   );
   const roles = new SupabaseMembershipApprovalRoleAuthorizer(
     memberships,
-    options.rolePolicy ?? HAPPY_FILE_APPROVAL_ROLE_POLICY,
+    HAPPY_FILE_APPROVAL_ROLE_POLICY,
   );
   const authorizer = new NamedExecutorFileMutationAuthorizer(
     contexts,
@@ -174,12 +166,3 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   };
 }
 
-export function isVerifiedFileExecutor(
-  actor: AuthenticatedApprovalActor | null,
-  tenant: CanonicalTenantContext,
-): boolean {
-  return !!actor &&
-    actor.userId === tenant.actor.userId &&
-    actor.organizationIds.includes(tenant.organizationId) &&
-    actor.workspaceIds.includes(tenant.workspaceId);
-}
