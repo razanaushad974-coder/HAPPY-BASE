@@ -130,7 +130,7 @@ export class MissionEngine {
     );
 
     const tasks: MissionTask[] = plan.steps.map(
-      (step) => ({
+      (step, index) => ({
         id: taskIds[index],
         missionId: "",
         action: step.action,
