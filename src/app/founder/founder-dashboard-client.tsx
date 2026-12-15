@@ -292,6 +292,8 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     event.preventDefault();
     setSnapshot(null);
     setApprovalInbox(null);
+    setRecoveryByMission({});
+    setRecoveryMessage("Recovery status is read-only and is assessed only when requested.");
     setError(false);
     if (!UUID_PATTERN.test(organizationId.trim()) || !UUID_PATTERN.test(workspaceId.trim())) {
       setError(true);
@@ -399,10 +401,10 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
           <form onSubmit={verify} className="mt-5 grid gap-3 md:grid-cols-2">
             {!tenantOptions.length ? <>
               <label className="text-xs font-medium text-slate-300">Organization ID
-                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
               <label className="text-xs font-medium text-slate-300">Workspace ID
-                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
             </> : null}
             <div className="md:col-span-2 flex flex-wrap items-center gap-3">
