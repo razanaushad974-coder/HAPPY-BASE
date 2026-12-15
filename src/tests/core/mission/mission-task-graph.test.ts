@@ -187,7 +187,7 @@ if (orchestratedDag.graph.roots.length !== 2 ||
 }
 const orchestratedChild = orchestratedDag.graph.tasks.find((task) => task.id === dagChildTaskId);
 if (!orchestratedChild || orchestratedChild.dependencyIds.length !== 1 ||
-    orchestratedChild.dependencyIds[0] !== dagMission.taskIds[0]) {
+    orchestratedChild.dependencyIds[0] !== orchestratedDag.mission.taskIds[0]) {
   throw new Error("MissionOrchestrator lost the planned child dependency.");
 }
 
