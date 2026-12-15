@@ -64,39 +64,46 @@ if (planning.validate(invalidDependencyPlan).valid) {
   throw new Error("PlanningEngine accepted a missing dependency reference.");
 }
 
-const aiReasoning = new ReasoningEngine({
-  async complete() {
-    return {
-      success: true,
-      provider: "GEMINI" as const,
-      requestId: "ai-plan-dependency-test",
-      status: "COMPLETED" as const,
-      content: JSON.stringify({
-        steps: [
-          { order: 1, action: "UNDERSTAND", title: "Understand", description: "Understand the request.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [] },
-          { order: 2, action: "RESEARCH", title: "Research", description: "Research prerequisites.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [1] },
-          { order: 3, action: "TEST", title: "Test", description: "Validate the result.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [1] },
-        ],
-        expectedOutputs: ["Verified result"],
-        failureConditions: ["Validation fails"],
-        verificationRequirements: ["Evidence required"],
-      }),
-    };
-  },
-} as never);
-const aiRequest = aiReasoning.createRequest({ goal: "Prepare a documentation report." });
-const aiPlan = await aiReasoning.createAIPlan(aiRequest);
-if (
-  aiPlan.steps.length !== 3 ||
-  aiPlan.steps[1].dependencies[0] !== aiPlan.steps[0].id ||
-  aiPlan.steps[2].dependencies[0] !== aiPlan.steps[0].id ||
-  aiPlan.steps[2].dependencies.includes(aiPlan.steps[1].id)
-) {
-  throw new Error("AI planner did not preserve its declared branching dependency graph.");
-}
-if (!planning.validate(aiPlan).valid) {
-  throw new Error("PlanningEngine rejected a valid AI dependency DAG.");
-}
+void (async () => {
+  const aiReasoning = new ReasoningEngine({
+    async complete() {
+      return {
+        success: true,
+        provider: "GEMINI" as const,
+        requestId: "ai-plan-dependency-test",
+        status: "COMPLETED" as const,
+        content: JSON.stringify({
+          steps: [
+            { order: 1, action: "UNDERSTAND", title: "Understand", description: "Understand the request.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [] },
+            { order: 2, action: "RESEARCH", title: "Research", description: "Research prerequisites.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [1] },
+            { order: 3, action: "TEST", title: "Test", description: "Validate the result.", risk: "LOW", requiresApproval: false, verificationRequired: true, dependsOnOrders: [1] },
+          ],
+          expectedOutputs: ["Verified result"],
+          failureConditions: ["Validation fails"],
+          verificationRequirements: ["Evidence required"],
+        }),
+      };
+    },
+  } as never);
+  const aiRequest = aiReasoning.createRequest({ goal: "Prepare a documentation report." });
+  const aiPlan = await aiReasoning.createAIPlan(aiRequest);
+  if (
+    aiPlan.steps.length !== 3 ||
+    aiPlan.steps[1].dependencies[0] !== aiPlan.steps[0].id ||
+    aiPlan.steps[2].dependencies[0] !== aiPlan.steps[0].id ||
+    aiPlan.steps[2].dependencies.includes(aiPlan.steps[1].id)
+  ) {
+    throw new Error("AI planner did not preserve its declared branching dependency graph.");
+  }
+  if (!planning.validate(aiPlan).valid) {
+    throw new Error("PlanningEngine rejected a valid AI dependency DAG.");
+  }
+  
+  
+})().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
 const validation = planning.validate(plan);
 
