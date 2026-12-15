@@ -47,6 +47,22 @@ if (plan.status !== "WAITING_APPROVAL") {
   throw new Error("Approval status failed.");
 }
 
+for (let index = 1; index < plan.steps.length; index += 1) {
+  if (!plan.steps[index].dependencies.includes(plan.steps[index - 1].id)) {
+    throw new Error("Deterministic fallback plan lost its sequential prerequisite graph.");
+  }
+}
+
+const invalidDependencyPlan = {
+  ...plan,
+  steps: plan.steps.map((step, index) =>
+    index === 1 ? { ...step, dependencies: ["missing-plan-step"] } : step,
+  ),
+};
+if (planning.validate(invalidDependencyPlan).valid) {
+  throw new Error("PlanningEngine accepted a missing dependency reference.");
+}
+
 const validation = planning.validate(plan);
 
 if (!validation.valid) {
