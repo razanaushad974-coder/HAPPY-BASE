@@ -100,6 +100,52 @@ async function main(): Promise<void> {
   );
 
   // ==================================================
+  // HINDI / HINGLISH REFERENCE ALIASES
+  // ==================================================
+
+  for (const command of [
+    "ye project update karo",
+    "yeh project update karo",
+    "woh project check karo",
+    "wo project kholo",
+    "यह प्रोजेक्ट अपडेट करो",
+    "ये प्रोजेक्ट चेक करो",
+    "वो प्रोजेक्ट खोलो",
+  ]) {
+    const result = resolveContext({ activeProjectId: "project-happy" }, command);
+    expectResolved(result, "PROJECT", "project-happy");
+  }
+
+  for (const command of [
+    "ise update karo",
+    "isey update karo",
+    "isse continue karo",
+    "उसे अपडेट करो",
+    "इसको चेक करो",
+    "वो वाला खोलो",
+  ]) {
+    const result = resolveContext({ activeProjectId: "project-happy" }, command);
+    expectResolved(result, "PROJECT", "project-happy");
+  }
+
+  const ambiguousHindi = resolveContext(
+    { activeProjectId: "project-happy", activeMissionId: "mission-001" },
+    "इसे अपडेट करो",
+  );
+  assert(
+    ambiguousHindi.requiresClarification &&
+      ambiguousHindi.unresolvedReferences.includes("ambiguous_entity"),
+    "Hindi generic references must remain ambiguous when multiple active entities exist.",
+  );
+
+  const unresolvedHindi = resolveContext({}, "इसको अपडेट करो");
+  assert(
+    unresolvedHindi.requiresClarification &&
+      unresolvedHindi.unresolvedReferences.includes("referenced_entity"),
+    "Hindi generic references without active context must require clarification.",
+  );
+
+  // ==================================================
   // UNKNOWN REFERENCE
   // ==================================================
 
