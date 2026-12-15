@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - security/file-mutation-authorizer
+      - security/durable-file-mutation-grants
       - happy/server-verified-pipeline-approval
     paths:
       - "scripts/security/postgres-grant-integration.sh"
       - "scripts/security/postgres-file-grant-transaction-integration.sh"
+      - "scripts/security/postgres-file-grant-decision-integration.sh"
       - "supabase/drafts/**"
       - ".github/workflows/postgres-security-integration.yml"
       - "src/core/approval/**"
@@ -55,5 +57,9 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
       - name: Run transactional FILE grant RPC integration checks
         run: bash scripts/security/postgres-file-grant-transaction-integration.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
+      - name: Run authenticated FILE approval decision integration checks
+        run: bash scripts/security/postgres-file-grant-decision-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
