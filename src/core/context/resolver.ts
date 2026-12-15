@@ -219,9 +219,9 @@ export function resolveContext(
   const genericReferences = [
     "isko", "usko", "ise", "isey", "isse", "usse", "ussey",
     "unko", "unhe", "inhe", "ye wala", "yeh wala", "woh wala", "wo wala",
-    "yeh", "ye", "woh", "wo",
+    "yeh", "ye", "woh", "wo", "yahi", "wahi",
     "इसको", "उसको", "इसे", "उसे", "इन्हें", "उन्हें", "इनको", "उनको",
-    "यह", "ये", "वह", "वो",
+    "यह", "ये", "वह", "वो", "यही", "वही",
     "that one", "this one", "that", "this", "it",
   ];
 
