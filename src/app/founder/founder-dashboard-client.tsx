@@ -560,7 +560,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                               </div>
                             ))}
                           </div>
-                          <p className="mt-2 text-[10px] leading-5 text-slate-500">This assessment never retries, dispatches, approves, or mutates a task. Provider evidence is shown only when a verified durable outbox binding is available.</p>
+                          <p className="mt-2 text-[10px] leading-5 text-slate-500">This assessment never retries, dispatches, approves, or mutates a task. Provider reconciliation evidence is not loaded in this view; no provider result is inferred.</p>
                         </div>
                       ) : null}
                     </div>
