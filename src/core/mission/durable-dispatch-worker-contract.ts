@@ -184,7 +184,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
     !("input" in payload)
   ) return null;
 
-  return Object.freeze({
+  const request = Object.freeze({
     id: payload.id,
     missionId: payload.missionId,
     taskId: payload.taskId,
@@ -197,6 +197,12 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
     risk: risk as ExecutionRisk,
     createdAt: payload.createdAt,
   }) as ExecutionRequest;
+  try {
+    if (createExecutionPayloadDigest(request) !== outbox.payloadDigest) return null;
+  } catch {
+    return null;
+  }
+  return request;
 }
 
 /**
