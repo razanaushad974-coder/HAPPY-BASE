@@ -26,6 +26,13 @@ assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 assert.doesNotMatch(route, /\.from\(["']happy_tenant_records/);
 
 
+assert.match(route, /view !== "approvals" && view !== "recovery"/);
+assert.match(route, /view === "recovery" && !UUID_PATTERN\.test/);
+assert.match(route, /view !== "recovery" && request\.nextUrl\.searchParams\.has\("missionId"\)/);
+assert.match(route, /assessPersistedMissionRecovery\(scope, missionId, persistence\)/);
+assert.match(route, /status: "MISSION_RECOVERY_ASSESSED"/);
+assert.doesNotMatch(route, /service_role/i);
+
 assert.match(route, /view !== "approvals"/);
 assert.match(route, /list_authenticated_mission_approvals/);
 assert.match(route, /MISSION_APPROVAL_INBOX_READ/);
