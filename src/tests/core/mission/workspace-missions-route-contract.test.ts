@@ -31,6 +31,12 @@ assert.match(route, /view === "recovery" && !UUID_PATTERN\.test/);
 assert.match(route, /view !== "recovery" && request\.nextUrl\.searchParams\.has\("missionId"\)/);
 assert.match(route, /assessPersistedMissionRecovery\(scope, missionId, persistence\)/);
 assert.match(route, /status: "MISSION_RECOVERY_ASSESSED"/);
+assert.match(route, /MISSION_RECOVERY_ASSESSMENT_FAILED/);
+assert.match(route, /MISSION_RECOVERY_MISSION_NOT_FOUND/);
+const recoveryView = route.match(/if \(view === "recovery"\) \{([\s\S]*?)\n    \}/);
+assert.ok(recoveryView, "Recovery view must have a bounded route branch.");
+assert.doesNotMatch(recoveryView[1], /\.create\(|\.update\(|\.delete\(|runOneRecoveredDispatch|runOnePendingDispatch/);
+
 assert.doesNotMatch(route, /service_role/i);
 
 assert.match(route, /view !== "approvals"/);
