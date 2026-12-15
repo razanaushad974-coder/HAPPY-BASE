@@ -1,4 +1,5 @@
 import type { ExecutionRequest } from "../../../core/execution/types";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 import type {
   WorkerDatabaseBroker,
   WorkerDispatchOutbox,
@@ -383,6 +384,18 @@ async function run(): Promise<void> {
     workspaceId: "workspace-1",
     userId: "user-1",
   };
+  const queuedOutboxRequest: ExecutionRequest = {
+    id: "request-durable-1",
+    missionId: "mission-durable-1",
+    taskId: "task-durable-1",
+    capability: "API",
+    action: "POST",
+    input: { value: "approved" },
+    requiresApproval: true,
+    approved: true,
+    risk: "HIGH",
+    createdAt: "2026-11-21T10:00:00.000Z",
+  };
   const queuedOutbox: WorkerDispatchOutbox = {
     outboxId: "outbox-durable-1",
     organizationId: tenantScope.organizationId,
@@ -397,19 +410,8 @@ async function run(): Promise<void> {
     idempotencyKey: "durable-idempotency-1",
     capability: "API",
     action: "POST",
-    payloadDigest: "sha256:" + "b".repeat(64),
-    payload: {
-      id: "request-durable-1",
-      missionId: "mission-durable-1",
-      taskId: "task-durable-1",
-      capability: "API",
-      action: "POST",
-      input: { value: "approved" },
-      requiresApproval: true,
-      approved: true,
-      risk: "HIGH",
-      createdAt: "2026-11-21T10:00:00.000Z",
-    },
+    payloadDigest: createExecutionPayloadDigest(queuedOutboxRequest),
+    payload: queuedOutboxRequest,
     outcome: {},
     status: "DISPATCHED",
     createdAt: "2026-11-21T10:00:00.000Z",
@@ -563,6 +565,40 @@ async function run(): Promise<void> {
   );
   assert(heartbeatCalls === 1 && outcomeCalls === 1 && durableProviderCalls === 1,
     "durable worker lifecycle must heartbeat and persist exactly once");
+
+  let mismatchedDigestProviderCalls = 0;
+  let mismatchedDigestOutcome: string | undefined;
+  const mismatchedDigest = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(queuedOutbox),
+      async claimNextDispatch() {
+        return { ...queuedOutbox, payloadDigest: "sha256:" + "d".repeat(64) };
+      },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchOutcome"]>[0]) {
+        mismatchedDigestOutcome = input.status;
+        return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
+      async appendReconciliationEvidence() { return "unused"; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "digest-mismatch-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        mismatchedDigestProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "digest-mismatch-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+  });
+  assert(mismatchedDigest.status === "PROCESSED" &&
+    mismatchedDigest.result.status === "RECONCILIATION_REQUIRED" &&
+    mismatchedDigestProviderCalls === 0 &&
+    mismatchedDigestOutcome === "RECONCILIATION_REQUIRED",
+  "a pending outbox request whose canonical payload digest differs from persisted metadata must be quarantined before provider dispatch");
 
   let blockedProviderCalls = 0;
   const blockedStartRun = await runNextDurableDispatch({
