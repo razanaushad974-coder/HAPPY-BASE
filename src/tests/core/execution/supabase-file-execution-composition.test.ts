@@ -205,7 +205,6 @@ async function main() {
     { workspaceProvisioner: provisioner },
   );
   assert.equal(composition.status, "READY");
-  if (composition.status !== "READY") throw new Error(composition.reason);
 
   const result = await composition.adapter.execute(request);
   assert.equal(result.status, "COMPLETED");
@@ -220,7 +219,6 @@ async function main() {
     { workspaceProvisioner: provisioner },
   );
   assert.equal(noGrantComposition.status, "READY");
-  if (noGrantComposition.status !== "READY") throw new Error(noGrantComposition.reason);
   const noGrantResult = await noGrantComposition.adapter.execute(request);
   assert.equal(noGrantResult.status, "WAITING_APPROVAL");
   assert.equal(noGrant.calls.includes("consume_file_mutation_approval_grant"), false);
