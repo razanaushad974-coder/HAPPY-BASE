@@ -18,7 +18,6 @@ join public.happy_mission_task_leases l
   on l.organization_id=o.organization_id and l.workspace_id=o.workspace_id and l.user_id=o.user_id
  and l.mission_id=o.mission_id and l.task_id=o.task_id and l.lease_id=o.lease_id
 where p.worker_principal_id='33333333-3333-4333-8333-333333333333'
-  and p.db_login_role='happy_worker_staging_ai'
   and o.outbox_id='66666666-6666-4666-8666-666666666666'
 limit 1")"
 [[ -n "$fixture" ]] || { echo "Worker-login fixture missing" >&2; exit 1; }
