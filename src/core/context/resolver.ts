@@ -197,83 +197,32 @@ export function resolveContext(
    * Explicit references first.
    */
 
-  if (
-    has("that mission") ||
-    has("this mission")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
-        "MISSION",
-        context.activeMission,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
-      );
+  const explicitEntityPhrases = [
+    { entityType: "MISSION" as const, contextItem: context.activeMission, phrases: ["that mission", "this mission", "ye mission", "yeh mission", "woh mission", "wo mission", "ye wala mission", "yeh wala mission", "woh wala mission", "wo wala mission", "यह मिशन", "ये मिशन", "वो मिशन", "यह वाला मिशन", "ये वाला मिशन", "वो वाला मिशन", "वह वाला मिशन"] },
+    { entityType: "PROJECT" as const, contextItem: context.activeProject, phrases: ["that project", "this project", "ye project", "yeh project", "woh project", "wo project", "ye wala project", "yeh wala project", "woh wala project", "wo wala project", "यह प्रोजेक्ट", "ये प्रोजेक्ट", "वो प्रोजेक्ट", "यह वाला प्रोजेक्ट", "ये वाला प्रोजेक्ट", "वो वाला प्रोजेक्ट", "वह वाला प्रोजेक्ट"] },
+    { entityType: "TASK" as const, contextItem: context.activeTask, phrases: ["that task", "this task", "ye task", "yeh task", "woh task", "wo task", "ye wala task", "yeh wala task", "woh wala task", "wo wala task", "यह टास्क", "ये टास्क", "वो टास्क", "यह वाला टास्क", "ये वाला टास्क", "वो वाला टास्क", "वह वाला टास्क"] },
+  ];
+
+  for (const entity of explicitEntityPhrases) {
+    const matchedPhrase = entity.phrases.find((phrase) => has(phrase));
+    if (!matchedPhrase) continue;
+    if (!resolveExplicit(matchedPhrase, entity.entityType, entity.contextItem)) {
+      unresolvedReferences.push(matchedPhrase);
     }
   }
 
-  if (
-    has("that project") ||
-    has("this project")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that project")
-          ? "that project"
-          : "this project",
-        "PROJECT",
-        context.activeProject,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that project")
-          ? "that project"
-          : "this project",
-      );
-    }
-  }
-
-  if (
-    has("that task") ||
-    has("this task")
-  ) {
-    if (
-      !resolveExplicit(
-        has("that task")
-          ? "that task"
-          : "this task",
-        "TASK",
-        context.activeTask,
-      )
-    ) {
-      unresolvedReferences.push(
-        has("that task")
-          ? "that task"
-          : "this task",
-      );
-    }
-  }
 
   /*
    * Generic references.
    */
 
   const genericReferences = [
-    "isko",
-    "usko",
-    "ye wala",
-    "yeh wala",
-    "that one",
-    "this one",
-    "that",
-    "this",
-    "it",
+    "isko", "usko", "ise", "isey", "isse", "usse", "ussey",
+    "unko", "unhe", "inhe", "ye wala", "yeh wala", "woh wala", "wo wala",
+    "yeh", "ye", "woh", "wo", "yahi", "wahi",
+    "इसको", "उसको", "इसे", "उसे", "इन्हें", "उन्हें", "इनको", "उनको",
+    "यह", "ये", "वह", "वो", "यही", "वही",
+    "that one", "this one", "that", "this", "it",
   ];
 
   /*
@@ -290,11 +239,9 @@ export function resolveContext(
    * "ambiguous_entity" even after the explicit reference
    * was successfully resolved.
    */
-  const genericDetectionText =
-    text.replace(
-      /\b(?:that|this)\s+(?:mission|project|task)\b/gi,
-      " ",
-    );
+  const genericDetectionText = text
+    .replace(/\b(?:that|this|ye|yeh|woh|wo)(?:\s+wala)?\s+(?:mission|project|task)\b/gi, " ")
+    .replace(/(?:यह|ये|वह|वो)(?:\s+वाला)?\s+(?:मिशन|प्रोजेक्ट|टास्क)/gu, " ");
 
   const containsGenericReference =
     genericReferences.some(
