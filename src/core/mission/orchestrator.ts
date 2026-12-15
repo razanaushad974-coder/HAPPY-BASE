@@ -593,6 +593,9 @@ export class MissionOrchestrator {
   create(plan: ExecutionPlan): MissionSnapshot {
     const mission = this.missionEngine.createMission(plan);
 
+    const taskIdByStepId = new Map<string, string>(
+      plan.steps.map((step, index) => [step.id, mission.taskIds[index]] as const),
+    );
     const tasks: MissionTask[] = plan.steps.map(
       (step, index) => ({
         id: mission.taskIds[index],
@@ -602,10 +605,13 @@ export class MissionOrchestrator {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0
-            ? []
-            : [mission.taskIds[index - 1]],
+        dependencyIds: step.dependencies.map((dependencyId) => {
+          const dependencyTaskId = taskIdByStepId.get(dependencyId);
+          if (!dependencyTaskId) {
+            throw new Error(`Mission plan dependency could not be mapped: ${dependencyId}.`);
+          }
+          return dependencyTaskId;
+        }),
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
