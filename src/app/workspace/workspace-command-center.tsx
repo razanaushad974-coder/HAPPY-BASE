@@ -35,12 +35,20 @@ type CommandResponse = {
   confidence: number;
   requiresClarification: boolean;
   clarificationQuestions: string[];
-  context: { memoriesUsed: number };
+  context: { memoriesUsed: number; resolvedReferences?: Array<{ token: string; entityType: string; entityId: string }> };
   plan: ExecutionPlan;
   executionStarted: false;
 };
 
-export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTenant | null }) {
+export default function WorkspaceCommandCenter({
+  tenant,
+  activeMissionId,
+  activeTaskId,
+}: {
+  tenant: VerifiedTenant | null;
+  activeMissionId: string | null;
+  activeTaskId: string | null;
+}) {
   const [command, setCommand] = useState("");
   const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
   const [planTenantKey, setPlanTenantKey] = useState<string | null>(null);
@@ -68,6 +76,8 @@ export default function WorkspaceCommandCenter({ tenant }: { tenant: VerifiedTen
           workspaceId: tenant.workspaceId,
           command: command.trim(),
           source: "TEXT",
+          ...(activeMissionId ? { activeMissionId } : {}),
+          ...(activeTaskId ? { activeTaskId } : {}),
         }),
       });
       const payload = await response.json() as CommandResponse & { status: string };
