@@ -646,11 +646,11 @@ exception when duplicate_object then null;
 end
 $role$;
 drop policy if exists happy_file_grant_lookup_grant_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_lookup_request_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_lookup_org_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_lookup_workspace_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_lookup_org_member_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_lookup_workspace_member_select on private.file_mutation_approval_grants;
+drop policy if exists happy_file_grant_lookup_request_select on private.execution_requests;
+drop policy if exists happy_file_grant_lookup_org_select on private.organizations;
+drop policy if exists happy_file_grant_lookup_workspace_select on private.workspaces;
+drop policy if exists happy_file_grant_lookup_org_member_select on private.organization_memberships;
+drop policy if exists happy_file_grant_lookup_workspace_member_select on private.workspace_memberships;
 create policy happy_file_grant_lookup_grant_select
   on private.file_mutation_approval_grants for select to happy_file_grant_lookup_rpc_owner using (true);
 create policy happy_file_grant_lookup_request_select
