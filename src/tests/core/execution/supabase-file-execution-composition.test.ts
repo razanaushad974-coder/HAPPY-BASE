@@ -4,9 +4,9 @@ import { createHash } from "node:crypto";
 import {
   createRequestScopedSupabaseFileExecutionAdapter,
   type RequestScopedFileExecutionClient,
-} from "../../core/execution/supabase-file-execution-composition";
-import type { ExecutionRequest } from "../../core/execution/types";
-import type { TenantWorkspaceProvisioner } from "../../core/execution/tenant-workspace-provisioner";
+} from "../../../core/execution/supabase-file-execution-composition";
+import type { ExecutionRequest } from "../../../core/execution/types";
+import type { TenantWorkspaceProvisioner } from "../../../core/execution/tenant-workspace-provisioner";
 
 const executorId = "11111111-1111-4111-8111-111111111111";
 const requesterId = "22222222-2222-4222-8222-222222222222";
