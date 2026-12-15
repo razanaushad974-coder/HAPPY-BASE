@@ -40,6 +40,8 @@ assert.match(ui, /fetch\("\/api\/workspace\/commands"/);
 assert.match(ui, /Understand & plan/);
 assert.match(ui, /PLAN PREVIEW/);
 assert.match(ui, /Review complete — create mission/);
+assert.match(ui, /planActiveContextKey !== activeContextKey/);
+assert.match(ui, /previousActiveContextKey/);
 assert.match(ui, /fetch\("\/api\/workspace\/missions"/);
 assert.match(ui, /plan: planResult\.plan/);
 assert.match(ui, /No task was executed/);
