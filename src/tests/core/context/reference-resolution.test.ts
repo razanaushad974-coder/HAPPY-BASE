@@ -203,6 +203,28 @@ async function main(): Promise<void> {
     "Hindi demonstrative without active context must require clarification.",
   );
 
+  const selectedTaskContext = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "isko update karo",
+  );
+  expectResolved(selectedTaskContext, "TASK", "task-selected");
+
+  const explicitParentMission = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "woh mission update karo",
+  );
+  expectResolved(explicitParentMission, "MISSION", "mission-parent");
+
   // ==================================================
   // OUTPUT
   // ==================================================
