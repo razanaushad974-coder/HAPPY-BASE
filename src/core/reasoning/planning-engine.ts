@@ -31,6 +31,51 @@ export class PlanningEngine {
       errors.push("Plan step order contains duplicates.");
     }
 
+    const stepIds = new Set(plan.steps.map((step) => step.id));
+    if (stepIds.size !== plan.steps.length) {
+      errors.push("Plan step IDs must be unique.");
+    }
+    for (const step of plan.steps) {
+      if (!Array.isArray(step.dependencies)) {
+        errors.push(`Step ${step.id} has invalid dependencies.`);
+        continue;
+      }
+      const dependencies = new Set<string>();
+      for (const dependencyId of step.dependencies) {
+        if (typeof dependencyId !== "string" || !stepIds.has(dependencyId)) {
+          errors.push(`Step ${step.id} references an unknown dependency.`);
+        }
+        if (dependencyId === step.id) {
+          errors.push(`Step ${step.id} cannot depend on itself.`);
+        }
+        if (dependencies.has(dependencyId)) {
+          errors.push(`Step ${step.id} contains a duplicate dependency.`);
+        }
+        dependencies.add(dependencyId);
+      }
+    }
+
+    const stepById = new Map(plan.steps.map((step) => [step.id, step]));
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const hasCycle = (id: string): boolean => {
+      if (visiting.has(id)) return true;
+      if (visited.has(id)) return false;
+      visiting.add(id);
+      const step = stepById.get(id);
+      if (step && Array.isArray(step.dependencies)) {
+        for (const dependencyId of step.dependencies) {
+          if (stepById.has(dependencyId) && hasCycle(dependencyId)) return true;
+        }
+      }
+      visiting.delete(id);
+      visited.add(id);
+      return false;
+    };
+    if ([...stepIds].some((id) => hasCycle(id))) {
+      errors.push("Plan dependency graph contains a cycle.");
+    }
+
     for (const step of plan.steps) {
       if (!step.title.trim()) {
         errors.push(`Step ${step.id} has no title.`);
