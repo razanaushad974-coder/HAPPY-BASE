@@ -649,6 +649,21 @@ export async function dispatchClaimedOutboxItem(
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_START_INTENT_UNKNOWN; PROVIDER_NOT_CALLED" };
   }
 
+  // The fenced start-intent RPC can take long enough for the short-lived
+  // workload credential to expire. Re-check immediately before the external
+  // side effect; a committed intent without a provider call is reconciled,
+  // never replayed blindly.
+  let providerCallNowMs: number;
+  try {
+    providerCallNowMs = now();
+  } catch {
+    return { status: "RECONCILIATION_REQUIRED", reason: "WORKER_IDENTITY_CLOCK_UNAVAILABLE_BEFORE_PROVIDER_CALL" };
+  }
+  if (!Number.isFinite(providerCallNowMs) || providerCallNowMs < 0 ||
+      workerIdentity.identity.expiresAt <= Math.floor(providerCallNowMs / 1000)) {
+    return { status: "RECONCILIATION_REQUIRED", reason: "WORKER_IDENTITY_EXPIRED_BEFORE_PROVIDER_CALL" };
+  }
+
   let outcome: PersistedDispatchOutcome;
   try {
     const observation: unknown = await provider.dispatch(dispatch.request, {
