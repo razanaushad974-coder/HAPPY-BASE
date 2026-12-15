@@ -334,18 +334,25 @@ export function resolveContext(
   if (containsGenericReference) {
     // A selected task is the most specific active target; its parent
     // mission remains available for explicit "that mission" references.
+    // A selected task is the most specific target. Its verified parent
+    // mission is related context, not a competing candidate. Unrelated
+    // project + mission selections remain ambiguous and must be clarified.
+    const hasUnrelatedProjectAndMission =
+      !context.activeTask && Boolean(context.activeProject && context.activeMission);
     const candidate = context.activeTask
       ? { entityType: "TASK" as const, item: context.activeTask }
-      : context.activeMission
-        ? { entityType: "MISSION" as const, item: context.activeMission }
-        : context.activeProject
-          ? { entityType: "PROJECT" as const, item: context.activeProject }
-          : undefined;
+      : hasUnrelatedProjectAndMission
+        ? undefined
+        : context.activeMission
+          ? { entityType: "MISSION" as const, item: context.activeMission }
+          : context.activeProject
+            ? { entityType: "PROJECT" as const, item: context.activeProject }
+            : undefined;
 
     if (candidate) {
       resolveEntity("generic-reference", candidate.entityType, candidate.item, "ACTIVE_CONTEXT");
     } else {
-      unresolvedReferences.push("referenced_entity");
+      unresolvedReferences.push(hasUnrelatedProjectAndMission ? "ambiguous_entity" : "referenced_entity");
     }
   }
 
