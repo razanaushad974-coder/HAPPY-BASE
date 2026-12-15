@@ -656,6 +656,36 @@ assertSchedulerTenantSnapshotIntegrity(
   [schedulerMissionRecord],
   schedulerTaskRecords,
 );
+
+// A persisted cycle must be rejected at scheduler-snapshot validation time,
+// rather than being reported indefinitely as an idle mission with no ready task.
+if (schedulerTaskRecords.length < 2) {
+  throw new Error("Scheduler cycle fixture requires at least two tasks.");
+}
+const cyclicSchedulerTasks = schedulerTaskRecords.map((record, index) => ({
+  ...record,
+  data: {
+    ...record.data,
+    dependencyIds: index === 0
+      ? [schedulerTaskRecords[1].id]
+      : index === 1
+        ? [schedulerTaskRecords[0].id]
+        : record.data.dependencyIds,
+  },
+}));
+let cyclicSchedulerGraphDenied = false;
+try {
+  assertSchedulerTenantSnapshotIntegrity(
+    schedulerScope,
+    [schedulerMissionRecord],
+    cyclicSchedulerTasks,
+  );
+} catch {
+  cyclicSchedulerGraphDenied = true;
+}
+if (!cyclicSchedulerGraphDenied) {
+  throw new Error("Scheduler accepted a cyclic persisted mission graph.");
+}
 let orphanSchedulerTaskDenied = false;
 try {
   const orphanTask = {
