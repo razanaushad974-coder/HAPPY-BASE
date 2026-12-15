@@ -1,4 +1,18 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { runAwsEcsPostgresHappyWorkerProcess } from "../../../core/mission/aws-ecs-postgres-happy-worker";
+
+const workerFactorySource = readFileSync(
+  "src/core/mission/aws-ecs-postgres-happy-worker.ts",
+  "utf8",
+);
+assert.match(workerFactorySource, /const workerOwnerId = randomUUID\(\);/);
+assert.equal(
+  [...workerFactorySource.matchAll(/ownerId: workerOwnerId/g)].length,
+  2,
+  "Task enqueue and pending-outbox polls must share the worker-instance owner.",
+);
+assert.doesNotMatch(workerFactorySource, /ownerId: randomUUID\(\)/);
 
 async function main(): Promise<void> {
   let closed = 0;
