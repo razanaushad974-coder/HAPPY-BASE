@@ -836,7 +836,8 @@ export async function runNextRecoveredDispatch(input: {
       candidate.request.risk !== "HIGH" ||
       typeof candidate.request.createdAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.request.createdAt)) ||
-      !("input" in candidate.request)) {
+      !("input" in candidate.request) ||
+      createExecutionPayloadDigest(candidate.request) !== candidate.payloadDigest) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
 
