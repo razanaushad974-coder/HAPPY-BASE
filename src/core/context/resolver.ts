@@ -240,8 +240,8 @@ export function resolveContext(
    * was successfully resolved.
    */
   const genericDetectionText = text
-    .replace(/\\b(?:that|this|ye|yeh|woh|wo)\\s+(?:mission|project|task)\\b/gi, " ")
-    .replace(/(?:यह|ये|वह|वो)\\s+(?:मिशन|प्रोजेक्ट|टास्क)/gu, " ");
+    .replace(/\b(?:that|this|ye|yeh|woh|wo)\s+(?:mission|project|task)\b/gi, " ")
+    .replace(/(?:यह|ये|वह|वो)\s+(?:मिशन|प्रोजेक्ट|टास्क)/gu, " ");
 
   const containsGenericReference =
     genericReferences.some(
