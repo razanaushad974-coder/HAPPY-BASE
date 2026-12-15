@@ -125,8 +125,8 @@ export class MissionEngine {
     }
 
     const taskIds = plan.steps.map(() => crypto.randomUUID());
-    const taskIdByStepId = new Map(
-      plan.steps.map((step, index) => [step.id, taskIds[index]]),
+    const taskIdByStepId = new Map<string, string>(
+      plan.steps.map((step, index) => [step.id, taskIds[index]] as const),
     );
 
     const tasks: MissionTask[] = plan.steps.map(
