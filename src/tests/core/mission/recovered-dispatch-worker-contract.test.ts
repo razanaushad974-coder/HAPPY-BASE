@@ -9,6 +9,8 @@ import {
 } from "../../../core/mission/trusted-worker-identity";
 import type { WorkerDatabaseBroker, WorkerTenantScope } from "../../../core/mission/worker-database-broker";
 import type { DispatchAttemptFence } from "../../../core/mission/dispatch-attempt-runtime-gate";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
+import type { ExecutionRequest } from "../../../core/execution/types";
 
 const now = 1_800_000_000;
 const claims: VerifiedWorkerCredentialClaims = {
@@ -54,6 +56,18 @@ const capability = Object.freeze({
   token: "a".repeat(64),
   expiresAt: new Date((now + 300) * 1000).toISOString(),
 });
+const candidateRequest: ExecutionRequest = Object.freeze({
+  id: "request-1",
+  missionId: "mission-1",
+  taskId: "task-1",
+  capability: "API",
+  action: "POST",
+  input: Object.freeze({ path: "/resource" }),
+  requiresApproval: true,
+  approved: true,
+  risk: "HIGH",
+  createdAt: new Date((now - 100) * 1000).toISOString(),
+});
 const candidate = Object.freeze({
   status: "RECOVERY_CANDIDATE" as const,
   outboxId: "outbox-1",
@@ -65,19 +79,8 @@ const candidate = Object.freeze({
   attemptEpoch: 1,
   attemptExpiresAt: new Date((now - 10) * 1000).toISOString(),
   idempotencyKey: "happy-dispatch:v1:recovery-test",
-  payloadDigest: "sha256:" + "b".repeat(64),
-  request: Object.freeze({
-    id: "request-1",
-    missionId: "mission-1",
-    taskId: "task-1",
-    capability: "API" as const,
-    action: "POST",
-    input: Object.freeze({ path: "/resource" }),
-    requiresApproval: true as const,
-    approved: true as const,
-    risk: "HIGH" as const,
-    createdAt: new Date((now - 100) * 1000).toISOString(),
-  }),
+  payloadDigest: createExecutionPayloadDigest(candidateRequest),
+  request: candidateRequest,
 });
 
 async function run() {
@@ -355,6 +358,25 @@ async function run() {
   assert(invalidApproval.status === "RECOVERY_CLAIM_FAILED" &&
     invalidApprovalClaimCalls === 0 && getProviderCalls() === 2,
     "an unapproved recovered request must fail before recovery claim or provider dispatch");
+
+  let digestMismatchClaimCalls = 0;
+  const digestMismatch = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() {
+        return [{ ...candidate, payloadDigest: "sha256:" + "c".repeat(64) }];
+      },
+      async recoverDispatchAttempt() {
+        digestMismatchClaimCalls += 1;
+        return { status: "RECOVERED" as const, fence, capability };
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(digestMismatch.status === "RECOVERY_CLAIM_FAILED" &&
+    digestMismatchClaimCalls === 0 && getProviderCalls() === 2,
+    "a recovered request whose canonical digest differs from persisted metadata must fail before recovery claim or provider dispatch");
 
   let malformedMetadataClaimCalls = 0;
   const malformedMetadata = await runNextRecoveredDispatch({
