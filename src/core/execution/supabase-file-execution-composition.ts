@@ -37,7 +37,11 @@ import {
  * organization role grants approval authority; workspace role only proves
  * active workspace membership and never elevates an approver's authority.
  */
-export const HAPPY_FILE_APPROVAL_ROLE_POLICY: FileApprovalRolePolicy = (
+export const HAPPY_FILE_APPROVAL_ROLE_POLICY = (
+  organizationRole: string,
+  _workspaceRole: string,
+  requiredRole: "FOUNDER" | "ADMIN",
+): boolean =>
   organizationRole,
   _workspaceRole,
   requiredRole,
