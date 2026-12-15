@@ -28,4 +28,11 @@ assert.ok(approvalRequest, "Founder approval PATCH request must exist.");
 assert.doesNotMatch(approvalRequest[1], /\b(?:role|userId|approverId)\s*:/i);
 assert.doesNotMatch(dashboard, /setApprovalInbox\(\{[\s\S]*status:\s*["']READY["']/i);
 
+// Recovery is an explicit read-only assessment; it never authorizes retries.
+assert.match(dashboard, /READ-ONLY RECOVERY ASSESSMENT/);
+assert.match(dashboard, /view: "recovery"/);
+assert.match(dashboard, /loadMissionRecovery\(mission\.id\)/);
+assert.match(dashboard, /No task was retried or changed/);
+assert.match(dashboard, /This assessment never retries, dispatches, approves, or mutates a task/);
+
 console.log("Founder mission approval inbox UI contract: PASS");
