@@ -174,11 +174,41 @@ async function main(): Promise<void> {
         requestId: verificationRequestId,
         status: "PASSED",
         confidence: "HIGH",
+        passedCriteria: [],
+        failedCriteria: ["criterion-1"],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "Forged PASSED status with a failed required criterion.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  let incompleteVerificationDenied = false;
+  try {
+    await orchestrator.transitionTaskDurable({
+      scope, persistence, missionId: snapshot.mission.id,
+      taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+    });
+  } catch {
+    incompleteVerificationDenied = true;
+  }
+  if (rootTask.verificationRequired && !incompleteVerificationDenied) {
+    throw new Error("Durable mission accepted PASSED status despite a failed required criterion.");
+  }
+
+  if (rootTask.verificationRequired) {
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 1, {
+        id: `verification-result-${verificationRequestId}`,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
         passedCriteria: ["criterion-1"],
         failedCriteria: [],
         partialCriteria: [],
         evidenceIds: [evidenceId],
-        summary: "Persisted verification passed.",
+        summary: "All required criteria passed.",
         verifiedAt: new Date().toISOString(),
       });
     });
@@ -226,6 +256,65 @@ async function main(): Promise<void> {
   const atomicTask = await atomicPersistence.get<{ status: string }>(scope, "TASK", atomicRootTaskId);
   if (atomicTask?.data.status !== "RUNNING" || atomicTask.version !== 2) {
     throw new Error("Atomic mission transition did not persist the expected task state.");
+  }
+
+  const atomicRoot = atomicSnapshot.graph.tasks.find((task) => task.id === atomicRootTaskId);
+  if (atomicRoot?.verificationRequired) {
+    await orchestrator.transitionTaskDurable({
+      scope, persistence: atomicPersistence, missionId: atomicSnapshot.mission.id,
+      taskId: atomicRootTaskId, status: "VERIFYING",
+    });
+    const atomicVerificationId = `atomic-verification-${atomicRootTaskId}`;
+    const atomicEvidenceId = `atomic-evidence-${atomicRootTaskId}`;
+    await atomicPersistence.transaction(scope, async (tx) => {
+      await tx.create(scope, "VERIFICATION_REQUEST", atomicVerificationId, {
+        id: atomicVerificationId,
+        missionId: atomicSnapshot.mission.id,
+        taskId: atomicRootTaskId,
+        description: "Verify atomic mission task.",
+        criteria: [{ id: "atomic-required", description: "Result verified", expected: "PASS", required: true }],
+        preferredMethods: ["TEST"],
+        requiresEvidence: true,
+        createdAt: new Date().toISOString(),
+      });
+      await tx.create(scope, "EVIDENCE", atomicEvidenceId, {
+        id: atomicEvidenceId,
+        verificationRequestId: atomicVerificationId,
+        missionId: atomicSnapshot.mission.id,
+        taskId: atomicRootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Atomic task evidence",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+      await tx.create(scope, "VERIFICATION", atomicVerificationId, {
+        id: `atomic-result-${atomicVerificationId}`,
+        requestId: atomicVerificationId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: [],
+        failedCriteria: ["atomic-required"],
+        partialCriteria: [],
+        evidenceIds: [atomicEvidenceId],
+        summary: "Forged atomic PASSED result.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+    let atomicIncompleteDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence: atomicPersistence, missionId: atomicSnapshot.mission.id,
+        taskId: atomicRootTaskId, status: "COMPLETED",
+        verificationRequestId: atomicVerificationId,
+      });
+    } catch {
+      atomicIncompleteDenied = true;
+    }
+    if (!atomicIncompleteDenied) {
+      throw new Error("Atomic persistence path accepted a PASSED result with a failed required criterion.");
+    }
   }
 
   console.log("Durable mission creation contract: PASS");
