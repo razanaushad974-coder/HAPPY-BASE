@@ -144,6 +144,26 @@ async function main(): Promise<void> {
     expectResolved(result, "PROJECT", "project-happy");
   }
 
+  const explicitWalaTask = resolveContext(
+    {
+      activeProjectId: "project-happy",
+      activeMissionId: "mission-001",
+      activeTaskId: "task-001",
+    },
+    "yeh wala task complete karo",
+  );
+  expectResolved(explicitWalaTask, "TASK", "task-001");
+
+  const explicitDevanagariWalaProject = resolveContext(
+    {
+      activeProjectId: "project-happy",
+      activeMissionId: "mission-001",
+      activeTaskId: "task-001",
+    },
+    "यह वाला प्रोजेक्ट खोलो",
+  );
+  expectResolved(explicitDevanagariWalaProject, "PROJECT", "project-happy");
+
   const demonstrativeHindi = resolveContext(
     { activeProjectId: "project-happy" },
     "यही वाला खोलो",
