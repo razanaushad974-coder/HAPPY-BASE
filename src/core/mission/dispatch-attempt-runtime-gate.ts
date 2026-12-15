@@ -36,7 +36,7 @@ export type DispatchAttemptOutcome =
 
 export type DispatchAttemptRecordResult =
   | { readonly status: "RECORDED" | "ALREADY_RECORDED" }
-  | { readonly status: "STALE" | "EXPIRED" | "CONFLICT" | "DENIED" };
+  | { readonly status: "STALE" | "EXPIRED" | "CONFLICT" | "DENIED" | "RECONCILIATION_REQUIRED" | "TERMINAL" };
 
 export interface DispatchAttemptRuntimeBroker {
   /** Must atomically claim or take over only an expired pre-start attempt. */
@@ -141,7 +141,8 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   if (claim.status === "BUSY") return { status: "BUSY" };
   if (claim.status === "RECONCILIATION_ONLY") return { status: "RECONCILIATION_ONLY" };
   if (claim.status !== "ACQUIRED" ||
-      !isValidDispatchAttemptFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId })) {
+      !isValidDispatchAttemptFence(claim.fence, { outboxId: input.outboxId, ownerId: input.ownerId }) ||
+      Date.parse(claim.fence.expiresAt) <= Date.now()) {
     return { status: "DENIED" };
   }
 

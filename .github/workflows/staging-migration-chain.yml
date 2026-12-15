@@ -4,13 +4,21 @@ on:
   pull_request:
     branches:
       - platform/full-happy-audit-and-integration
+      - feat/dispatch-recovery-capability-runtime-contract
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
       - "supabase/drafts/**"
+      - "docs/security/model-b-immutable-attempt-epoch-transaction-design-2026-12-13.md"
+      - "src/tests/core/mission/model-b-recovery-capability-sql-contract.test.ts"
+      - "src/tests/core/mission/model-b-recovery-discovery-sql-contract.test.ts"
+      - "scripts/security/postgres-model-b-recovery-foundation-integration.sh"
+      - "scripts/security/postgres-model-b-recovery-rpc-integration.sh"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
+      - "scripts/security/supabase-local-mission-approval-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
@@ -52,6 +60,10 @@ jobs:
 
       - name: Validate migration generator shell syntax
         run: bash -n scripts/security/generate-staging-migration-chain.sh
+      - name: Validate atomic mission graph harness shell syntax
+        run: bash -n scripts/security/supabase-local-atomic-mission-graph-integration.sh
+      - name: Validate mission approval harness shell syntax
+        run: bash -n scripts/security/supabase-local-mission-approval-integration.sh
 
       - name: Generate three additive ledger migrations through Supabase CLI
         run: bash scripts/security/generate-staging-migration-chain.sh
@@ -64,6 +76,13 @@ jobs:
           supabase --version
           supabase config validate
 
+      - name: Disable unused local email catcher for database-only integration
+        run: |
+          # These integration harnesses create confirmed users through the local Auth admin API;
+          # no SMTP capture is needed. Avoid binding the runner-reserved Inbucket port 54324.
+          sed -i '/^\[local_smtp\]/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
+          grep -A2 '^\[local_smtp\]' supabase/config.toml
+
       - name: Start isolated local Supabase stack
         run: supabase start
 
@@ -75,6 +94,17 @@ jobs:
 
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
+ 
+      - name: Verify atomic mission graph RPCs with real local Supabase JWT
+        run: bash scripts/security/supabase-local-atomic-mission-graph-integration.sh
+
+      - name: Verify atomic mission founder approval with real local Supabase JWTs
+        run: bash scripts/security/supabase-local-mission-approval-integration.sh
+
+      - name: Apply and verify draft-only Model B recovery SQL on disposable PostgreSQL 17
+        run: |
+          eval "$(supabase status --output env)"
+          bash scripts/security/postgres-model-b-recovery-foundation-integration.sh
 
       - name: Show local migration history after clean replay
         run: supabase migration list

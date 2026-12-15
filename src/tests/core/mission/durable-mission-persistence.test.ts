@@ -1,6 +1,41 @@
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
+import type { AtomicMissionGraphPersistence } from "../../../core/mission/atomic-mission-graph-persistence";
+import type { Mission, MissionTask } from "../../../core/mission/types";
+
+class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter implements AtomicMissionGraphPersistence {
+  createGraphCalls = 0;
+  transitionCalls = 0;
+
+  async createMissionGraph(
+    scope: { organizationId: string; workspaceId: string; userId: string },
+    mission: Mission,
+    tasks: readonly MissionTask[],
+  ): Promise<void> {
+    this.createGraphCalls += 1;
+    await this.transaction(scope, async (tx) => {
+      await tx.create(scope, "MISSION", mission.id, mission);
+      for (const task of tasks) await tx.create(scope, "TASK", task.id, task);
+    });
+  }
+
+  async transitionMissionTask(
+    scope: { organizationId: string; workspaceId: string; userId: string },
+    input: {
+      missionId: string; taskId: string;
+      expectedMissionVersion: number; expectedTaskVersion: number;
+      nextMission: Mission; nextTask: MissionTask;
+      verificationRequestId?: string;
+    },
+  ): Promise<void> {
+    this.transitionCalls += 1;
+    await this.transaction(scope, async (tx) => {
+      await tx.update(scope, "TASK", input.taskId, input.expectedTaskVersion, input.nextTask);
+      await tx.update(scope, "MISSION", input.missionId, input.expectedMissionVersion, input.nextMission);
+    });
+  }
+}
 
 async function main(): Promise<void> {
   const reasoning = new ReasoningOrchestrator();
@@ -173,6 +208,25 @@ async function main(): Promise<void> {
     rollbackVerified = !(await persistence.get(scope, "MISSION", rollbackId));
   }
   if (!rollbackVerified) throw new Error("Transaction rollback left a partial mission record.");
+
+  const atomicPersistence = new AtomicTestPersistenceAdapter();
+  const atomicSnapshot = await orchestrator.createDurable(plan, scope, atomicPersistence);
+  if (atomicPersistence.createGraphCalls !== 1) {
+    throw new Error("Durable mission creation did not select the atomic graph persistence port.");
+  }
+  const atomicRootTaskId = atomicSnapshot.graph.roots[0];
+  if (!atomicRootTaskId) throw new Error("Atomic mission graph has no root task.");
+  await orchestrator.transitionTaskDurable({
+    scope, persistence: atomicPersistence, missionId: atomicSnapshot.mission.id,
+    taskId: atomicRootTaskId, status: "RUNNING",
+  });
+  if (atomicPersistence.transitionCalls !== 1) {
+    throw new Error("Durable task transition did not select the atomic mission transition port.");
+  }
+  const atomicTask = await atomicPersistence.get<{ status: string }>(scope, "TASK", atomicRootTaskId);
+  if (atomicTask?.data.status !== "RUNNING" || atomicTask.version !== 2) {
+    throw new Error("Atomic mission transition did not persist the expected task state.");
+  }
 
   console.log("Durable mission creation contract: PASS");
   console.log({

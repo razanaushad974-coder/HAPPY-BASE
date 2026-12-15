@@ -52,6 +52,23 @@ assert.throws(
   /Worker lease must be between/,
 );
 
+assert.throws(
+  () => createVercelPostgresHappyWorker({ runtime, tenantPersistence }),
+  /Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider\./,
+  "worker must fail closed when no dispatch provider is configured",
+);
+
+assert.throws(
+  () => createVercelPostgresHappyWorker({
+    runtime,
+    tenantPersistence,
+    executionEngine: {} as never,
+    provider,
+  }),
+  /Supply exactly one of HAPPY ExecutionEngine or an external idempotent provider\./,
+  "worker must reject ambiguous dual-provider configuration",
+);
+
 const worker = createVercelPostgresHappyWorker({
   runtime,
   tenantPersistence,

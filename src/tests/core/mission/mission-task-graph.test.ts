@@ -875,3 +875,22 @@ for (const malformedInput of malformedRecoveryInputs) {
     throw new Error("Recovery assessment accepted malformed or unknown persisted state.");
   }
 }
+
+
+const blockedRecoveryTasks = readySnapshot.graph.tasks.map((task, index) =>
+  index === 0 ? { ...task, status: "BLOCKED" as const } : task,
+);
+const blockedRecoveryMission = {
+  ...readySnapshot.mission,
+  status: "BLOCKED" as const,
+  blockedTaskIds: [readySnapshot.graph.tasks[0].id],
+};
+const unblocked = missionEngine.updateTaskStatus(
+  blockedRecoveryMission,
+  blockedRecoveryTasks,
+  readySnapshot.graph.tasks[0].id,
+  "READY",
+);
+if (unblocked.mission.status !== "READY" || unblocked.mission.blockedTaskIds.length !== 0) {
+  throw new Error("Unblocking the final blocked task did not restore mission READY state.");
+}

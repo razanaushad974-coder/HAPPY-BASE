@@ -11,6 +11,12 @@
 
 begin;
 
+-- Recovery SECURITY DEFINER functions execute as the fixed scheduler owner.
+-- Permit that owner to call the registry-owned principal verifier; this does
+-- not grant the worker LOGIN or API roles direct access to the verifier.
+grant execute on function private.happy_require_worker_principal(text)
+  to happy_worker_scheduler_rpc_owner;
+
 create table if not exists private.happy_dispatch_attempts (
   organization_id uuid not null,
   workspace_id uuid not null,
@@ -49,6 +55,175 @@ create table if not exists private.happy_dispatch_attempts (
       and outcome is not null and jsonb_typeof(outcome) = 'object')
   )
 );
+
+
+-- Immutable per-epoch identity ledger. The mutable head below is only the
+-- current pointer; recovery capabilities must reference this immutable row.
+create table if not exists private.happy_dispatch_attempt_epochs (
+  organization_id uuid not null,
+  workspace_id uuid not null,
+  user_id uuid not null,
+  outbox_id uuid not null,
+  mission_id text not null,
+  task_id text not null,
+  execution_request_id text not null,
+  attempt_id uuid not null,
+  epoch bigint not null check (epoch >= 1),
+  claim_token uuid not null,
+  owner_id text not null check (length(btrim(owner_id)) > 0),
+  original_lease_id uuid not null,
+  original_fencing_token bigint not null check (original_fencing_token >= 1),
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (organization_id, workspace_id, user_id, outbox_id, epoch),
+  unique (
+    organization_id, workspace_id, user_id, outbox_id,
+    mission_id, task_id, execution_request_id,
+    attempt_id, epoch, claim_token, owner_id,
+    original_lease_id, original_fencing_token
+  ),
+  foreign key (organization_id, workspace_id, user_id, outbox_id)
+    references public.happy_execution_dispatch_outbox
+      (organization_id, workspace_id, user_id, outbox_id)
+    on delete restrict
+);
+
+alter table private.happy_dispatch_attempt_epochs enable row level security;
+revoke all on private.happy_dispatch_attempt_epochs
+  from public, anon, authenticated, service_role, happy_worker_dispatch;
+
+drop policy if exists happy_worker_attempt_epochs_select
+  on private.happy_dispatch_attempt_epochs;
+create policy happy_worker_attempt_epochs_select
+  on private.happy_dispatch_attempt_epochs
+  for select to happy_worker_scheduler_rpc_owner
+  using (
+    private.happy_worker_tenant_scope_policy(
+      organization_id, workspace_id, user_id, 'CONTROL'
+    )
+  );
+grant select on private.happy_dispatch_attempt_epochs
+  to happy_worker_scheduler_rpc_owner;
+
+create or replace function private.happy_guard_dispatch_attempt_epoch()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $attempt_epoch_guard$
+begin
+  raise exception 'DISPATCH_ATTEMPT_EPOCH_LEDGER_APPEND_ONLY'
+    using errcode = '55000';
+end;
+$attempt_epoch_guard$;
+
+revoke all on function private.happy_guard_dispatch_attempt_epoch()
+  from public, anon, authenticated, service_role, happy_worker_dispatch;
+
+drop trigger if exists happy_dispatch_attempt_epoch_immutable
+  on private.happy_dispatch_attempt_epochs;
+create trigger happy_dispatch_attempt_epoch_immutable
+before update or delete on private.happy_dispatch_attempt_epochs
+for each row execute function private.happy_guard_dispatch_attempt_epoch();
+
+create or replace function private.happy_record_dispatch_attempt_epoch()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $record_attempt_epoch$
+declare
+  v_outbox public.happy_execution_dispatch_outbox%rowtype;
+begin
+  select * into v_outbox
+    from public.happy_execution_dispatch_outbox o
+   where o.organization_id = new.organization_id
+     and o.workspace_id = new.workspace_id
+     and o.user_id = new.user_id
+     and o.outbox_id = new.outbox_id;
+  if not found
+     or v_outbox.status is distinct from 'DISPATCHED'
+     or v_outbox.lease_id is null
+     or v_outbox.fencing_token is null then
+    raise exception 'DISPATCH_ATTEMPT_EPOCH_OUTBOX_BINDING_REQUIRED'
+      using errcode = '55000';
+  end if;
+
+  insert into private.happy_dispatch_attempt_epochs (
+    organization_id, workspace_id, user_id, outbox_id,
+    mission_id, task_id, execution_request_id,
+    attempt_id, epoch, claim_token, owner_id,
+    original_lease_id, original_fencing_token
+  ) values (
+    new.organization_id, new.workspace_id, new.user_id, new.outbox_id,
+    v_outbox.mission_id, v_outbox.task_id, v_outbox.execution_request_id,
+    new.attempt_id, new.epoch, new.claim_token, new.owner_id,
+    v_outbox.lease_id, v_outbox.fencing_token
+  ) on conflict (organization_id, workspace_id, user_id, outbox_id, epoch)
+    do nothing;
+
+  if not exists (
+    select 1 from private.happy_dispatch_attempt_epochs e
+     where e.organization_id = new.organization_id
+       and e.workspace_id = new.workspace_id
+       and e.user_id = new.user_id
+       and e.outbox_id = new.outbox_id
+       and e.attempt_id = new.attempt_id
+       and e.epoch = new.epoch
+       and e.claim_token = new.claim_token
+       and e.owner_id = new.owner_id
+       and e.original_lease_id = v_outbox.lease_id
+       and e.original_fencing_token = v_outbox.fencing_token
+  ) then
+    raise exception 'DISPATCH_ATTEMPT_EPOCH_IMMUTABLE_IDENTITY_CONFLICT'
+      using errcode = '55000';
+  end if;
+  return new;
+end;
+$record_attempt_epoch$;
+
+revoke all on function private.happy_record_dispatch_attempt_epoch()
+  from public, anon, authenticated, service_role, happy_worker_dispatch;
+
+drop trigger if exists happy_dispatch_attempt_epoch_insert
+  on private.happy_dispatch_attempts;
+create trigger happy_dispatch_attempt_epoch_insert
+after insert on private.happy_dispatch_attempts
+for each row execute function private.happy_record_dispatch_attempt_epoch();
+
+drop trigger if exists happy_dispatch_attempt_epoch_takeover
+  on private.happy_dispatch_attempts;
+create trigger happy_dispatch_attempt_epoch_takeover
+after update of attempt_id, epoch, claim_token, owner_id
+  on private.happy_dispatch_attempts
+for each row
+when (
+  new.attempt_id is distinct from old.attempt_id
+  or new.epoch is distinct from old.epoch
+  or new.claim_token is distinct from old.claim_token
+  or new.owner_id is distinct from old.owner_id
+)
+execute function private.happy_record_dispatch_attempt_epoch();
+
+-- Idempotent backfill for an isolated candidate replay where the head table
+-- may already contain rows from an earlier candidate revision.
+insert into private.happy_dispatch_attempt_epochs (
+  organization_id, workspace_id, user_id, outbox_id,
+  mission_id, task_id, execution_request_id,
+  attempt_id, epoch, claim_token, owner_id,
+  original_lease_id, original_fencing_token
+)
+select a.organization_id, a.workspace_id, a.user_id, a.outbox_id,
+       o.mission_id, o.task_id, o.execution_request_id,
+       a.attempt_id, a.epoch, a.claim_token, a.owner_id,
+       o.lease_id, o.fencing_token
+  from private.happy_dispatch_attempts a
+  join public.happy_execution_dispatch_outbox o
+    on o.organization_id = a.organization_id
+   and o.workspace_id = a.workspace_id
+   and o.user_id = a.user_id
+   and o.outbox_id = a.outbox_id
+ where o.status = 'DISPATCHED'
+on conflict (organization_id, workspace_id, user_id, outbox_id, epoch)
+do nothing;
 
 create index if not exists happy_dispatch_attempts_expiry_idx
   on private.happy_dispatch_attempts (expires_at)
@@ -622,7 +797,6 @@ grant execute on function private.happy_worker_record_dispatch_attempt_outcome(u
 do $assert_attempt_acl$
 declare
   v_allowed regprocedure[] := array[
-    'private.happy_require_worker_principal(text)'::regprocedure,
     'private.happy_worker_list_authorized_tenant_scopes()'::regprocedure,
     'private.happy_worker_claim_mission_task(uuid,uuid,uuid,uuid,text,text,text,integer)'::regprocedure,
     'private.happy_worker_enqueue_mission_dispatch(uuid,uuid,uuid,uuid,text,text,uuid,text,bigint,text,text,text,text,text,jsonb)'::regprocedure,
@@ -657,13 +831,53 @@ begin
        select 1 from unnest(v_allowed) allowed(proc)
         where not has_function_privilege('happy_worker_dispatch', allowed.proc::oid, 'EXECUTE')
      ) then
-    raise exception 'Worker dispatch RPC allowlist must be exactly 22 functions';
+    raise exception 'Worker dispatch RPC allowlist mismatch: actual=%, expected=%, unexpected=%, missing=%',
+      v_execute_count, cardinality(v_allowed),
+      (select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ',')
+         from pg_catalog.pg_proc p
+         join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+        where n.nspname='private'
+          and has_function_privilege('happy_worker_dispatch',p.oid,'EXECUTE')
+          and not (p.oid = any(v_allowed))),
+      (select string_agg(allowed.proc::text, ',')
+         from unnest(v_allowed) allowed(proc)
+        where not has_function_privilege('happy_worker_dispatch',allowed.proc::oid,'EXECUTE'));
   end if;
   if has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'SELECT')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'INSERT')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'UPDATE')
      or has_table_privilege('happy_worker_dispatch', 'private.happy_dispatch_attempts', 'DELETE') then
     raise exception 'Worker must not have direct dispatch attempt table privileges';
+  end if;
+  if not has_function_privilege('happy_worker_scheduler_rpc_owner',
+       'private.happy_require_worker_principal(text)', 'EXECUTE') then
+    raise exception 'Scheduler RPC owner cannot invoke the trusted worker principal verifier';
+  end if;
+  if has_function_privilege('happy_worker_dispatch',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('anon',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('authenticated',
+       'private.happy_require_worker_principal(text)', 'EXECUTE')
+     or has_function_privilege('service_role',
+       'private.happy_require_worker_principal(text)', 'EXECUTE') then
+    raise exception 'Trusted worker principal verifier effective ACL mismatch: worker_dispatch=%, anon=%, authenticated=%, service_role=%, scheduler_owner=%, memberships=%',
+      has_function_privilege('happy_worker_dispatch',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('anon',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('authenticated',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('service_role',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      has_function_privilege('happy_worker_scheduler_rpc_owner',
+        'private.happy_require_worker_principal(text)', 'EXECUTE'),
+      (select string_agg(member.rolname || '->' || parent.rolname, ',')
+         from pg_catalog.pg_auth_members m
+         join pg_catalog.pg_roles parent on parent.oid=m.roleid
+         join pg_catalog.pg_roles member on member.oid=m.member
+        where member.rolname in ('happy_worker_dispatch','anon','authenticated','service_role')
+          and parent.rolname in ('happy_worker_scheduler_rpc_owner','happy_worker_registry_owner'));
   end if;
   if has_function_privilege('anon', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')
      or has_function_privilege('authenticated', 'private.happy_worker_claim_dispatch_attempt(uuid,uuid,uuid,uuid,uuid,text,integer)', 'EXECUTE')

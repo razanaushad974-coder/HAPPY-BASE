@@ -28,6 +28,35 @@ async function main() {
   });
   assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
 
+  const reconciliationController = new AbortController();
+  let reconciliationSleeps = 0;
+  const reconciliation = await runDurableWorkerLoop({
+    signal: reconciliationController.signal,
+    idleDelayMilliseconds: 15,
+    runOne: async () => ({ status: "RECONCILIATION_REQUIRED", outboxId: "started-outbox" }),
+    sleep: async (milliseconds) => {
+      assert.equal(milliseconds, 15);
+      reconciliationSleeps += 1;
+      reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") assert.equal(reconciliation.reason, "ABORTED");
+  assert.equal(reconciliationSleeps, 1,
+    "reconciliation-only recovery records must be surfaced without hot-looping");
+
+  const recoveryFailure = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({ status: "RECOVERY_CLAIM_FAILED", outboxId: "outbox-1" }),
+    sleep: async () => { throw new Error("failure limit should stop before retry"); },
+  });
+  assert.equal(recoveryFailure.status, "STOPPED");
+  if (recoveryFailure.status === "STOPPED") {
+    assert.equal(recoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(recoveryFailure.lastFailure, "RECOVERY_CLAIM_FAILED");
+  }
+
   const backoffController = new AbortController();
   const backoffs: number[] = [];
   let failures = 0;
@@ -93,6 +122,28 @@ async function main() {
     tasksScanned: 1_000,
   });
   assert.equal(capacitySleeps, 0, "truncated scheduler scans must stop immediately for operator action");
+
+  const candidateCapacityController = new AbortController();
+  let candidateCapacitySleeps = 0;
+  const candidateCapacity = await runDurableWorkerLoop({
+    signal: candidateCapacityController.signal,
+    runOne: async () => ({
+      status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+      candidatesAttempted: 25,
+      candidatesAvailable: 87,
+    }),
+    sleep: async () => { candidateCapacitySleeps += 1; },
+  });
+  assert.deepEqual(candidateCapacity, {
+    status: "STOPPED",
+    reason: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 0,
+    candidatesAttempted: 25,
+    candidatesAvailable: 87,
+  });
+  assert.equal(candidateCapacitySleeps, 0,
+    "candidate scan truncation must stop for operator action instead of repeatedly rescanning the same backlog");
 
   const processedController = new AbortController();
   let processed = 0;

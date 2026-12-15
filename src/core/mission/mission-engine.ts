@@ -17,7 +17,7 @@ const ALLOWED_TASK_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   VERIFYING: ["COMPLETED", "FAILED", "BLOCKED", "CANCELLED"],
   COMPLETED: [],
   FAILED: [],
-  BLOCKED: [],
+  BLOCKED: ["READY"],
   CANCELLED: [],
 };
 
@@ -278,6 +278,12 @@ export class MissionEngine {
       )
     ) {
       missionStatus = "VERIFYING";
+    } else if (
+      mission.status === "BLOCKED" &&
+      failedTaskIds.length === 0 &&
+      blockedTaskIds.length === 0
+    ) {
+      missionStatus = "READY";
     }
 
     return {

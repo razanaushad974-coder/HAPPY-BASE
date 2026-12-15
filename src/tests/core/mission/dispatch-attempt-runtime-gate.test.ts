@@ -14,7 +14,7 @@ const fence: DispatchAttemptFence = Object.freeze({
   epoch: 1,
   claimToken: "secret-claim-token",
   ownerId: "worker-1",
-  expiresAt: "2026-12-12T12:05:00.000Z",
+  expiresAt: "2099-12-12T12:05:00.000Z",
 });
 
 async function run(): Promise<void> {
@@ -125,6 +125,23 @@ async function run(): Promise<void> {
   });
   assert(persistenceFailure.status === "OUTCOME_NOT_RECORDED",
     "failed outcome persistence must fail closed and explicitly forbid replay");
+
+  const callsBeforeExpiredClaim = providerCalls;
+  const expiredClaim: DispatchAttemptRuntimeBroker = {
+    ...broker,
+    async claim() {
+      return { status: "ACQUIRED", fence: { ...fence, expiresAt: "2000-01-01T00:00:00.000Z" } };
+    },
+  };
+  const expiredClaimResult = await runDispatchAttemptBehindStartBarrier({
+    broker: expiredClaim, outboxId: "outbox-1", ownerId: "worker-1", leaseMilliseconds: 30_000,
+    provider: { providerId: "test-provider", async dispatch() {
+      providerCalls += 1;
+      return { status: "ACKNOWLEDGED", outcome: {} };
+    } },
+  });
+  assert(expiredClaimResult.status === "DENIED" && providerCalls === callsBeforeExpiredClaim,
+    "expired attempt fence must be rejected before start-intent or provider execution");
 
   console.log("Dispatch attempt runtime start-barrier tests: PASS");
 }

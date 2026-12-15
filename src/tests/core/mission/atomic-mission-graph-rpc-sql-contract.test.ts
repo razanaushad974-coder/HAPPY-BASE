@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const sql = readFileSync(
+  "supabase/drafts/20261218_atomic_mission_graph_rpc_candidate.sql",
+  "utf8",
+);
+const acl = readFileSync(
+  "supabase/drafts/20261219_atomic_mission_graph_rpc_owner_privileges_candidate.sql",
+  "utf8",
+);
+const genericGuard = readFileSync(
+  "supabase/drafts/20261220_generic_tenant_record_mission_guard_candidate.sql",
+  "utf8",
+);
+
+// Design-only contract checks; these tests do not imply SQL deployment.
+assert.match(sql, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
+assert.match(sql, /create or replace function public\.happy_create_mission_graph/i);
+assert.match(sql, /create or replace function public\.happy_transition_mission_task_atomic/i);
+assert.match(sql, /private\.happy_current_authenticated_user_id\(\)/i);
+assert.match(sql, /public\.happy_lock_active_tenant_scope\(p_organization_id, p_workspace_id\)/i);
+assert.match(sql, /entity_type, record_id, version, data[\s\S]*'MISSION'[\s\S]*'TASK'/i);
+assert.match(sql, /jsonb_array_elements\(p_tasks\)/i);
+assert.match(sql, /MISSION_TASK_GRAPH_MISMATCH/i);
+assert.match(sql, /MISSION_DEPENDENCY_OUTSIDE_GRAPH/i);
+assert.match(sql, /MISSION_DEPENDENCY_CYCLE/i);
+assert.match(sql, /MISSION_APPROVAL_REQUIRED/i);
+assert.match(sql, /'WAITING_APPROVAL','READY'/i);
+assert.match(sql, /task->>'status' is distinct from 'PENDING'/i);
+assert.match(sql, /task->>'action' not in[\s\S]*'DB_TRANSACTION'/i);
+assert.match(sql, /nullif\(btrim\(p_mission->>'goal'\), ''\) is null/i);
+assert.match(sql, /nullif\(btrim\(task->>'action'\), ''\) is null/i);
+assert.match(sql, /requiresApproval[\s\S]*DB_INSERT[\s\S]*is not true/i);
+assert.match(sql, /dependentTaskIds[\s\S]*dependencyIds/i);
+assert.match(sql, /count\(distinct \(task->>'order'\)::integer\)/i);
+assert.match(sql, /completedTaskIds[\s\S]*jsonb_array_length\(p_mission->'completedTaskIds'\) <> 0/i);
+assert.match(sql, /rootTaskIds[\s\S]*MISSION_TASK_GRAPH_MISMATCH/i);
+assert.match(sql, /with recursive edges\(task_id, dependency_id\)/i);
+assert.match(sql, /for v_graph_task in/i);
+assert.match(sql, /MISSION_TASK_IMMUTABLE_FIELDS_CHANGED/i);
+assert.match(sql, /MISSION_IMMUTABLE_FIELDS_CHANGED/i);
+assert.match(sql, /MISSION_NOT_EXECUTABLE/i);
+assert.match(sql, /MISSION_DEPENDENCIES_NOT_COMPLETED/i);
+assert.match(sql, /MISSION_AGGREGATE_MISMATCH/i);
+assert.match(sql, /p_expected_mission_version is null or p_expected_task_version is null/i);
+assert.ok(sql.includes("v_mission.data->>'status' = 'BLOCKED'"));
+assert.ok(sql.includes("v_expected_mission_status := 'READY'"));
+assert.ok(sql.includes("jsonb_agg(record_id"));
+assert.ok(sql.includes("v_current_task_status = 'PENDING' and v_next_task_status in ('READY','RUNNING','BLOCKED','CANCELLED')"));
+assert.match(sql, /for update/i);
+assert.match(sql, /p_expected_mission_version/i);
+assert.match(sql, /p_expected_task_version/i);
+assert.match(sql, /VERSION_CONFLICT/i);
+assert.match(sql, /verificationRequired[\s\S]*PASSED_VERIFICATION_REQUIRED/i);
+assert.match(sql, /VERIFICATION_EVIDENCE_BINDING_MISMATCH/i);
+assert.match(sql, /update public\.happy_tenant_records[\s\S]*set data = p_next_task,[\s\S]*version = version \+ 1[\s\S]*entity_type = 'TASK'/i);
+assert.match(sql, /update public\.happy_tenant_records[\s\S]*set data = p_next_mission,[\s\S]*version = version \+ 1[\s\S]*entity_type = 'MISSION'/i);
+assert.match(sql, /revoke all on function public\.happy_create_mission_graph[\s\S]*from public, anon, authenticated, service_role/i);
+assert.match(sql, /revoke all on function public\.happy_transition_mission_task_atomic[\s\S]*from public, anon, authenticated, service_role/i);
+assert.doesNotMatch(sql, /grant execute on function public\.happy_(?:create_mission_graph|transition_mission_task_atomic)/i);
+assert.doesNotMatch(sql, /grant .* to service_role/i);
+
+assert.match(acl, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
+assert.match(acl, /happy_mission_graph_rpc_owner/i);
+assert.match(acl, /NOLOGIN[\s\S]*NOINHERIT[\s\S]*NOSUPERUSER/i);
+assert.match(acl, /alter function public\.happy_create_mission_graph[\s\S]*owner to happy_mission_graph_rpc_owner/i);
+assert.match(acl, /alter function public\.happy_transition_mission_task_atomic[\s\S]*owner to happy_mission_graph_rpc_owner/i);
+assert.match(acl, /grant execute on function public\.happy_create_mission_graph[\s\S]*to authenticated/i);
+assert.match(acl, /grant execute on function public\.happy_transition_mission_task_atomic[\s\S]*to authenticated/i);
+assert.match(acl, /from public, anon, authenticated, service_role/i);
+assert.match(acl, /has_function_privilege\('service_role'/i);
+assert.match(acl, /has_table_privilege\('authenticated',[\s\S]*'INSERT'/i);
+assert.match(acl, /revoke create on schema public from happy_mission_graph_rpc_owner/i);
+assert.match(acl, /grant update \(data, version, updated_at\)/i);
+assert.match(acl, /entity_type in \('MISSION','TASK','VERIFICATION_REQUEST','VERIFICATION','EVIDENCE'\)/i);
+assert.match(acl, /entity_type in \('MISSION','TASK'\)/i);
+assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'DELETE'/i);
+assert.match(acl, /has_table_privilege\('happy_mission_graph_rpc_owner',[\s\S]*'private\.organizations',[\s\S]*'SELECT'/i);
+
+assert.match(genericGuard, /STATUS: DESIGN ONLY[\s\S]*DO NOT APPLY TO HOSTED\/SHARED\/PRODUCTION/i);
+assert.match(genericGuard, /create or replace function public\.happy_create_tenant_record/i);
+assert.match(genericGuard, /create or replace function public\.happy_update_tenant_record/i);
+assert.match(genericGuard, /create or replace function public\.happy_delete_tenant_record/i);
+assert.equal((genericGuard.match(/MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC/g) || []).length, 3);
+
+console.log("Atomic mission graph RPC SQL + owner/ACL contract: PASS");

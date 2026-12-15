@@ -71,19 +71,31 @@ const session = {
           rows = [{ heartbeat_status: "RECORDED" }];
         } else if (sql.includes("happy_worker_record_dispatch_attempt_outcome(")) {
           rows = [{ ...outboxRow, status: "ACKNOWLEDGED", outcome: { provider: "provider-1" } }];
-        } else if (sql.includes("happy_worker_list_recoverable_dispatches(")) {
-          rows = [{ outbox_id: "outbox-1", mission_id: "mission-1", task_id: "task-1", available_at: "2026-11-22T00:08:00.000Z" }];
+        } else if (sql.includes("happy_worker_list_dispatch_recovery_candidates(")) {
+          rows = [{
+            candidate_status: "RECOVERY_CANDIDATE", outbox_id: "outbox-1",
+            mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
+            lease_id: "lease-1", fencing_token: "4",
+            attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
+            idempotency_key: "idem-1", payload_digest: "sha256:" + "a".repeat(64),
+            payload: {
+              id: "request-1", missionId: "mission-1", taskId: "task-1",
+              capability: "FILE", action: "READ", input: { path: "report.txt" },
+              requiresApproval: true, approved: true, risk: "HIGH",
+              createdAt: "2026-11-22T00:00:00.000Z",
+            },
+          }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
           rows = [{
-            claim_status: "ACQUIRED", outbox_id: "outbox-1", attempt_id: "attempt-2",
-            epoch: "2", claim_token: "claim-token-2", owner_id: "worker-instance-2",
-            expires_at: "2026-11-22T00:10:00.000Z", recovery_token: "one-time-secret-token",
+            recovery_status: "RECOVERED", outbox_id: "outbox-1", attempt_id: "attempt-2",
+            epoch: "2", claim_token: "claim-token-2", owner_id: "db-worker-login",
+            expires_at: "2026-11-22T00:10:00.000Z", recovery_capability: "a".repeat(64),
             capability_expires_at: "2026-11-22T00:09:00.000Z",
           }];
         } else if (sql.includes("happy_worker_mark_recovered_provider_start_intent(")) {
           rows = [{
             intent_status: "COMMITTED", outbox_id: "outbox-1", attempt_id: "attempt-2",
-            epoch: "2", claim_token: "claim-token-2", owner_id: "worker-instance-2",
+            epoch: "2", claim_token: "claim-token-2", owner_id: "db-worker-login",
             expires_at: "2026-11-22T00:10:00.000Z",
           }];
         } else if (sql.includes("happy_worker_heartbeat_recovered_dispatch_attempt(")) {
@@ -208,14 +220,22 @@ async function run() {
 
   const recoveryCandidates = await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
   assert(recoveryCandidates.length === 1 && recoveryCandidates[0].outboxId === "outbox-1" &&
+    recoveryCandidates[0].status === "RECOVERY_CANDIDATE" &&
+    recoveryCandidates[0].executionRequestId === "request-1" &&
+    recoveryCandidates[0].status === "RECOVERY_CANDIDATE" &&
+    recoveryCandidates[0].attemptEpoch === 1 &&
+    recoveryCandidates[0].request.id === "request-1" &&
+    recoveryCandidates[0].leaseId === "lease-1" &&
+    recoveryCandidates[0].fencingToken === 4 &&
     Object.isFrozen(recoveryCandidates) && Object.isFrozen(recoveryCandidates[0]),
     "recovery discovery must return a bounded immutable selector list");
 
   const recovered = await broker.recoverDispatchAttempt!({
-    tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-2", leaseMilliseconds: 30_000,
+    tenantScope, outboxId: "outbox-1", leaseMilliseconds: 30_000,
   });
-  assert(recovered.status === "ACQUIRED" && recovered.fence.epoch === 2 &&
-    recovered.capability.token === "one-time-secret-token" &&
+  assert(recovered.status === "RECOVERED" && recovered.fence.epoch === 2 &&
+    recovered.fence.ownerId === "db-worker-login" &&
+    recovered.capability.token === "a".repeat(64) &&
     recovered.capability.expiresAt === "2026-11-22T00:09:00.000Z",
     "recovery claim must return a new attempt fence and one-time capability");
 

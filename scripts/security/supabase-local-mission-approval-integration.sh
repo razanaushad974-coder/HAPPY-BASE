@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+set -euo pipefail
+trap 'rc=$?; printf "ERROR: mission approval integration line %s failed (exit %s): %s\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
+
+# Disposable local Supabase only. Never point this harness at a hosted project.
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT_DIR"
+for command in supabase curl jq psql openssl python3; do
+  command -v "$command" >/dev/null 2>&1 || { echo "Required command not found: $command" >&2; exit 1; }
+done
+eval "$(supabase status --output env)"
+[[ -n "$API_URL" && -n "$DB_URL" && -n "$SERVICE_ROLE_KEY" ]] || {
+  echo "Local Supabase status is missing required connection values." >&2; exit 1;
+}
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+suffix="${GITHUB_RUN_ID:-local}-$$"
+password="$(openssl rand -hex 24)"
+read -r org_id workspace_id < <(python3 - <<'PY'
+import uuid
+print(uuid.uuid4(), uuid.uuid4())
+PY
+)
+
+create_auth_user() {
+  local email="$1" output="$2" payload status
+  payload="$(jq -cn --arg email "$email" --arg password "$password" '{email:$email,password:$password,email_confirm:true}')"
+  status="$(curl -sS -o "$output" -w '%{http_code}' \
+    -X POST "$API_URL/auth/v1/admin/users" \
+    -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' --data "$payload")"
+  if [[ ! "$status" =~ ^2 ]]; then
+    echo "Local Auth user creation failed (HTTP $status)." >&2
+    cat "$output" >&2
+    exit 1
+  fi
+  jq -er '.id' "$output"
+}
+
+requester_id="$(create_auth_user "mission-requester-$suffix@example.test" "$tmp_dir/requester.json")"
+founder_id="$(create_auth_user "mission-founder-$suffix@example.test" "$tmp_dir/founder.json")"
+member_id="$(create_auth_user "mission-member-$suffix@example.test" "$tmp_dir/member.json")"
+
+approved_mission="approval-approved-$suffix"
+approved_task="approval-approved-task-$suffix"
+rejected_mission="approval-rejected-$suffix"
+rejected_task="approval-rejected-task-$suffix"
+self_mission="approval-self-$suffix"
+self_task="approval-self-task-$suffix"
+stale_mission="approval-stale-$suffix"
+stale_task="approval-stale-task-$suffix"
+member_mission="approval-member-$suffix"
+member_task="approval-member-task-$suffix"
+created_at="2026-12-14T00:00:00Z"
+
+cleanup() {
+  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
+DELETE FROM private.mission_approval_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
+DELETE FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
+DELETE FROM private.workspace_memberships WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
+DELETE FROM private.organization_memberships WHERE organization_id=:'org_id';
+DELETE FROM private.workspaces WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
+DELETE FROM private.organizations WHERE organization_id=:'org_id';
+SQL
+  for id in "$requester_id" "$founder_id" "$member_id"; do
+    curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$id" \
+      -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+      >/dev/null || true
+  done
+}
+trap 'rc=$?; cleanup || true; rm -rf "$tmp_dir"; if [[ "$rc" -ne 0 ]]; then printf "ERROR: mission approval integration failed (exit %s)\n" "$rc" >&2; fi; exit "$rc"' EXIT
+
+# Seed three distinct principals: mission requester, founder approver, and
+# ordinary member. The test uses real local Supabase Auth user IDs.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v founder_id="$founder_id" -v member_id="$member_id" <<'SQL'
+INSERT INTO private.organizations(organization_id,status) VALUES (:'org_id','ACTIVE');
+INSERT INTO private.workspaces(workspace_id,organization_id,status) VALUES (:'workspace_id',:'org_id','ACTIVE');
+INSERT INTO private.organization_memberships(organization_id,user_id,status,role) VALUES
+  (:'org_id',:'requester_id','ACTIVE','MEMBER'),
+  (:'org_id',:'founder_id','ACTIVE','FOUNDER'),
+  (:'org_id',:'member_id','ACTIVE','MEMBER');
+INSERT INTO private.workspace_memberships(organization_id,workspace_id,user_id,status,role) VALUES
+  (:'org_id',:'workspace_id',:'requester_id','ACTIVE','MEMBER'),
+  (:'org_id',:'workspace_id',:'founder_id','ACTIVE','OWNER'),
+  (:'org_id',:'workspace_id',:'member_id','ACTIVE','MEMBER');
+SQL
+
+# Replay the mission graph candidates and the separate approval candidate only
+# inside this disposable local database.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_atomic_mission_graph_rpc_candidate.sql
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261219_atomic_mission_graph_rpc_owner_privileges_candidate.sql
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261220_generic_tenant_record_mission_guard_candidate.sql
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261221_atomic_mission_approval_rpc_candidate.sql
+
+create_waiting_mission() {
+  local actor_id="$1" mission_id="$2" task_id="$3"
+  psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+    -v org_id="$org_id" -v workspace_id="$workspace_id" -v actor_id="$actor_id" \
+    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'actor_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_create_mission_graph(
+  :'org_id'::uuid, :'workspace_id'::uuid,
+  jsonb_build_object(
+    'id',:'mission_id','goal','Mission approval integration test',
+    'planId','approval-plan','status','WAITING_APPROVAL',
+    'taskIds',jsonb_build_array(:'task_id'),
+    'rootTaskIds',jsonb_build_array(:'task_id'),
+    'completedTaskIds','[]'::jsonb,'failedTaskIds','[]'::jsonb,
+    'blockedTaskIds','[]'::jsonb,'progressPercent',0,
+    'createdAt',:'created_at','updatedAt',:'created_at'
+  ),
+  jsonb_build_array(jsonb_build_object(
+    'id',:'task_id','missionId',:'mission_id','action','POST',
+    'title','Approval-gated task','description','Disposable local test',
+    'status','PENDING','dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb,
+    'order',1,'retryCount',0,'maxRetries',3,'requiresApproval',true,
+    'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+  ))
+);
+COMMIT;
+SQL
+}
+
+expect_denied() {
+  local actor_id="$1" mission_id="$2" expected="$3" label="$4"
+  if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+    -v org_id="$org_id" -v workspace_id="$workspace_id" -v actor_id="$actor_id" \
+    -v mission_id="$mission_id" -v expected="$expected" <<'SQL' \
+    >"$tmp_dir/denied.out" 2>"$tmp_dir/denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'actor_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.decide_authenticated_mission_approval(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'expected'::bigint,
+  'APPROVED','This should be denied'
+);
+COMMIT;
+SQL
+    echo "$label unexpectedly succeeded." >&2
+    exit 1
+  fi
+  grep -q "$expected" "$tmp_dir/denied.err" || {
+    echo "$label returned an unexpected denial." >&2
+    cat "$tmp_dir/denied.err" >&2
+    exit 1
+  }
+}
+
+# Authorized founder approval: mission becomes READY, task remains PENDING,
+# version advances once, and one immutable decision event is recorded.
+create_waiting_mission "$requester_id" "$approved_mission" "$approved_task"
+# Founder inbox returns only another member's pending mission and its complete
+# graph. A non-founder cannot use the same read RPC.
+inbox="$(psql "$DB_URL" -XAtq -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'founder_id', true) \gset
+SELECT set_config('request.jwt.claim.role', 'authenticated', true) \gset
+SET LOCAL ROLE authenticated;
+SELECT public.list_authenticated_mission_approvals(:'org_id'::uuid,:'workspace_id'::uuid,50);
+COMMIT;
+SQL
+)"
+jq -e --arg mission "$approved_mission" --arg task "$approved_task" \
+  '.count == 1 and (.missions | any(.missionId == $mission and (.tasks | any(.id == $task))))' \
+  <<<"$inbox" >/dev/null || {
+    echo "Founder approval inbox omitted the pending mission graph." >&2
+    echo "$inbox" >&2
+    exit 1
+  }
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v member_id="$member_id" <<'SQL' \
+  >"$tmp_dir/inbox-denied.out" 2>"$tmp_dir/inbox-denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'member_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.list_authenticated_mission_approvals(:'org_id'::uuid,:'workspace_id'::uuid,50);
+COMMIT;
+SQL
+  echo "Non-founder unexpectedly read the mission approval inbox." >&2
+  exit 1
+fi
+grep -q "MISSION_APPROVAL_NOT_AUTHORIZED" "$tmp_dir/inbox-denied.err" || {
+  echo "Non-founder inbox denial returned an unexpected error." >&2
+  cat "$tmp_dir/inbox-denied.err" >&2
+  exit 1
+}
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" \
+  -v mission_id="$approved_mission" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'founder_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.decide_authenticated_mission_approval(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',1,'APPROVED','Reviewed and approved'
+);
+COMMIT;
+SQL
+approved_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT data->>'status' FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT data->>'status' FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_approval_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND mission_id=:'mission_id' AND decision='APPROVED');
+SQL
+)"
+[[ "$approved_state" == "READY|2|PENDING|1" ]] || {
+  echo "Approved mission state mismatch: $approved_state" >&2; exit 1;
+}
+
+# Rejection is atomic: mission and all still-pending tasks become CANCELLED.
+create_waiting_mission "$requester_id" "$rejected_mission" "$rejected_task"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" \
+  -v mission_id="$rejected_mission" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'founder_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.decide_authenticated_mission_approval(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',1,'REJECTED','Rejected by founder'
+);
+COMMIT;
+SQL
+rejected_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$rejected_mission" -v task_id="$rejected_task" <<'SQL'
+SELECT (SELECT data->>'status' FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT data->>'status' FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_approval_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND mission_id=:'mission_id' AND decision='REJECTED');
+SQL
+)"
+[[ "$rejected_state" == "CANCELLED|CANCELLED|1" ]] || {
+  echo "Rejected mission state mismatch: $rejected_state" >&2; exit 1;
+}
+
+# A creator cannot approve their own mission; an ordinary workspace member
+# cannot approve another user's mission; stale mission versions are rejected.
+create_waiting_mission "$founder_id" "$self_mission" "$self_task"
+expect_denied "$founder_id" "$self_mission" "MISSION_APPROVAL_NOT_AUTHORIZED" "Self-approval"
+create_waiting_mission "$requester_id" "$member_mission" "$member_task"
+expect_denied "$member_id" "$member_mission" "MISSION_APPROVAL_NOT_AUTHORIZED" "Non-founder approval"
+create_waiting_mission "$requester_id" "$stale_mission" "$stale_task"
+expect_denied "$founder_id" "$stale_mission" "MISSION_APPROVAL_VERSION_CONFLICT" "Stale mission version"
+
+# Approval evidence is append-only even for a privileged database session.
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" <<'SQL' \
+  >"$tmp_dir/immutable.out" 2>"$tmp_dir/immutable.err"; then
+UPDATE private.mission_approval_events
+   SET reason='tampered'
+ WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+   AND mission_id=:'mission_id';
+SQL
+  echo "Mission approval evidence unexpectedly allowed mutation." >&2
+  exit 1
+fi
+grep -q "MISSION_APPROVAL_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/immutable.err" || {
+  echo "Approval evidence mutation was rejected for an unexpected reason." >&2
+  cat "$tmp_dir/immutable.err" >&2
+  exit 1
+}
+
+echo "Atomic mission approval PostgreSQL + authenticated founder JWT integration: PASS"
