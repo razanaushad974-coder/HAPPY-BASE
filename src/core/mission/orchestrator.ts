@@ -463,7 +463,7 @@ export class MissionOrchestrator {
           verificationRequest.data.id !== verificationRequestId ||
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
-          verification.data.requestId !== verificationRequestId ||
+          verification.data.requestId !== verificationRequestId
         ) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
       }
@@ -564,7 +564,7 @@ export class MissionOrchestrator {
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
-            verification.data.requestId !== verificationRequestId ||
+            verification.data.requestId !== verificationRequestId
           ) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
