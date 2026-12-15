@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   const task = {
     id: "task-1", missionId: "mission-1", action: "CALL" as const,
     title: "Task", description: "Task", status: "PENDING" as const,
-    dependencyIds: [], dependentTaskIds: [], order: 0, retryCount: 0,
+    dependencyIds: [], dependentTaskIds: [], order: 1, retryCount: 0,
     maxRetries: 3, requiresApproval: false, verificationRequired: false,
     createdAt: "2026-12-05T00:00:00.000Z", updatedAt: "2026-12-05T00:00:00.000Z",
   };
