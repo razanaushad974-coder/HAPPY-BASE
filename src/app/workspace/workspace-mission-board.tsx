@@ -88,9 +88,16 @@ export default function WorkspaceMissionBoard({
           <p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">DURABLE WORK</p>
           <h2 id="mission-board-heading" className="mt-2 text-lg font-semibold">Mission workspace</h2>
         </div>
-        <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-9 rounded-xl border border-white/10 px-3 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
-          {loading ? "Loading…" : "Refresh missions"}
-        </button>
+        <div className="flex items-center gap-2">
+          {activeMissionId || activeTaskId ? (
+            <button type="button" onClick={() => onSelectActiveContext(null, null)} className="h-9 rounded-xl border border-amber-200/20 px-3 text-xs font-semibold text-amber-100 hover:bg-amber-200/[0.06]">
+              Clear active context
+            </button>
+          ) : null}
+          <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-9 rounded-xl border border-white/10 px-3 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
+            {loading ? "Loading…" : "Refresh missions"}
+          </button>
+        </div>
       </div>
       <p role="status" aria-live="polite" className={`mt-3 text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
       <div className="mt-4 space-y-3">
