@@ -391,7 +391,7 @@ drop policy if exists happy_file_grant_consume_request_select on private.executi
 drop policy if exists happy_file_grant_consume_request_lock on private.execution_requests;
 drop policy if exists happy_file_grant_consume_grant_select on private.file_mutation_approval_grants;
 drop policy if exists happy_file_grant_consume_grant_update on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_consume_event_insert on private.file_mutation_approval_grants;
+drop policy if exists happy_file_grant_consume_event_insert on private.file_mutation_approval_events;
 create policy happy_file_grant_consume_org_select
   on private.organizations for select to happy_file_grant_consume_rpc_owner using (true);
 create policy happy_file_grant_consume_org_lock
