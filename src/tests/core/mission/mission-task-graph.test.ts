@@ -676,6 +676,8 @@ try {
         workspaceId: schedulerScope.workspaceId,
         userId: schedulerScope.userId,
         version: 1,
+        createdAt: orphanTask.createdAt,
+        updatedAt: orphanTask.updatedAt,
         data: orphanTask,
       } as TenantPersistedRecord<MissionTask>,
     ],
