@@ -162,6 +162,16 @@ if (readyPlan.status !== "READY") {
   throw new Error("Expected non-blocked ready plan.");
 }
 
+const readySnapshot = missions.create(readyPlan);
+const dagPlan = {
+  ...readyPlan,
+  steps: [
+    { ...readyPlan.steps[0], id: "dag-plan-root-a", order: 1, dependencies: [] },
+    { ...readyPlan.steps[1], id: "dag-plan-root-b", order: 2, dependencies: [] },
+    { ...readyPlan.steps[2], id: "dag-plan-child-a", order: 3, dependencies: ["dag-plan-root-a"] },
+  ],
+};
+
 const dagMission = missionEngine.createMission(dagPlan);
 if (dagMission.rootTaskIds.length !== 2) {
   throw new Error("MissionEngine collapsed independent DAG roots into a sequential chain.");
