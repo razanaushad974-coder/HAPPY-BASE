@@ -17,7 +17,7 @@ assert.match(route, /memory\.search\(\{ text: commandResult\.command\.normalized
 assert.match(route, /sensitiveMemory\.test\(item\.key\)/);
 assert.match(route, /opaqueCredential\.test\(item\.value\)/);
 assert.match(route, /new ReasoningOrchestrator\(\)\.createAIExecutionPlan/);
-assert.match(route, /const unresolvedQuestions = ambiguousReference/);
+assert.match(route, /resolveContext\(/);\nassert.match(route, /resolvedReferences: contextResolution\.resolvedReferences/);\nassert.match(route, /contextResolution\.requiresClarification/);\nassert.match(route, /status: "NEEDS_CLARIFICATION" as const/);\nassert.match(route, /nextAction: requiresClarification \? "CLARIFY_REFERENCE"/);
 assert.match(route, /executionStarted: false/);
 assert.doesNotMatch(route, /createDurable|decide_authenticated_mission_approval|runDurableWorkerLoop/);
 
