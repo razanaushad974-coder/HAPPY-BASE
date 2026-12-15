@@ -664,6 +664,52 @@ async function run(): Promise<void> {
   assert(reconciliationEvidenceCalls === 1,
     "provider reconciliation must append exactly one immutable evidence record");
 
+  // A timed-out provider promise may still resolve after the worker has
+  // persisted AMBIGUOUS. Its late response must not trigger a second outcome
+  // write or turn the already-ambiguous dispatch into an acknowledgement.
+  let lateProviderCalls = 0;
+  let lateOutcomeCalls = 0;
+  let lateOutcome: PersistedDispatchOutcome | undefined;
+  const lateProviderRun = await runNextDurableDispatch({
+    broker: {
+      async claimNextDispatch() { return { ...queuedOutbox, outboxId: "outbox-late-provider-1" }; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome(input) {
+        lateOutcomeCalls += 1;
+        lateOutcome = { status: input.status, outcome: { ...input.outcome } };
+        return { ...queuedOutbox, outboxId: "outbox-late-provider-1",
+          status: input.status, outcome: { ...input.outcome } };
+      },
+      async appendReconciliationEvidence() { return "unused"; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 5_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 1_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "late-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        lateProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 1_250));
+        return { kind: "ACKNOWLEDGED", provider: "late-provider",
+          providerRequestId: "late-provider-remote-1", response: { accepted: true } };
+      },
+    },
+  });
+  assert(lateProviderRun.status === "PROCESSED" &&
+    lateProviderRun.result.status === "RECORDED" &&
+    lateProviderRun.result.outcome === "AMBIGUOUS" &&
+    lateOutcome?.status === "AMBIGUOUS" &&
+    lateProviderCalls === 1 && lateOutcomeCalls === 1,
+  "provider timeout must persist one ambiguous outcome without trusting a late response");
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert(lateProviderCalls === 1 && lateOutcomeCalls === 1 &&
+    lateOutcome?.status === "AMBIGUOUS",
+  "late provider resolution must not overwrite or replay a timed-out dispatch");
+
   const emptyQueueResult = await runNextDurableDispatch({
     broker: {
       async claimNextDispatch() { return null; },
