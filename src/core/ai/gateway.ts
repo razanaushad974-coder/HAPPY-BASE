@@ -54,8 +54,12 @@ export class AIGateway {
   }
 
   defaultProvider(): AIProvider | undefined {
-    return (["GEMINI", "GROQ", "OPENAI", "ANTHROPIC"] as const)
-      .find((provider) => this.registry.isConnected(provider));
+    const primary = process.env.PRIMARY_AI_PROVIDER?.trim().toUpperCase();
+    const supported: readonly AIProvider[] = ["GEMINI", "GROQ", "OPENAI", "ANTHROPIC"];
+    if (primary && supported.includes(primary as AIProvider) && this.registry.isConnected(primary as AIProvider)) {
+      return primary as AIProvider;
+    }
+    return supported.find((provider) => this.registry.isConnected(provider));
   }
 
   async complete(request: AIRequest): Promise<AIResponse> {
