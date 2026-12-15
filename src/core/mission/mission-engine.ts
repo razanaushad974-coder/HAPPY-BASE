@@ -287,25 +287,27 @@ export class MissionEngine {
 
     if (failedTaskIds.length > 0) {
       missionStatus = "FAILED";
-    } else if (blockedTaskIds.length > 0) {
-      missionStatus = "BLOCKED";
+    } else if (
+      updatedTasks.some((task) => task.status === "RUNNING")
+    ) {
+      missionStatus = "RUNNING";
+    } else if (
+      updatedTasks.some((task) => task.status === "VERIFYING")
+    ) {
+      missionStatus = "VERIFYING";
     } else if (
       total > 0 &&
       completedTaskIds.length === total
     ) {
       missionStatus = "COMPLETED";
     } else if (
-      updatedTasks.some(
-        (task) => task.status === "RUNNING",
-      )
+      this.graphEngine.getReadyTasks(this.graphEngine.buildGraph(updatedTasks)).length > 0
     ) {
-      missionStatus = "RUNNING";
-    } else if (
-      updatedTasks.some(
-        (task) => task.status === "VERIFYING",
-      )
-    ) {
-      missionStatus = "VERIFYING";
+      // A blocked branch must not stop independent ready branches in a DAG.
+      // Keep the mission schedulable until no dependency-ready work remains.
+      missionStatus = "READY";
+    } else if (blockedTaskIds.length > 0) {
+      missionStatus = "BLOCKED";
     } else if (
       mission.status === "BLOCKED" &&
       failedTaskIds.length === 0 &&
