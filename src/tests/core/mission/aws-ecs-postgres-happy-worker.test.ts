@@ -39,6 +39,10 @@ async function main(): Promise<void> {
       recoveryDiscoveryCalls += 1;
       return [];
     },
+    async recoverDispatchAttempt() { throw new Error("No candidate should be claimed."); },
+    async markRecoveredProviderStartIntent() { throw new Error("No candidate should start."); },
+    async heartbeatRecoveredDispatchAttempt() { throw new Error("No candidate should heartbeat."); },
+    async recordRecoveredDispatchOutcome() { throw new Error("No candidate should record an outcome."); },
   } as unknown as WorkerDatabaseBroker;
   const runtime = {
     tenantPersistence: {},
