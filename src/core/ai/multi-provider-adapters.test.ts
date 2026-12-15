@@ -68,6 +68,28 @@ async function run(): Promise<void> {
   assert.equal(gatewayResult.provider, "GROQ");
   assert.equal(gatewayResult.content, "Gateway routed");
 
+  const previousPrimary = process.env.PRIMARY_AI_PROVIDER;
+  process.env.PRIMARY_AI_PROVIDER = "ANTHROPIC";
+  try {
+    const preferredGateway = new AIGateway({
+      groq: { apiKey: "preferred-test-groq", fetcher: async () => new Response(JSON.stringify({ choices: [{ message: { content: "Groq fallback" } }] }), { status: 200, headers: { "content-type": "application/json" } }) },
+      anthropic: { apiKey: "preferred-test-anthropic", fetcher: async () => new Response(JSON.stringify({ content: [{ type: "text", text: "Primary provider selected" }] }), { status: 200, headers: { "content-type": "application/json" } }) },
+    });
+    assert.equal(preferredGateway.defaultProvider(), "ANTHROPIC");
+    const preferredResult = await preferredGateway.complete({
+      mode: "UNDERSTAND",
+      messages: [{ role: "user", content: "Use primary" }],
+    });
+    assert.equal(preferredResult.provider, "ANTHROPIC");
+    assert.equal(preferredResult.content, "Primary provider selected");
+
+    process.env.PRIMARY_AI_PROVIDER = "OPENAI";
+    assert.equal(preferredGateway.defaultProvider(), "GROQ");
+  } finally {
+    if (previousPrimary === undefined) delete process.env.PRIMARY_AI_PROVIDER;
+    else process.env.PRIMARY_AI_PROVIDER = previousPrimary;
+  }
+
   const registry = new AIProviderRegistry({
     groqApiKey: "groq",
     openaiApiKey: "openai",
