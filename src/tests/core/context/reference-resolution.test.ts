@@ -116,6 +116,22 @@ async function main(): Promise<void> {
     expectResolved(result, "PROJECT", "project-happy");
   }
 
+  for (const [command, entityType, entityId] of [
+    ["ye mission continue karo", "MISSION", "mission-001"],
+    ["woh task complete karo", "TASK", "task-001"],
+    ["ये मिशन जारी रखो", "MISSION", "mission-001"],
+    ["यह टास्क पूरा करो", "TASK", "task-001"],
+  ] as const) {
+    const context = resolveContext(
+      {
+        activeMissionId: "mission-001",
+        activeTaskId: "task-001",
+      },
+      command,
+    );
+    expectResolved(context, entityType, entityId);
+  }
+
   for (const command of [
     "ise update karo",
     "isey update karo",
