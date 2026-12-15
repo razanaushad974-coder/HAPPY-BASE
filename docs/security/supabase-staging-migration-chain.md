@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** 27-migration ordered source chain for isolated local replay. Migrations 0023–0027 have been applied to the explicitly authorized isolated staging project; no production apply. Hosted migration-ledger version reconciliation is still required before using `supabase db push` against staging.
+**Status:** 31-migration ordered source chain for isolated local replay. Migrations 0028–0031 are additive security and worker-login changes; local clean replay and checksum validation are required before any hosted consideration. Migrations 0023–0027 have been applied to the explicitly authorized isolated staging project; no production apply. Hosted migration-ledger version reconciliation is still required before using `supabase db push` against staging.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
@@ -36,6 +36,10 @@
 | 25 | `20261208190000_0025_worker_execution_capability_allowlist.sql` | `20261208_worker_execution_capability_allowlist_candidate.sql` |
 | 26 | `20261208200000_0026_worker_dispatch_rpc_grants.sql` | `direct exact-RPC role provisioning` |
 | 27 | `20261208210000_0027_authenticated_tenant_record_reads.sql` | `authenticated Workspace memory read RPCs` |
+| 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `live tenant-membership recheck in authenticated request resolver` |
+| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `deny generic creation of verification, evidence, approval, and audit records` |
+| 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `deny generic update/delete of system-owned records` |
+| 31 | `20261211101627_0031_worker_login_role.sql` | `dedicated NOLOGIN worker principal with restricted dispatch-role inheritance` |
 
 ## Explicit exclusions
 
@@ -54,6 +58,10 @@
 - Migration 0025 orders the execution-capability allowlist helper and claim-RPC enforcement before dispatch activation.
 - Migration 0026 provisions a NOLOGIN dispatch role with exact CONTROL, VERIFY, and PERSIST RPC grants, no direct table privileges, and no owner-role memberships. It must pass local PostgreSQL 17 replay before hosted staging apply; LOGIN and secret provisioning remain operator-controlled.
 - Migration 0027 adds authenticated-only tenant record read RPCs, owned by `happy_tenant_scope_rpc_owner`; `anon` and `service_role` are denied and direct `anon` table SELECT remains denied. It has been applied to isolated staging and verified through catalog checks plus rollback-only negative membership tests.
+- Migration 0028 rechecks live organization/workspace membership when resolving authenticated execution requests; this is an additive local-replay candidate and does not authorize bypassing the hosted migration-ledger reconciliation gate.
+- Migrations 0029–0030 prevent generic tenant-record RPCs from creating, updating, or deleting system-owned verification, evidence, approval, and audit records; dedicated trusted workflows remain required for those record types.
+- Migration 0031 creates the dedicated `happy_worker_staging_ai` principal as NOLOGIN and grants only inherited membership in the restricted NOLOGIN dispatch role (INHERIT true, SET ROLE false, ADMIN false). It does not provision a password, activate LOGIN, register a worker principal, or establish tenant grants.
+- Migrations 0028–0031 are included in the 31-file source chain and must pass empty-database PostgreSQL 17 replay, ACL/owner assertions, and real Auth JWT tenant-isolation tests before any hosted staging apply.
 - **Hosted migration-ledger caveat:** the Supabase MCP `apply_migration` operation records server-generated version timestamps and migration names, while the checked-in CLI migration files retain their source timestamps. The hosted ledger versions therefore do not currently match the source filenames one-to-one. Do not run `supabase db push` against this hosted staging project until the source-to-hosted migration history has been reconciled using the supported Supabase migration repair workflow. The committed source chain remains clean-replayable locally; that is separate from remote CLI synchronization.
 - Real Supabase Auth JWT tenant-isolation tests now pass on the disposable local Supabase stack (migration replay run #15). Hosted Supabase JWT validation and hosted worker LOGIN/pooler `session_user` identity verification remain outstanding.
 - This generator itself does not link to or mutate a remote project. Hosted staging application is tracked separately in `docs/security/staging-activation-evidence.md`.

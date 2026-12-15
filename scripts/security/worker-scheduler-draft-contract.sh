@@ -144,6 +144,20 @@ if grep -Eiq 'grant (select|insert|update|delete|all) on (all )?tables' "$GRANT_
   exit 1
 fi
 
+# Assert the exact 64-character lowercase SHA-256 checks in task claim.
+claim_sql=$(awk -v fn="happy_worker_claim_mission_task" '
+  index($0, "create or replace function private." fn "(") > 0 { inside=1 }
+  inside { print }
+  inside && index($0, "$claim$;") > 0 { exit }
+' "$SQL_FILE")
+grep -Fq "and r.input_digest ~ '^[0-9a-f]{64}$'" <<< "$claim_sql" || {
+  echo "Task claim input digest predicate is missing or malformed." >&2
+  exit 1
+}
+grep -Fq "and r.envelope_digest ~ '^[0-9a-f]{64}$'" <<< "$claim_sql" || {
+  echo "Task claim envelope digest predicate is missing or malformed." >&2
+  exit 1
+}
 echo "PASS: eight worker scheduler RPC drafts are tenant-bound, human-JWT independent, SECURITY DEFINER, and have only a separate capability-scoped grant candidate."
 
 # Bind the grant candidate to the exact SQL function signatures. Name-only
