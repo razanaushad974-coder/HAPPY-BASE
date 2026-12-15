@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 import { MissionOrchestrator } from "@/core/mission/orchestrator";
+import { assessPersistedMissionRecovery } from "@/core/mission/persisted-recovery-assessment";
 import type { ExecutionPlan, PlanStep, PlanStepAction, PlanRisk } from "@/core/reasoning/types";
 import { PlanningEngine } from "@/core/reasoning/planning-engine";
 
@@ -47,9 +48,10 @@ export async function GET(request: NextRequest) {
     const workspaceId = request.nextUrl.searchParams.get("workspaceId") ?? "";
     const view = request.nextUrl.searchParams.get("view") ?? "mine";
     if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(workspaceId) ||
-        (view !== "mine" && view !== "approvals") ||
+        (view !== "mine" && view !== "approvals" && view !== "recovery") ||
+        (view === "recovery" && !UUID_PATTERN.test(request.nextUrl.searchParams.get("missionId") ?? "")) ||
         [...request.nextUrl.searchParams.keys()].some((key) =>
-          key !== "organizationId" && key !== "workspaceId" && key !== "view"
+          key !== "organizationId" && key !== "workspaceId" && key !== "view" && key !== "missionId"
         )) {
       return response(400, { status: "INVALID_TENANT_SELECTION" });
     }
@@ -115,6 +117,21 @@ export async function GET(request: NextRequest) {
     const persistence = new SupabaseTenantPersistenceAdapter(
       supabase as unknown as SupabaseTenantPersistenceClient,
     );
+
+    if (view === "recovery") {
+      const missionId = request.nextUrl.searchParams.get("missionId")!;
+      const recovery = await assessPersistedMissionRecovery(scope, missionId, persistence);
+      return response(200, {
+        status: "MISSION_RECOVERY_ASSESSED",
+        tenant: {
+          organizationId: scope.organizationId,
+          workspaceId: scope.workspaceId,
+          userId: scope.userId,
+        },
+        recovery,
+        generatedAt: new Date().toISOString(),
+      });
+    }
 
     const [missionRecords, taskRecords] = await Promise.all([
       persistence.list<Mission>(scope, { entityType: "MISSION", limit: MAX_MISSIONS }),
