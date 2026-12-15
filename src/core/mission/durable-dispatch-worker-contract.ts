@@ -836,9 +836,17 @@ export async function runNextRecoveredDispatch(input: {
       candidate.request.risk !== "HIGH" ||
       typeof candidate.request.createdAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.request.createdAt)) ||
-      !("input" in candidate.request) ||
-      createExecutionPayloadDigest(candidate.request) !== candidate.payloadDigest) {
+      !("input" in candidate.request)) {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  }
+  let candidatePayloadDigest: string;
+  try {
+    candidatePayloadDigest = createExecutionPayloadDigest(candidate.request);
+  } catch {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+  }
+  if (candidatePayloadDigest !== candidate.payloadDigest) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
 
   let recoveryNow: number;
