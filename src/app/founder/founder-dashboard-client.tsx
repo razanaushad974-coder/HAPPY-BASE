@@ -45,6 +45,23 @@ type MissionApprovalInbox = {
   hasMore: boolean;
 };
 
+type MissionRecoverySnapshot = {
+  missionId: string;
+  assessments: Array<{
+    missionId: string;
+    taskId: string;
+    disposition: string;
+    reason: string;
+    executionId?: string;
+  }>;
+  evidenceByTask: Record<string, Array<{
+    evidenceId: string;
+    observationStatus: string;
+    observedAt: string;
+    providerId: string;
+  }>>;
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default function FounderDashboardClient({ userId }: { userId: string }) {
@@ -65,6 +82,9 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [approvalReasons, setApprovalReasons] = useState<Record<string, string>>({});
   const [approvalBusyId, setApprovalBusyId] = useState("");
   const [approvalError, setApprovalError] = useState(false);
+  const [recoveryByMission, setRecoveryByMission] = useState<Record<string, MissionRecoverySnapshot>>({});
+  const [recoveryLoadingId, setRecoveryLoadingId] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useState("Recovery status is read-only and is assessed only when requested.");
 
   async function bootstrapTenant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -224,6 +244,47 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       setApprovalInboxMessage("Approval service could not be reached. Verify the inbox before retrying.");
     } finally {
       setApprovalBusyId("");
+    }
+  }
+
+  async function loadMissionRecovery(missionId: string) {
+    const identity = snapshot?.identity;
+    if (!identity) return;
+    setRecoveryLoadingId(missionId);
+    setRecoveryMessage("Reading persisted mission/task/execution state under your verified tenant scope…");
+    try {
+      const query = new URLSearchParams({
+        organizationId: identity.organizationId,
+        workspaceId: identity.workspaceId,
+        view: "recovery",
+        missionId,
+      });
+      const response = await fetch(`/api/workspace/missions?${query.toString()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const payload = await response.json() as { status?: string; recovery?: MissionRecoverySnapshot };
+      if (!response.ok || payload.status !== "MISSION_RECOVERY_ASSESSED" ||
+          !payload.recovery || payload.recovery.missionId !== missionId ||
+          !Array.isArray(payload.recovery.assessments)) {
+        setRecoveryMessage(
+          payload.status === "DURABLE_MISSION_GRAPH_INCONSISTENT"
+            ? "Persisted mission/task graph is inconsistent. Recovery is blocked pending review."
+            : "Recovery assessment could not be verified. No task was retried or changed.",
+        );
+        return;
+      }
+      setRecoveryByMission((current) => ({ ...current, [missionId]: payload.recovery! }));
+      const needsAttention = payload.recovery.assessments.filter((item) =>
+        item.disposition !== "NO_RECOVERY_REQUIRED"
+      ).length;
+      setRecoveryMessage(needsAttention
+        ? `${needsAttention} task(s) require recovery, reconciliation, verification, or founder review. No automatic retry was performed.`
+        : "No active task recovery is currently required. Assessment is read-only.");
+    } catch {
+      setRecoveryMessage("Recovery assessment service could not be reached. No task was retried or changed.");
+    } finally {
+      setRecoveryLoadingId("");
     }
   }
 
@@ -471,11 +532,41 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                       </div>
                       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-cyan-300" style={{ width: `${mission.progressPercent}%` }} /></div>
                       <p className="mt-2 text-[10px] text-slate-500">{mission.progressPercent}% · Updated {new Date(mission.updatedAt).toLocaleString()}</p>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={recoveryLoadingId !== ""}
+                          onClick={() => void loadMissionRecovery(mission.id)}
+                          className="h-8 rounded-lg border border-cyan-300/25 px-3 text-[10px] font-semibold text-cyan-100 hover:border-cyan-300/50 disabled:opacity-40"
+                        >{recoveryLoadingId === mission.id ? "Assessing…" : "Assess recovery"}</button>
+                        {recoveryByMission[mission.id] ? (
+                          <span className="text-[10px] text-slate-400">
+                            {recoveryByMission[mission.id].assessments.filter((item) => item.disposition !== "NO_RECOVERY_REQUIRED").length} item(s) need attention
+                          </span>
+                        ) : null}
+                      </div>
+                      {recoveryByMission[mission.id] ? (
+                        <div className="mt-3 rounded-lg border border-white/[0.07] bg-black/20 p-3">
+                          <p className="text-[10px] font-semibold tracking-wide text-cyan-100">READ-ONLY RECOVERY ASSESSMENT</p>
+                          <div className="mt-2 space-y-2">
+                            {recoveryByMission[mission.id].assessments.map((assessment) => (
+                              <div key={assessment.taskId} className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                                <span className="font-mono text-slate-400">{assessment.taskId}</span>
+                                <span className={assessment.disposition === "NO_RECOVERY_REQUIRED" ? "text-emerald-200" : "text-amber-200"}>
+                                  {assessment.disposition.replaceAll("_", " ")} · {assessment.reason.replaceAll("_", " ")}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="mt-2 text-[10px] leading-5 text-slate-500">This assessment never retries, dispatches, approves, or mutates a task. Provider evidence is shown only when a verified durable outbox binding is available.</p>
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
               ) : <p className="mt-4 text-sm text-slate-500">No persisted missions are recorded in this verified workspace yet.</p>}
             </article>
+            <p role="status" aria-live="polite" className="text-[10px] leading-5 text-slate-400">{recoveryMessage}</p>
             <p className="text-[10px] leading-5 text-slate-500">Counts reflect the authenticated user’s visible records in this exact organization/workspace scope. They are not organization-wide totals unless records are stored under this founder principal.</p>
           </section>
         ) : null}
