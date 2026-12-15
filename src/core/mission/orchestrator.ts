@@ -149,6 +149,16 @@ export function assertSchedulerTenantSnapshotIntegrity(
     if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
     }
+    // Reuse the canonical graph validator here as well as during graph
+    // construction. Otherwise a cyclic or semantically malformed persisted
+    // graph can remain permanently unschedulable while appearing merely idle.
+    const graphValidation = new TaskGraphEngine().validate(missionTasks);
+    if (!graphValidation.valid) {
+      throw new TenantPersistenceError(
+        "INVALID_RECORD_DATA",
+        "Scheduler received an invalid mission task graph: " + graphValidation.errors.join(" | "),
+      );
+    }
   }
 }
 
