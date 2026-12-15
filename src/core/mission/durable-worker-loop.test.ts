@@ -28,6 +28,20 @@ async function main() {
   });
   assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
 
+  const defaultSleepController = new AbortController();
+  const defaultSleepResultPromise = runDurableWorkerLoop({
+    signal: defaultSleepController.signal,
+    idleDelayMilliseconds: 60_000,
+    runOne: async () => ({ status: "NO_PENDING_DISPATCH" }),
+  });
+  setTimeout(() => defaultSleepController.abort(), 0);
+  const defaultSleepResult = await defaultSleepResultPromise;
+  assert.equal(defaultSleepResult.status, "STOPPED");
+  if (defaultSleepResult.status === "STOPPED") {
+    assert.equal(defaultSleepResult.reason, "ABORTED",
+      "default polling sleep must wake promptly when graceful shutdown is requested");
+  }
+
   const reconciliationController = new AbortController();
   let reconciliationSleeps = 0;
   const reconciliation = await runDurableWorkerLoop({
