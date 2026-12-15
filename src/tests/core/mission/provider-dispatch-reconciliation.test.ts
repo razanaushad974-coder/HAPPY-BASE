@@ -65,6 +65,14 @@ async function main(): Promise<void> {
   }, store);
   assert(lookupFailure.status === "RECONCILIATION_REQUIRED", "lookup failure must remain unresolved");
 
+  const lookupTimeout = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() { return await new Promise<never>(() => {}); },
+  }, store, "2026-11-21T10:00:00.000Z", 5);
+  assert(lookupTimeout.status === "RECONCILIATION_REQUIRED" &&
+    lookupTimeout.reason === "PROVIDER_STATUS_LOOKUP_TIMEOUT",
+  "a hung provider status lookup must be bounded and remain reconciliation-only");
+
   const persistenceFailure = await reconcileProviderDispatch(target, succeeded, {
     async append() { throw new Error("storage unavailable"); },
   });
