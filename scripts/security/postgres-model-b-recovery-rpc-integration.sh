@@ -43,7 +43,7 @@ update private.organizations set status='ACTIVE' where organization_id=:'org';
 update private.workspaces set status='ACTIVE' where workspace_id=:'workspace';
 update private.organization_memberships set status='ACTIVE' where organization_id=:'org' and user_id=:'user';
 update private.workspace_memberships set status='ACTIVE' where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user';
-update private.happy_worker_principal_registry set db_login_role='happy_worker_staging_ai',enabled=true,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal';
+update private.happy_worker_principal_registry set db_login_role='happy_worker_staging_ai',enabled=true,activated_at=coalesce(activated_at,clock_timestamp()),revoked_at=null,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal';
 update private.happy_worker_tenant_grants set enabled=true,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal' and organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user';
 update public.happy_tenant_records set data=jsonb_set(data,'{status}','"RUNNING"'::jsonb,false),version=version+1,updated_at=clock_timestamp()
  where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user' and entity_type='MISSION' and record_id=:'mission';
