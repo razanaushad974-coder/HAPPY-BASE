@@ -146,6 +146,38 @@ async function main() {
     "worker must recover pending outbox work first, then discover a new ready mission task",
   );
 
+  const ineligibleController = new AbortController();
+  const ineligibleVisited: string[] = [];
+  const ineligibleScan = await runVercelHappyWorkerProcess({
+    signal: ineligibleController.signal,
+    worker: {
+      async runOnePendingDispatch(scope) {
+        ineligibleVisited.push(`pending:${scope.organizationId}`);
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+      async runOneReadyTask(scope) {
+        ineligibleVisited.push(`ready:${scope.organizationId}`);
+        if (scope.organizationId === "org-a") {
+          return { status: "NO_ELIGIBLE_AI_TASK" };
+        }
+        ineligibleController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: "tenant-b-ready-task",
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { throw new Error("tenant B work must not be hidden by tenant A's ineligible tasks"); },
+  });
+  assert.equal(ineligibleScan.status, "STOPPED");
+  assert.deepEqual(
+    ineligibleVisited,
+    ["pending:org-a", "ready:org-a", "pending:org-b", "ready:org-b"],
+    "NO_ELIGIBLE_AI_TASK for one tenant must not starve ready work in later authorized tenants",
+  );
+
   const idleController = new AbortController();
   let idleSleeps = 0;
   const idle = await runVercelHappyWorkerProcess({

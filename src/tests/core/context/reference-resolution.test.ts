@@ -174,6 +174,58 @@ async function main(): Promise<void> {
   );
 
   // ==================================================
+  // HINDI / HINGLISH EXPLICIT REFERENCES
+  // ==================================================
+  const hindiProject = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeProjectId: "project-happy" },
+    "ye project update karo",
+  );
+  expectResolved(hindiProject, "PROJECT", "project-happy");
+
+  const hindiMission = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeMissionId: "mission-001" },
+    "woh mission continue karo",
+  );
+  expectResolved(hindiMission, "MISSION", "mission-001");
+
+  const hindiTask = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeTaskId: "task-001" },
+    "ye task complete karo",
+  );
+  expectResolved(hindiTask, "TASK", "task-001");
+
+  const hindiUnknown = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a" },
+    "woh wala kholo",
+  );
+  assert(
+    hindiUnknown.requiresClarification,
+    "Hindi demonstrative without active context must require clarification.",
+  );
+
+  const selectedTaskContext = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "isko update karo",
+  );
+  expectResolved(selectedTaskContext, "TASK", "task-selected");
+
+  const explicitParentMission = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "woh mission update karo",
+  );
+  expectResolved(explicitParentMission, "MISSION", "mission-parent");
+
+  // ==================================================
   // OUTPUT
   // ==================================================
 

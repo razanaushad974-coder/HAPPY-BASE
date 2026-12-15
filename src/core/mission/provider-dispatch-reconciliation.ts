@@ -58,6 +58,7 @@ export async function reconcileProviderDispatch(
   provider: ProviderStatusReader,
   evidenceStore: ProviderReconciliationEvidenceStore,
   observedAt = new Date().toISOString(),
+  lookupTimeoutMilliseconds = 30_000,
 ): Promise<ReconciliationResult> {
   if (
     !target || typeof target !== "object" ||
@@ -72,6 +73,8 @@ export async function reconcileProviderDispatch(
     typeof evidenceStore.append !== "function" ||
     !isNonEmptyString(observedAt) ||
     !Number.isFinite(Date.parse(observedAt)) ||
+    !Number.isSafeInteger(lookupTimeoutMilliseconds) ||
+    lookupTimeoutMilliseconds < 1 || lookupTimeoutMilliseconds > 300_000 ||
     (target.originalOutcome !== "AMBIGUOUS" &&
       target.originalOutcome !== "RECONCILIATION_REQUIRED")
   ) {
@@ -82,10 +85,26 @@ export async function reconcileProviderDispatch(
   }
 
   let observation: ProviderReconciliationObservation;
+  let lookupTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    observation = await provider.lookupByIdempotencyKey(target.idempotencyKey);
-  } catch {
-    return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_STATUS_LOOKUP_FAILED" };
+    const timeout = new Promise<never>((_resolve, reject) => {
+      lookupTimeout = setTimeout(
+        () => reject(new Error("PROVIDER_STATUS_LOOKUP_TIMEOUT")),
+        lookupTimeoutMilliseconds,
+      );
+    });
+    observation = await Promise.race([
+      provider.lookupByIdempotencyKey(target.idempotencyKey),
+      timeout,
+    ]);
+  } catch (error) {
+    const timedOut = error instanceof Error && error.message === "PROVIDER_STATUS_LOOKUP_TIMEOUT";
+    return {
+      status: "RECONCILIATION_REQUIRED",
+      reason: timedOut ? "PROVIDER_STATUS_LOOKUP_TIMEOUT" : "PROVIDER_STATUS_LOOKUP_FAILED",
+    };
+  } finally {
+    if (lookupTimeout) clearTimeout(lookupTimeout);
   }
 
   if (!observation || typeof observation !== "object" || typeof observation.status !== "string") {
