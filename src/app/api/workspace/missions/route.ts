@@ -189,6 +189,12 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.includes("INVALID_TENANT_SCOPE")) return response(403, { status: "TENANT_ACCESS_DENIED" });
+    if (message === "MISSION_RECOVERY_MISSION_NOT_FOUND") {
+      return response(404, { status: "MISSION_RECOVERY_MISSION_NOT_FOUND" });
+    }
+    if (message.startsWith("MISSION_RECOVERY_")) {
+      return response(503, { status: "MISSION_RECOVERY_ASSESSMENT_FAILED", reason: message });
+    }
     if (message.includes("RECORD_NOT_FOUND") || message.includes("INCOMPLETE")) {
       return response(503, { status: "DURABLE_MISSION_GRAPH_INCONSISTENT" });
     }
