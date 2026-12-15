@@ -35,7 +35,10 @@ print(urlunsplit((u.scheme or "postgresql","happy_worker_staging_ai:"+quote(sys.
 PY
 )"
 worker_sql() { psql "$worker_url" -X -v ON_ERROR_STOP=1 "$@"; }
-[[ "$(worker_sql -Atc 'select session_user')" == "happy_worker_staging_ai" ]] || { echo "Wrong worker session_user" >&2; exit 1; }
+worker_identity="$(worker_sql -At -F '|' -c "select session_user::text,current_user::text,pg_catalog.pg_has_role(session_user,'happy_worker_dispatch','USAGE')::text,pg_catalog.pg_has_role(session_user,'happy_worker_dispatch','SET')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','SELECT')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','UPDATE')::text")"
+[[ "$worker_identity" == "happy_worker_staging_ai|happy_worker_staging_ai|true|false|false|false" ]] || {
+  echo "Worker LOGIN inherited privilege boundary mismatch: $worker_identity" >&2; exit 1;
+}
 
 local_sql -v principal="$principal" -v org="$org" -v workspace="$workspace" \
   -v user="$user" -v mission="$mission" -v task="$task" -v request="$request" -v outbox="$outbox" <<'SQL'
