@@ -68,7 +68,9 @@ async function run(): Promise<void> {
   assert.equal(gatewayResult.provider, "GROQ");
   assert.equal(gatewayResult.content, "Gateway routed");
 
-  const previousPrimary = process.env.PRIMARY_AI_PROVIDER;
+  const providerEnvironmentKeys = ["PRIMARY_AI_PROVIDER", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"] as const;
+  const previousProviderEnvironment = new Map(providerEnvironmentKeys.map((key) => [key, process.env[key]]));
+  for (const key of providerEnvironmentKeys) delete process.env[key];
   process.env.PRIMARY_AI_PROVIDER = "ANTHROPIC";
   try {
     const preferredGateway = new AIGateway({
@@ -86,8 +88,11 @@ async function run(): Promise<void> {
     process.env.PRIMARY_AI_PROVIDER = "OPENAI";
     assert.equal(preferredGateway.defaultProvider(), "GROQ");
   } finally {
-    if (previousPrimary === undefined) delete process.env.PRIMARY_AI_PROVIDER;
-    else process.env.PRIMARY_AI_PROVIDER = previousPrimary;
+    for (const key of providerEnvironmentKeys) {
+      const previous = previousProviderEnvironment.get(key);
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
   }
 
   const registry = new AIProviderRegistry({
