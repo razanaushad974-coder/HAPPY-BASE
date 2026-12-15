@@ -180,6 +180,16 @@ const dagChildTaskId = dagMission.taskIds[2];
 if (dagMission.rootTaskIds.includes(dagChildTaskId)) {
   throw new Error("MissionEngine lost the planned dependency from the child task.");
 }
+const orchestratedDag = missions.create(dagPlan);
+if (orchestratedDag.graph.roots.length !== 2 ||
+    orchestratedDag.mission.rootTaskIds.length !== orchestratedDag.graph.roots.length) {
+  throw new Error("MissionOrchestrator did not preserve the same DAG as MissionEngine.");
+}
+const orchestratedChild = orchestratedDag.graph.tasks.find((task) => task.id === dagChildTaskId);
+if (!orchestratedChild || orchestratedChild.dependencyIds.length !== 1 ||
+    orchestratedChild.dependencyIds[0] !== dagMission.taskIds[0]) {
+  throw new Error("MissionOrchestrator lost the planned child dependency.");
+}
 
 // MissionEngine is a second boundary: callers must not bypass PlanningEngine
 // validation by constructing malformed plans directly.
