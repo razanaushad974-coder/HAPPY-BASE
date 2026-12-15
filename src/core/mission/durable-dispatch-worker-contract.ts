@@ -82,7 +82,38 @@ export async function claimAndEnqueueApprovedTask(input: {
 
   const request = lease.executionRequest;
   if (!request || request.missionId !== missionId || request.taskId !== taskId ||
-      request.approved !== true || request.requiresApproval !== true || request.risk !== "HIGH") {
+      request.approved !== true || request.requiresApproval !== true || request.risk !== "HIGH" ||
+      typeof request.id !== "string" || !request.id.trim() ||
+      typeof request.capability !== "string" || !request.capability.trim() ||
+      typeof request.action !== "string" || !request.action.trim() ||
+      typeof request.createdAt !== "string" || !Number.isFinite(Date.parse(request.createdAt)) ||
+      typeof lease.leaseId !== "string" || !lease.leaseId.trim() ||
+      !Number.isSafeInteger(lease.attempt) || lease.attempt < 1 ||
+      !Number.isSafeInteger(lease.fencingToken) || lease.fencingToken < 1 ||
+      typeof lease.expiresAt !== "string" || !Number.isFinite(Date.parse(lease.expiresAt)) ||
+      !Number.isSafeInteger(lease.taskVersion) || lease.taskVersion < 1 ||
+      typeof input.ownerId !== "string" || !input.ownerId.trim()) {
+    return { status: "APPROVED_REQUEST_INVALID", missionId, taskId };
+  }
+
+  // Validate and canonicalize the immutable request before extending the lease.
+  // Malformed/non-JSON payloads must not strand a task in a renewed lease.
+  const missionLease: MissionTaskLease = {
+    id: lease.leaseId,
+    scope: input.tenantScope,
+    missionId,
+    taskId,
+    ownerId: input.ownerId,
+    attempt: lease.attempt,
+    fencingToken: lease.fencingToken,
+    expiresAt: lease.expiresAt,
+  };
+  let idempotencyKey: string;
+  let payloadDigest: string;
+  try {
+    idempotencyKey = createExecutionIdempotencyKey(missionLease, request);
+    payloadDigest = createExecutionPayloadDigest(request);
+  } catch {
     return { status: "APPROVED_REQUEST_INVALID", missionId, taskId };
   }
 
@@ -95,19 +126,6 @@ export async function claimAndEnqueueApprovedTask(input: {
   } catch {
     return { status: "ENQUEUE_RESULT_UNKNOWN", missionId, taskId };
   }
-
-  const missionLease: MissionTaskLease = {
-    id: lease.leaseId,
-    scope: input.tenantScope,
-    missionId,
-    taskId,
-    ownerId: input.ownerId,
-    attempt: lease.attempt,
-    fencingToken: lease.fencingToken,
-    expiresAt: lease.expiresAt,
-  };
-  const idempotencyKey = createExecutionIdempotencyKey(missionLease, request);
-  const payloadDigest = createExecutionPayloadDigest(request);
   const payload = Object.freeze({
     id: request.id,
     taskId: request.taskId,
