@@ -198,9 +198,9 @@ export function resolveContext(
    */
 
   const explicitEntityPhrases = [
-    { entityType: "MISSION" as const, contextItem: context.activeMission, phrases: ["that mission", "this mission", "ye mission", "yeh mission", "woh mission", "wo mission", "यह मिशन", "ये मिशन", "वो मिशन"] },
-    { entityType: "PROJECT" as const, contextItem: context.activeProject, phrases: ["that project", "this project", "ye project", "yeh project", "woh project", "wo project", "यह प्रोजेक्ट", "ये प्रोजेक्ट", "वो प्रोजेक्ट"] },
-    { entityType: "TASK" as const, contextItem: context.activeTask, phrases: ["that task", "this task", "ye task", "yeh task", "woh task", "wo task", "यह टास्क", "ये टास्क", "वो टास्क"] },
+    { entityType: "MISSION" as const, contextItem: context.activeMission, phrases: ["that mission", "this mission", "ye mission", "yeh mission", "woh mission", "wo mission", "ye wala mission", "yeh wala mission", "woh wala mission", "wo wala mission", "यह मिशन", "ये मिशन", "वो मिशन", "यह वाला मिशन", "ये वाला मिशन", "वो वाला मिशन", "वह वाला मिशन"] },
+    { entityType: "PROJECT" as const, contextItem: context.activeProject, phrases: ["that project", "this project", "ye project", "yeh project", "woh project", "wo project", "ye wala project", "yeh wala project", "woh wala project", "wo wala project", "यह प्रोजेक्ट", "ये प्रोजेक्ट", "वो प्रोजेक्ट", "यह वाला प्रोजेक्ट", "ये वाला प्रोजेक्ट", "वो वाला प्रोजेक्ट", "वह वाला प्रोजेक्ट"] },
+    { entityType: "TASK" as const, contextItem: context.activeTask, phrases: ["that task", "this task", "ye task", "yeh task", "woh task", "wo task", "ye wala task", "yeh wala task", "woh wala task", "wo wala task", "यह टास्क", "ये टास्क", "वो टास्क", "यह वाला टास्क", "ये वाला टास्क", "वो वाला टास्क", "वह वाला टास्क"] },
   ];
 
   for (const entity of explicitEntityPhrases) {
@@ -240,8 +240,8 @@ export function resolveContext(
    * was successfully resolved.
    */
   const genericDetectionText = text
-    .replace(/\b(?:that|this|ye|yeh|woh|wo)\s+(?:mission|project|task)\b/gi, " ")
-    .replace(/(?:यह|ये|वह|वो)\s+(?:मिशन|प्रोजेक्ट|टास्क)/gu, " ");
+    .replace(/\b(?:that|this|ye|yeh|woh|wo)(?:\s+wala)?\s+(?:mission|project|task)\b/gi, " ")
+    .replace(/(?:यह|ये|वह|वो)(?:\s+वाला)?\s+(?:मिशन|प्रोजेक्ट|टास्क)/gu, " ");
 
   const containsGenericReference =
     genericReferences.some(
