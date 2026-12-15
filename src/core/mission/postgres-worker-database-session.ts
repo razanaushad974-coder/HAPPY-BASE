@@ -77,6 +77,7 @@ export class PostgresWorkerDatabaseSessionProvider {
     }
 
     let transactionOpen = false;
+    let discardConnectionError: Error | undefined;
     try {
       await client.query("BEGIN");
       transactionOpen = true;
@@ -105,13 +106,14 @@ export class PostgresWorkerDatabaseSessionProvider {
         try {
           await client.query("ROLLBACK");
         } catch {
-          // Preserve the original authorization/query/callback failure.
+          // A connection with an unconfirmed rollback must never return to the pool.
+          discardConnectionError = new Error("WORKER_DATABASE_ROLLBACK_FAILED");
         }
       }
       if (error instanceof WorkerDatabaseSessionError) throw error;
       throw new WorkerDatabaseSessionError("WORKER_DATABASE_SESSION_FAILED");
     } finally {
-      client.release();
+      client.release(discardConnectionError);
     }
   }
 }
