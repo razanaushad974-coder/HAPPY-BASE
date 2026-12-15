@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
     if (!UUID_PATTERN.test(organizationId) || !UUID_PATTERN.test(workspaceId) ||
         (view !== "mine" && view !== "approvals" && view !== "recovery") ||
         (view === "recovery" && !UUID_PATTERN.test(request.nextUrl.searchParams.get("missionId") ?? "")) ||
+        (view !== "recovery" && request.nextUrl.searchParams.has("missionId")) ||
         [...request.nextUrl.searchParams.keys()].some((key) =>
           key !== "organizationId" && key !== "workspaceId" && key !== "view" && key !== "missionId"
         )) {
