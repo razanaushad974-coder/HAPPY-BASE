@@ -29,6 +29,8 @@ assert.match(runtime, /setActiveMissionId/);
 assert.match(runtime, /setActiveTaskId/);
 assert.ok(missionBoard.includes("onSelectActiveContext(mission.id, task.id)"));
 assert.ok(missionBoard.includes("onSelectActiveContext(mission.id, null)"));
+assert.ok(missionBoard.includes('onSelectActiveContext(null, null)'));
+assert.ok(missionBoard.includes("Clear active context"));
 assert.match(route, /resolvedReferences: contextResolution\.resolvedReferences/);
 assert.match(route, /contextResolution\.requiresClarification/);
 assert.match(route, /status: "NEEDS_CLARIFICATION" as const/);
