@@ -125,6 +125,15 @@ export function assertSchedulerTenantSnapshotIntegrity(
     tasksByMission.set(task.missionId, group);
   }
 
+  // A tenant-scoped task must be attached to exactly one mission in the
+  // same snapshot. Orphans are malformed durable state and must fail closed
+  // rather than being silently ignored by the scheduler candidate scan.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
+  }
+
   for (const record of missions) {
     const mission = record.data;
     const missionTasks = tasksByMission.get(mission.id) ?? [];
