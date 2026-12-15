@@ -143,6 +143,53 @@ export function assertSchedulerTenantSnapshotIntegrity(
   }
 }
 
+function assertPersistedVerificationPassed(
+  request: VerificationRequest,
+  verification: VerificationResult,
+): void {
+  const criteria = Array.isArray(request.criteria) ? request.criteria : [];
+  const required = criteria.filter((criterion) => criterion?.required === true);
+  const criterionIds = criteria.map((criterion) => criterion?.id);
+  const passed = Array.isArray(verification.passedCriteria) ? verification.passedCriteria : [];
+  const failed = Array.isArray(verification.failedCriteria) ? verification.failedCriteria : [];
+  const partial = Array.isArray(verification.partialCriteria) ? verification.partialCriteria : [];
+  const evidenceIds = Array.isArray(verification.evidenceIds) ? verification.evidenceIds : [];
+
+  const malformedCriteria =
+    criteria.length === 0 ||
+    required.length === 0 ||
+    criterionIds.some((id) => typeof id !== "string" || !id.trim()) ||
+    new Set(criterionIds).size !== criterionIds.length;
+  const malformedResult =
+    !Array.isArray(verification.passedCriteria) ||
+    !Array.isArray(verification.failedCriteria) ||
+    !Array.isArray(verification.partialCriteria) ||
+    !Array.isArray(verification.evidenceIds) ||
+    new Set(passed).size !== passed.length ||
+    new Set(failed).size !== failed.length ||
+    new Set(partial).size !== partial.length ||
+    new Set(evidenceIds).size !== evidenceIds.length ||
+    evidenceIds.length === 0 ||
+    [...passed, ...failed, ...partial].some((id) => typeof id !== "string" || !criterionIds.includes(id));
+
+  if (
+    malformedCriteria ||
+    malformedResult ||
+    verification.status !== "PASSED" ||
+    verification.confidence !== "HIGH" ||
+    required.some((criterion) =>
+      !passed.includes(criterion.id) ||
+      failed.includes(criterion.id) ||
+      partial.includes(criterion.id)
+    )
+  ) {
+    throw new TenantPersistenceError(
+      "INVALID_RECORD_DATA",
+      "Persisted verification does not prove that every required criterion passed with high confidence and bound evidence.",
+    );
+  }
+}
+
 export class MissionOrchestrator {
   private readonly missionEngine = new MissionEngine();
   private readonly graphEngine = new TaskGraphEngine();
@@ -417,11 +464,10 @@ export class MissionOrchestrator {
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
           verification.data.requestId !== verificationRequestId ||
-          verification.data.status !== "PASSED" ||
-          !Array.isArray(verification.data.evidenceIds) ||
-          verification.data.evidenceIds.length === 0) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
+        ) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
       }
+      assertPersistedVerificationPassed(verificationRequest.data, verification.data);
       const evidence = await Promise.all(
         verification.data.evidenceIds.map((evidenceId) => input.persistence.get<Evidence>(scope, "EVIDENCE", evidenceId)),
       );
@@ -519,11 +565,10 @@ export class MissionOrchestrator {
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
             verification.data.requestId !== verificationRequestId ||
-            verification.data.status !== "PASSED" ||
-            !Array.isArray(verification.data.evidenceIds) ||
-            verification.data.evidenceIds.length === 0) {
-          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
+          ) {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
+        assertPersistedVerificationPassed(verificationRequest.data, verification.data);
         const evidence = await Promise.all(
           verification.data.evidenceIds.map((evidenceId) =>
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
