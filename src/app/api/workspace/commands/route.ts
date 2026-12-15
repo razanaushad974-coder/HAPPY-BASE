@@ -125,6 +125,7 @@ export async function POST(request: NextRequest) {
         ? `Verified durable context from this user and workspace only:\n${memoryFacts.join("\n")}`
         : "No relevant durable memory matched this command. Do not invent prior context.",
       knownFacts: memoryFacts,
+      resolvedReferences: contextResolution.resolvedReferences,
       unresolvedQuestions,
       constraints: [
         "Planning only: do not execute tools or claim that work is complete.",
@@ -135,19 +136,38 @@ export async function POST(request: NextRequest) {
       requiredKnowledgeSources: [],
     });
 
+    const requiresClarification =
+      contextResolution.requiresClarification ||
+      plan.status === "NEEDS_CLARIFICATION";
+    const clarificationQuestions = [
+      ...new Set([
+        ...unresolvedQuestions,
+        ...plan.unresolvedQuestions,
+      ]),
+    ];
+    // Enforce the resolver's safety decision outside the model. A planner
+    // response must never downgrade an unresolved reference to READY.
+    const reviewedPlan = requiresClarification
+      ? {
+          ...plan,
+          status: "NEEDS_CLARIFICATION" as const,
+          unresolvedQuestions: clarificationQuestions,
+        }
+      : plan;
+
     return response(200, {
-      status: plan.status === "NEEDS_CLARIFICATION" ? "COMMAND_NEEDS_CLARIFICATION" : "COMMAND_PLAN_READY_FOR_REVIEW",
+      status: requiresClarification ? "COMMAND_NEEDS_CLARIFICATION" : "COMMAND_PLAN_READY_FOR_REVIEW",
       command: commandResult.command,
-      confidence: unresolvedQuestions.length > 0 ? 0.45 : commandResult.confidence,
-      requiresClarification: plan.status === "NEEDS_CLARIFICATION",
-      clarificationQuestions: plan.unresolvedQuestions,
+      confidence: requiresClarification ? 0.45 : commandResult.confidence,
+      requiresClarification,
+      clarificationQuestions,
       context: {
         memoriesUsed: memoryFacts.length,
         resolvedReferences: contextResolution.resolvedReferences,
         unresolvedReferences: contextResolution.unresolvedReferences,
       },
-      plan,
-      nextAction: "REVIEW_PLAN_THEN_CREATE_MISSION",
+      plan: reviewedPlan,
+      nextAction: requiresClarification ? "CLARIFY_REFERENCE" : "REVIEW_PLAN_THEN_CREATE_MISSION",
       executionStarted: false,
     });
   } catch (error) {
