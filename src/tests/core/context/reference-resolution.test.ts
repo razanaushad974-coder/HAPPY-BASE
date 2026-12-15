@@ -144,6 +144,12 @@ async function main(): Promise<void> {
     expectResolved(result, "PROJECT", "project-happy");
   }
 
+  const demonstrativeHindi = resolveContext(
+    { activeProjectId: "project-happy" },
+    "यही वाला खोलो",
+  );
+  expectResolved(demonstrativeHindi, "PROJECT", "project-happy");
+
   const ambiguousHindi = resolveContext(
     { activeProjectId: "project-happy", activeMissionId: "mission-001" },
     "इसे अपडेट करो",
