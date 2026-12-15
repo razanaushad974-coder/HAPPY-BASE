@@ -41,11 +41,7 @@ export const HAPPY_FILE_APPROVAL_ROLE_POLICY = (
   organizationRole: string,
   _workspaceRole: string,
   requiredRole: "FOUNDER" | "ADMIN",
-): boolean =>
-  organizationRole,
-  _workspaceRole,
-  requiredRole,
-) => requiredRole === "FOUNDER"
+): boolean => requiredRole === "FOUNDER"
   ? organizationRole === "FOUNDER"
   : organizationRole === "FOUNDER" || organizationRole === "ADMIN";
 
