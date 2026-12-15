@@ -100,6 +100,74 @@ async function main(): Promise<void> {
   );
 
   // ==================================================
+  // HINDI / HINGLISH REFERENCE ALIASES
+  // ==================================================
+
+  for (const command of [
+    "ye project update karo",
+    "yeh project update karo",
+    "woh project check karo",
+    "wo project kholo",
+    "यह प्रोजेक्ट अपडेट करो",
+    "ये प्रोजेक्ट चेक करो",
+    "वो प्रोजेक्ट खोलो",
+  ]) {
+    const result = resolveContext({ activeProjectId: "project-happy" }, command);
+    expectResolved(result, "PROJECT", "project-happy");
+  }
+
+  for (const [command, entityType, entityId] of [
+    ["ye mission continue karo", "MISSION", "mission-001"],
+    ["woh task complete karo", "TASK", "task-001"],
+    ["ये मिशन जारी रखो", "MISSION", "mission-001"],
+    ["यह टास्क पूरा करो", "TASK", "task-001"],
+  ] as const) {
+    const context = resolveContext(
+      {
+        activeMissionId: "mission-001",
+        activeTaskId: "task-001",
+      },
+      command,
+    );
+    expectResolved(context, entityType, entityId);
+  }
+
+  for (const command of [
+    "ise update karo",
+    "isey update karo",
+    "isse continue karo",
+    "उसे अपडेट करो",
+    "इसको चेक करो",
+    "वो वाला खोलो",
+  ]) {
+    const result = resolveContext({ activeProjectId: "project-happy" }, command);
+    expectResolved(result, "PROJECT", "project-happy");
+  }
+
+  const demonstrativeHindi = resolveContext(
+    { activeProjectId: "project-happy" },
+    "यही वाला खोलो",
+  );
+  expectResolved(demonstrativeHindi, "PROJECT", "project-happy");
+
+  const ambiguousHindi = resolveContext(
+    { activeProjectId: "project-happy", activeMissionId: "mission-001" },
+    "इसे अपडेट करो",
+  );
+  assert(
+    ambiguousHindi.requiresClarification &&
+      ambiguousHindi.unresolvedReferences.includes("ambiguous_entity"),
+    "Hindi generic references must remain ambiguous when multiple active entities exist.",
+  );
+
+  const unresolvedHindi = resolveContext({}, "इसको अपडेट करो");
+  assert(
+    unresolvedHindi.requiresClarification &&
+      unresolvedHindi.unresolvedReferences.includes("referenced_entity"),
+    "Hindi generic references without active context must require clarification.",
+  );
+
+  // ==================================================
   // UNKNOWN REFERENCE
   // ==================================================
 
