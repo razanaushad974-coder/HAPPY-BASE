@@ -198,64 +198,73 @@ export function resolveContext(
    */
 
   if (
-    has("that mission") ||
-    has("this mission")
+    has("that mission") || has("this mission") ||
+    has("woh mission") || has("wo mission") ||
+    has("yeh mission") || has("ye mission")
   ) {
     if (
       !resolveExplicit(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
+        has("that mission") ? "that mission"
+          : has("this mission") ? "this mission"
+            : has("woh mission") || has("wo mission") ? "woh mission"
+              : "yeh mission",
         "MISSION",
         context.activeMission,
       )
     ) {
       unresolvedReferences.push(
-        has("that mission")
-          ? "that mission"
-          : "this mission",
+        has("that mission") ? "that mission"
+          : has("this mission") ? "this mission"
+            : has("woh mission") || has("wo mission") ? "woh mission"
+              : "yeh mission",
       );
     }
   }
 
   if (
-    has("that project") ||
-    has("this project")
+    has("that project") || has("this project") ||
+    has("woh project") || has("wo project") ||
+    has("yeh project") || has("ye project")
   ) {
     if (
       !resolveExplicit(
-        has("that project")
-          ? "that project"
-          : "this project",
+        has("that project") ? "that project"
+          : has("this project") ? "this project"
+            : has("woh project") || has("wo project") ? "woh project"
+              : "yeh project",
         "PROJECT",
         context.activeProject,
       )
     ) {
       unresolvedReferences.push(
-        has("that project")
-          ? "that project"
-          : "this project",
+        has("that project") ? "that project"
+          : has("this project") ? "this project"
+            : has("woh project") || has("wo project") ? "woh project"
+              : "yeh project",
       );
     }
   }
 
   if (
-    has("that task") ||
-    has("this task")
+    has("that task") || has("this task") ||
+    has("woh task") || has("wo task") ||
+    has("yeh task") || has("ye task")
   ) {
     if (
       !resolveExplicit(
-        has("that task")
-          ? "that task"
-          : "this task",
+        has("that task") ? "that task"
+          : has("this task") ? "this task"
+            : has("woh task") || has("wo task") ? "woh task"
+              : "yeh task",
         "TASK",
         context.activeTask,
       )
     ) {
       unresolvedReferences.push(
-        has("that task")
-          ? "that task"
-          : "this task",
+        has("that task") ? "that task"
+          : has("this task") ? "this task"
+            : has("woh task") || has("wo task") ? "woh task"
+              : "yeh task",
       );
     }
   }
@@ -267,8 +276,16 @@ export function resolveContext(
   const genericReferences = [
     "isko",
     "usko",
+    "ise",
+    "use",
+    "ye",
+    "yeh",
+    "woh",
+    "wo",
     "ye wala",
     "yeh wala",
+    "woh wala",
+    "wo wala",
     "that one",
     "this one",
     "that",
@@ -292,7 +309,7 @@ export function resolveContext(
    */
   const genericDetectionText =
     text.replace(
-      /\b(?:that|this)\s+(?:mission|project|task)\b/gi,
+      /\b(?:that|this|ye|yeh|woh|wo)\s+(?:mission|project|task)\b/gi,
       " ",
     );
 
