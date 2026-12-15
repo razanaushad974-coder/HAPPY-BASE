@@ -23,7 +23,8 @@ export interface PgQueryable {
 }
 
 export interface PgClientLike extends PgQueryable {
-  release(): void;
+  /** Passing an error destroys an unhealthy pooled connection instead of reusing it. */
+  release(error?: Error): void;
 }
 
 export interface PgPoolLike {
