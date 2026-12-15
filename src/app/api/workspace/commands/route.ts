@@ -6,6 +6,7 @@ import { SupabaseTenantPersistenceAdapter } from "@/core/persistence/adapters/su
 import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import { ReasoningOrchestrator } from "@/core/reasoning/orchestrator";
 import { parseCommand } from "@/core/command/parser";
+import { resolveContext } from "@/core/context/resolver";
 import type { CommandSource } from "@/core/command/types";
 import {
   resolveSupabaseRequestTenantContext,
@@ -104,9 +105,18 @@ export async function POST(request: NextRequest) {
       .slice(0, 12)
       .map((item) => `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`);
 
-    const ambiguousReference = /(?:^|\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\s,.!?])/i.test(commandResult.command.normalizedInput);
-    const unresolvedQuestions = ambiguousReference
-      ? ["Aap 'isko/usko/ye wala' se kis specific item, file, project ya mission ka reference de rahe hain?"]
+    // No trusted active-session context provider is composed here yet. Resolve
+    // only against explicit context; never infer an active entity from old memories.
+    const contextResolution = resolveContext(
+      {
+        userId: scope.userId,
+        workspaceId: scope.workspaceId,
+        recentCommand: commandResult.command.normalizedInput,
+      },
+      commandResult.command.normalizedInput,
+    );
+    const unresolvedQuestions = contextResolution.requiresClarification
+      ? ["Aap 'isko/usko/ye wala' se kis specific project, mission, task ya file ka reference de rahe hain?"]
       : [];
 
     const plan = await new ReasoningOrchestrator().createAIExecutionPlan({
@@ -131,7 +141,11 @@ export async function POST(request: NextRequest) {
       confidence: unresolvedQuestions.length > 0 ? 0.45 : commandResult.confidence,
       requiresClarification: plan.status === "NEEDS_CLARIFICATION",
       clarificationQuestions: plan.unresolvedQuestions,
-      context: { memoriesUsed: memoryFacts.length },
+      context: {
+        memoriesUsed: memoryFacts.length,
+        resolvedReferences: contextResolution.resolvedReferences,
+        unresolvedReferences: contextResolution.unresolvedReferences,
+      },
       plan,
       nextAction: "REVIEW_PLAN_THEN_CREATE_MISSION",
       executionStarted: false,
