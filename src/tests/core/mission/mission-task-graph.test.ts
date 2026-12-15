@@ -684,6 +684,31 @@ if (
   throw new Error("Independent DAG roots were not both scheduled.");
 }
 
+const blockedIndependentRoot = missionEngine.updateTaskStatus(
+  {
+    ...orchestratedDag.mission,
+    status: "READY",
+  },
+  orchestratedDag.graph.tasks,
+  orchestratedDag.graph.tasks.find((task) => task.dependencyIds.length === 0)!.id,
+  "BLOCKED",
+);
+if (blockedIndependentRoot.mission.status !== "READY") {
+  throw new Error("A blocked DAG branch incorrectly stopped independent ready work.");
+}
+const remainingIndependentRoot = blockedIndependentRoot.tasks.find(
+  (task) => task.dependencyIds.length === 0 && task.status === "PENDING",
+);
+if (!remainingIndependentRoot) {
+  throw new Error("The independent root task disappeared after another branch was blocked.");
+}
+missionEngine.updateTaskStatus(
+  blockedIndependentRoot.mission,
+  blockedIndependentRoot.tasks,
+  remainingIndependentRoot.id,
+  "RUNNING",
+);
+
 const afterRootA = graphEngine.buildGraph(
   dagTasks.map((task) =>
     task.id === "dag-root-a"
