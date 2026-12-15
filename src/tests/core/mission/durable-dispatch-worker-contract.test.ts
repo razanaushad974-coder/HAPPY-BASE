@@ -411,7 +411,7 @@ async function run(): Promise<void> {
     capability: "API",
     action: "POST",
     payloadDigest: createExecutionPayloadDigest(queuedOutboxRequest),
-    payload: queuedOutboxRequest,
+    payload: { ...queuedOutboxRequest },
     outcome: {},
     status: "DISPATCHED",
     createdAt: "2026-11-21T10:00:00.000Z",
