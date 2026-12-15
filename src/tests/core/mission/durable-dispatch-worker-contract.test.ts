@@ -152,6 +152,36 @@ async function run(): Promise<void> {
   assert(success.status === "RECORDED" && success.outcome === "ACKNOWLEDGED", "acknowledged provider result was not recorded");
   assert(providerCalls === 1 && persisted?.status === "ACKNOWLEDGED", "provider call/result persistence mismatch");
 
+  // The credential may expire while the fenced provider-start RPC is in flight.
+  // Re-check the token deadline after that RPC and before any external side effect.
+  let expiryRaceProviderCalls = 0;
+  let expiryRaceClockReads = 0;
+  const expiryRace = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "expiry-race-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        expiryRaceProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "expiry-race-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+    recorderFor(async () => {}),
+    testStartBarrier,
+    () => {
+      expiryRaceClockReads += 1;
+      return expiryRaceClockReads === 1
+        ? (workerIdentity.identity.expiresAt - 1) * 1_000
+        : workerIdentity.identity.expiresAt * 1_000;
+    },
+  );
+  assert(expiryRace.status === "RECONCILIATION_REQUIRED" &&
+    expiryRace.reason === "WORKER_IDENTITY_EXPIRED_BEFORE_PROVIDER_CALL" &&
+    expiryRaceClockReads === 2 &&
+    expiryRaceProviderCalls === 0,
+  "worker credential expiry during start-intent commit must block the provider side effect");
+
   let persistenceTimeoutProviderCalls = 0;
   const persistenceTimeoutDispatch = await dispatchClaimedOutboxItem(
     dispatch,
