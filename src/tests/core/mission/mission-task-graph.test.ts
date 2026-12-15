@@ -162,7 +162,14 @@ if (readyPlan.status !== "READY") {
   throw new Error("Expected non-blocked ready plan.");
 }
 
-const readySnapshot = missions.create(readyPlan);
+const dagMission = missionEngine.createMission(dagPlan);
+if (dagMission.rootTaskIds.length !== 2) {
+  throw new Error("MissionEngine collapsed independent DAG roots into a sequential chain.");
+}
+const dagChildTaskId = dagMission.taskIds[2];
+if (dagMission.rootTaskIds.includes(dagChildTaskId)) {
+  throw new Error("MissionEngine lost the planned dependency from the child task.");
+}
 
 // MissionEngine is a second boundary: callers must not bypass PlanningEngine
 // validation by constructing malformed plans directly.
@@ -188,6 +195,34 @@ const malformedMissionPlans = [
     ...readyPlan,
     steps: readyPlan.steps.map((step, index) =>
       index === 1 ? { ...step, order: readyPlan.steps[0].order } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0 ? { ...step, dependencies: ["missing-step"] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0 ? { ...step, dependencies: [step.id] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 1 ? { ...step, dependencies: [readyPlan.steps[0].id, readyPlan.steps[0].id] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0
+        ? { ...step, dependencies: [readyPlan.steps[1].id] }
+        : index === 1
+          ? { ...step, dependencies: [readyPlan.steps[0].id] }
+          : step,
     ),
   },
 ];
