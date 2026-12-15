@@ -379,8 +379,8 @@ exception when duplicate_object then null;
 end
 $role$;
 
-drop policy if exists happy_file_grant_consume_org_select on private.file_mutation_approval_grants;
-drop policy if exists happy_file_grant_consume_org_lock on private.file_mutation_approval_grants;
+drop policy if exists happy_file_grant_consume_org_select on private.organizations;
+drop policy if exists happy_file_grant_consume_org_lock on private.organizations;
 drop policy if exists happy_file_grant_consume_workspace_select on private.workspaces;
 drop policy if exists happy_file_grant_consume_workspace_lock on private.workspaces;
 drop policy if exists happy_file_grant_consume_org_member_select on private.organization_memberships;
