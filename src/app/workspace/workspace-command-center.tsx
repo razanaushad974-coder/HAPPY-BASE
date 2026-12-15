@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -56,6 +56,12 @@ export default function WorkspaceCommandCenter({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("Verify your workspace to start a command.");
   const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setPlanResult(null);
+    setPlanTenantKey(null);
+    setMessage("Active workspace target changed. Re-run the command so HAPPY can plan against the verified selection.");
+  }, [activeMissionId, activeTaskId]);
 
   async function understand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
