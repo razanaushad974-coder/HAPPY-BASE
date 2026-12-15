@@ -332,69 +332,20 @@ export function resolveContext(
     );
 
   if (containsGenericReference) {
-    const candidates = [
-      context.activeTask
-        ? {
-            entityType:
-              "TASK" as const,
-            item:
-              context.activeTask,
-          }
-        : undefined,
+    // A selected task is the most specific active target; its parent
+    // mission remains available for explicit "that mission" references.
+    const candidate = context.activeTask
+      ? { entityType: "TASK" as const, item: context.activeTask }
+      : context.activeMission
+        ? { entityType: "MISSION" as const, item: context.activeMission }
+        : context.activeProject
+          ? { entityType: "PROJECT" as const, item: context.activeProject }
+          : undefined;
 
-      context.activeMission
-        ? {
-            entityType:
-              "MISSION" as const,
-            item:
-              context.activeMission,
-          }
-        : undefined,
-
-      context.activeProject
-        ? {
-            entityType:
-              "PROJECT" as const,
-            item:
-              context.activeProject,
-          }
-        : undefined,
-    ].filter(
-      (
-        candidate,
-      ): candidate is {
-        entityType:
-          | "TASK"
-          | "MISSION"
-          | "PROJECT";
-        item: ContextItem<string>;
-      } =>
-        candidate !==
-        undefined,
-    );
-
-    if (candidates.length === 1) {
-      const candidate =
-        candidates[0];
-
-      resolveEntity(
-        "generic-reference",
-        candidate.entityType,
-        candidate.item,
-        "ACTIVE_CONTEXT",
-      );
-    }
-    else if (
-      candidates.length === 0
-    ) {
-      unresolvedReferences.push(
-        "referenced_entity",
-      );
-    }
-    else {
-      unresolvedReferences.push(
-        "ambiguous_entity",
-      );
+    if (candidate) {
+      resolveEntity("generic-reference", candidate.entityType, candidate.item, "ACTIVE_CONTEXT");
+    } else {
+      unresolvedReferences.push("referenced_entity");
     }
   }
 
