@@ -94,6 +94,10 @@ export class MissionEngine {
         throw new Error("Mission plan step order must contain unique positive integers.");
       }
       stepOrders.add(step.order);
+      if (!Array.isArray(step.dependencies) ||
+          step.dependencies.some((dependencyId) => typeof dependencyId !== "string" || !dependencyId.trim())) {
+        throw new Error(`Mission plan step ${step.id} has invalid dependencies.`);
+      }
       if (
         (step.risk !== "LOW" || approvalRequiredActions.has(step.action)) &&
         !step.requiresApproval
@@ -104,10 +108,29 @@ export class MissionEngine {
       }
     }
 
+    for (const step of plan.steps) {
+      const dependencies = new Set<string>();
+      for (const dependencyId of step.dependencies) {
+        if (!stepIds.has(dependencyId)) {
+          throw new Error(`Mission plan step ${step.id} references unknown dependency ${dependencyId}.`);
+        }
+        if (dependencyId === step.id) {
+          throw new Error(`Mission plan step ${step.id} cannot depend on itself.`);
+        }
+        if (dependencies.has(dependencyId)) {
+          throw new Error(`Mission plan step ${step.id} contains duplicate dependency ${dependencyId}.`);
+        }
+        dependencies.add(dependencyId);
+      }
+    }
+
     const taskIds = plan.steps.map(() => crypto.randomUUID());
+    const taskIdByStepId = new Map(
+      plan.steps.map((step, index) => [step.id, taskIds[index]]),
+    );
 
     const tasks: MissionTask[] = plan.steps.map(
-      (step, index) => ({
+      (step) => ({
         id: taskIds[index],
         missionId: "",
         action: step.action,
@@ -115,8 +138,13 @@ export class MissionEngine {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0 ? [] : [taskIds[index - 1]],
+        dependencyIds: step.dependencies.map((dependencyId) => {
+          const dependencyTaskId = taskIdByStepId.get(dependencyId);
+          if (!dependencyTaskId) {
+            throw new Error(`Mission plan dependency could not be mapped: ${dependencyId}.`);
+          }
+          return dependencyTaskId;
+        }),
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
