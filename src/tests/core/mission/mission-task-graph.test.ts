@@ -1,8 +1,9 @@
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
-import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity } from "../../../core/mission/orchestrator";
 import { TaskGraphEngine } from "../../../core/mission/task-graph";
 import { MissionEngine } from "../../../core/mission/mission-engine";
-import type { MissionTask, TaskGraph } from "../../../core/mission/types";
+import type { Mission, MissionTask, TaskGraph } from "../../../core/mission/types";
+import type { TenantPersistedRecord } from "../../../core/persistence/async-tenant-repository";
 import { assessMissionRecovery } from "../../../core/mission/recovery-assessment";
 import type { ResolvedReference } from "../../../core/context/types";
 
@@ -621,6 +622,69 @@ try {
 }
 if (!invalidTransitionDenied) {
   throw new Error("A completed task was allowed to restart.");
+}
+
+// Scheduler snapshots must reject tenant-scoped task rows that do not
+// belong to any mission in the same bounded scan. Silently ignoring an
+// orphan can conceal durable graph corruption and make recovery incomplete.
+const schedulerScope = {
+  organizationId: "org-scheduler",
+  workspaceId: "workspace-scheduler",
+  userId: "user-scheduler",
+};
+const schedulerMission = orchestratedDag.mission;
+const schedulerMissionRecord = {
+  id: schedulerMission.id,
+  entityType: "MISSION" as const,
+  organizationId: schedulerScope.organizationId,
+  workspaceId: schedulerScope.workspaceId,
+  userId: schedulerScope.userId,
+  version: 1,
+  data: schedulerMission,
+} as TenantPersistedRecord<Mission>;
+const schedulerTaskRecords = orchestratedDag.graph.tasks.map((task) => ({
+  id: task.id,
+  entityType: "TASK" as const,
+  organizationId: schedulerScope.organizationId,
+  workspaceId: schedulerScope.workspaceId,
+  userId: schedulerScope.userId,
+  version: 1,
+  data: task,
+})) as TenantPersistedRecord<MissionTask>[];
+assertSchedulerTenantSnapshotIntegrity(
+  schedulerScope,
+  [schedulerMissionRecord],
+  schedulerTaskRecords,
+);
+let orphanSchedulerTaskDenied = false;
+try {
+  const orphanTask = {
+    ...orchestratedDag.graph.tasks[0],
+    id: "orphan-scheduler-task",
+    missionId: "mission-not-in-snapshot",
+    dependencyIds: [],
+  };
+  assertSchedulerTenantSnapshotIntegrity(
+    schedulerScope,
+    [schedulerMissionRecord],
+    [
+      ...schedulerTaskRecords,
+      {
+        id: orphanTask.id,
+        entityType: "TASK" as const,
+        organizationId: schedulerScope.organizationId,
+        workspaceId: schedulerScope.workspaceId,
+        userId: schedulerScope.userId,
+        version: 1,
+        data: orphanTask,
+      } as TenantPersistedRecord<MissionTask>,
+    ],
+  );
+} catch {
+  orphanSchedulerTaskDenied = true;
+}
+if (!orphanSchedulerTaskDenied) {
+  throw new Error("Scheduler accepted an orphan task outside the tenant mission snapshot.");
 }
 
 console.log("Mission + task graph test: PASS");
