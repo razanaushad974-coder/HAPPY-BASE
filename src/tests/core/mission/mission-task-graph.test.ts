@@ -163,6 +163,33 @@ if (readyPlan.status !== "READY") {
 }
 
 const readySnapshot = missions.create(readyPlan);
+const dagPlan = {
+  ...readyPlan,
+  steps: [
+    { ...readyPlan.steps[0], id: "dag-plan-root-a", order: 1, dependencies: [] },
+    { ...readyPlan.steps[1], id: "dag-plan-root-b", order: 2, dependencies: [] },
+    { ...readyPlan.steps[2], id: "dag-plan-child-a", order: 3, dependencies: ["dag-plan-root-a"] },
+  ],
+};
+
+const dagMission = missionEngine.createMission(dagPlan);
+if (dagMission.rootTaskIds.length !== 2) {
+  throw new Error("MissionEngine collapsed independent DAG roots into a sequential chain.");
+}
+const dagChildTaskId = dagMission.taskIds[2];
+if (dagMission.rootTaskIds.includes(dagChildTaskId)) {
+  throw new Error("MissionEngine lost the planned dependency from the child task.");
+}
+const orchestratedDag = missions.create(dagPlan);
+if (orchestratedDag.graph.roots.length !== 2 ||
+    orchestratedDag.mission.rootTaskIds.length !== orchestratedDag.graph.roots.length) {
+  throw new Error("MissionOrchestrator did not preserve the same DAG as MissionEngine.");
+}
+const orchestratedChild = orchestratedDag.graph.tasks.find((task) => task.order === 3);
+if (!orchestratedChild || orchestratedChild.dependencyIds.length !== 1 ||
+    orchestratedChild.dependencyIds[0] !== orchestratedDag.mission.taskIds[0]) {
+  throw new Error("MissionOrchestrator lost the planned child dependency.");
+}
 
 // MissionEngine is a second boundary: callers must not bypass PlanningEngine
 // validation by constructing malformed plans directly.
@@ -188,6 +215,34 @@ const malformedMissionPlans = [
     ...readyPlan,
     steps: readyPlan.steps.map((step, index) =>
       index === 1 ? { ...step, order: readyPlan.steps[0].order } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0 ? { ...step, dependencies: ["missing-step"] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0 ? { ...step, dependencies: [step.id] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 1 ? { ...step, dependencies: [readyPlan.steps[0].id, readyPlan.steps[0].id] } : step,
+    ),
+  },
+  {
+    ...readyPlan,
+    steps: readyPlan.steps.map((step, index) =>
+      index === 0
+        ? { ...step, dependencies: [readyPlan.steps[1].id] }
+        : index === 1
+          ? { ...step, dependencies: [readyPlan.steps[0].id] }
+          : step,
     ),
   },
 ];
@@ -628,6 +683,31 @@ if (
 ) {
   throw new Error("Independent DAG roots were not both scheduled.");
 }
+
+const blockedIndependentRoot = missionEngine.updateTaskStatus(
+  {
+    ...orchestratedDag.mission,
+    status: "READY",
+  },
+  orchestratedDag.graph.tasks,
+  orchestratedDag.graph.tasks.find((task) => task.dependencyIds.length === 0)!.id,
+  "BLOCKED",
+);
+if (blockedIndependentRoot.mission.status !== "READY") {
+  throw new Error("A blocked DAG branch incorrectly stopped independent ready work.");
+}
+const remainingIndependentRoot = blockedIndependentRoot.tasks.find(
+  (task) => task.dependencyIds.length === 0 && task.status === "PENDING",
+);
+if (!remainingIndependentRoot) {
+  throw new Error("The independent root task disappeared after another branch was blocked.");
+}
+missionEngine.updateTaskStatus(
+  blockedIndependentRoot.mission,
+  blockedIndependentRoot.tasks,
+  remainingIndependentRoot.id,
+  "RUNNING",
+);
 
 const afterRootA = graphEngine.buildGraph(
   dagTasks.map((task) =>

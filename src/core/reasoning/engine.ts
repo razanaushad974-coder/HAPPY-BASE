@@ -265,6 +265,15 @@ export class ReasoningEngine {
       },
     ];
 
+    // The deterministic plan is a pipeline: each stage depends on the
+    // previous stage so downstream work cannot run before verification.
+    for (let index = 1; index < steps.length; index += 1) {
+      steps[index] = {
+        ...steps[index],
+        dependencies: [steps[index - 1].id],
+      };
+    }
+
     return {
       id: createId("execution-plan"),
       reasoningRequestId: request.id,
@@ -326,7 +335,8 @@ Required JSON:
       "description": "string",
       "requiresApproval": false,
       "risk": "LOW",
-      "verificationRequired": true
+      "verificationRequired": true,
+      "dependsOnOrders": []
     }
   ],
   "expectedOutputs": ["string"],
@@ -345,6 +355,9 @@ LOW, MEDIUM, HIGH, CRITICAL
 
 Rules:
 - Every step must require verification.
+- Declare dependencies with dependsOnOrders using the order numbers of prerequisite steps.
+- Use an empty dependsOnOrders array only for a genuinely independent root step.
+- Every non-root step must depend on every prerequisite required for its work.
 - HIGH or CRITICAL actions require approval.
 - Never invent execution evidence.
 - Do not claim a task was executed.
@@ -476,6 +489,42 @@ Rules:
           };
         },
       );
+
+    // The model returns dependency references as prior step order numbers.
+    // Older model responses without this field remain safely sequential;
+    // an explicit empty array is respected as an independent DAG root.
+    const stepIdByOrder = new Map<number, string>();
+    for (const step of steps) {
+      if (!Number.isSafeInteger(step.order) || step.order < 1 || stepIdByOrder.has(step.order)) {
+        throw new Error("AI plan step orders must be unique positive integers.");
+      }
+      stepIdByOrder.set(step.order, step.id);
+    }
+    for (let index = 0; index < steps.length; index += 1) {
+      const rawStep = rawSteps[index] as Record<string, unknown>;
+      const dependencyOrders = Array.isArray(rawStep.dependsOnOrders)
+        ? rawStep.dependsOnOrders
+        : index === 0
+          ? []
+          : [steps[index - 1].order];
+      if (dependencyOrders.some((order) => !Number.isSafeInteger(order) || (order as number) < 1)) {
+        throw new Error(`AI plan step ${index + 1} has invalid dependsOnOrders.`);
+      }
+      const seen = new Set<number>();
+      const dependencies = dependencyOrders.map((order) => {
+        const dependencyOrder = order as number;
+        if (seen.has(dependencyOrder) || dependencyOrder === steps[index].order) {
+          throw new Error(`AI plan step ${index + 1} has duplicate or self dependencies.`);
+        }
+        seen.add(dependencyOrder);
+        const dependencyId = stepIdByOrder.get(dependencyOrder);
+        if (!dependencyId) {
+          throw new Error(`AI plan step ${index + 1} references missing dependency order ${dependencyOrder}.`);
+        }
+        return dependencyId;
+      });
+      steps[index] = { ...steps[index], dependencies };
+    }
 
     const approvalRequired =
       steps.some(
