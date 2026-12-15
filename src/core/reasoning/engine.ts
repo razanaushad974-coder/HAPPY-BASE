@@ -336,7 +336,7 @@ Required JSON:
       "requiresApproval": false,
       "risk": "LOW",
       "verificationRequired": true,
-      "dependsOnOrders": [1]
+      "dependsOnOrders": []
     }
   ],
   "expectedOutputs": ["string"],
