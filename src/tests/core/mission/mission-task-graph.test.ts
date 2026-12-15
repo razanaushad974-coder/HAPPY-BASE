@@ -185,7 +185,7 @@ if (orchestratedDag.graph.roots.length !== 2 ||
     orchestratedDag.mission.rootTaskIds.length !== orchestratedDag.graph.roots.length) {
   throw new Error("MissionOrchestrator did not preserve the same DAG as MissionEngine.");
 }
-const orchestratedChild = orchestratedDag.graph.tasks.find((task) => task.id === dagChildTaskId);
+const orchestratedChild = orchestratedDag.graph.tasks.find((task) => task.order === 3);
 if (!orchestratedChild || orchestratedChild.dependencyIds.length !== 1 ||
     orchestratedChild.dependencyIds[0] !== orchestratedDag.mission.taskIds[0]) {
   throw new Error("MissionOrchestrator lost the planned child dependency.");
