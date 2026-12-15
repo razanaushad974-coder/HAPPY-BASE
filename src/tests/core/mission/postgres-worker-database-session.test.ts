@@ -11,17 +11,23 @@ import type {
 class FakeWorkerClient implements PgClientLike {
   readonly statements: Array<{ sql: string; values?: readonly unknown[] }> = [];
   released = false;
+  releaseError: Error | undefined;
+  failRollback = false;
 
   constructor(
     private readonly sessionUser: string,
     private readonly currentUser: string,
-  ) {}
+    failRollback = false,
+  ) {
+    this.failRollback = failRollback;
+  }
 
   async query<Row = Record<string, unknown>>(
     sql: string,
     values?: readonly unknown[],
   ): Promise<PgQueryResult<Row>> {
     this.statements.push({ sql, values });
+    if (sql === "ROLLBACK" && this.failRollback) throw new Error("simulated rollback failure");
     if (sql.includes("session_user::text")) {
       return {
         rows: [{
@@ -34,8 +40,9 @@ class FakeWorkerClient implements PgClientLike {
     return { rows: [], rowCount: 0 };
   }
 
-  release(): void {
+  release(error?: Error): void {
     this.released = true;
+    this.releaseError = error;
   }
 }
 
@@ -45,10 +52,11 @@ class FakeWorkerPool implements PgPoolLike {
   constructor(
     private readonly sessionUser = "happy_worker_dispatch",
     private readonly currentUser = "happy_worker_dispatch",
+    private readonly failRollback = false,
   ) {}
 
   async connect(): Promise<PgClientLike> {
-    const client = new FakeWorkerClient(this.sessionUser, this.currentUser);
+    const client = new FakeWorkerClient(this.sessionUser, this.currentUser, this.failRollback);
     this.clients.push(client);
     return client;
   }
@@ -155,6 +163,25 @@ async function main(): Promise<void> {
     throw new Error("Failed worker operation must roll back and release its pooled connection.");
   }
 
+  const rollbackFailurePool = new FakeWorkerPool("happy_worker_dispatch", "happy_worker_dispatch", true);
+  const rollbackFailureSessions = new PostgresWorkerDatabaseSessionProvider(rollbackFailurePool, {
+    expectedLoginRole: "happy_worker_dispatch",
+  });
+  let rollbackFailureDenied = false;
+  try {
+    await rollbackFailureSessions.withTransaction(async () => {
+      throw new Error("simulated operation failure followed by rollback failure");
+    });
+  } catch (error) {
+    rollbackFailureDenied = error instanceof WorkerDatabaseSessionError &&
+      error.code === "WORKER_DATABASE_SESSION_FAILED";
+  }
+  const rollbackFailureClient = rollbackFailurePool.clients[0];
+  if (!rollbackFailureDenied || !rollbackFailureClient.released ||
+      rollbackFailureClient.releaseError?.message !== "WORKER_DATABASE_ROLLBACK_FAILED") {
+    throw new Error("A connection with an unconfirmed rollback must be evicted from the pool.");
+  }
+
   let invalidTimeoutDenied = false;
   try {
     new PostgresWorkerDatabaseSessionProvider(new FakeWorkerPool(), {
@@ -193,6 +220,7 @@ async function main(): Promise<void> {
     authenticatedUserImpersonationAbsent: true,
     mismatchedPrincipalDeniedBeforeOperation: true,
     rollbackAndConnectionRelease: true,
+    failedRollbackEvictsConnection: true,
     livePostgresPrincipalVerification: "NOT_RUN",
   });
 }
