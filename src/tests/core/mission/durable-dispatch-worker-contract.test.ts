@@ -535,6 +535,35 @@ async function run(): Promise<void> {
   assert(unapprovedTask.status === "APPROVED_REQUEST_INVALID" && unapprovedEnqueueCalls === 0,
     "an unapproved execution envelope must never reach dispatch enqueue");
 
+  const cyclicInput: Record<string, unknown> = {};
+  cyclicInput.self = cyclicInput;
+  let malformedHeartbeatCalls = 0;
+  let malformedEnqueueCalls = 0;
+  const malformedPayloadTask = await claimAndEnqueueApprovedTask({
+    tenantScope,
+    missionId: approvedExecutionRequest.missionId,
+    taskId: approvedExecutionRequest.taskId,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    broker: {
+      async claimTask() {
+        return {
+          leaseId: "task-lease-malformed-payload",
+          attempt: 1,
+          fencingToken: 2,
+          expiresAt: "2026-11-21T10:05:00.000Z",
+          taskVersion: 14,
+          executionRequest: { ...approvedExecutionRequest, input: cyclicInput as ExecutionRequest["input"] },
+        };
+      },
+      async heartbeatLease() { malformedHeartbeatCalls += 1; return "2026-11-21T10:05:30.000Z"; },
+      async enqueueDispatch() { malformedEnqueueCalls += 1; return queuedOutbox; },
+    },
+  });
+  assert(malformedPayloadTask.status === "APPROVED_REQUEST_INVALID" &&
+    malformedHeartbeatCalls === 0 && malformedEnqueueCalls === 0,
+  "non-JSON approved payloads must be rejected before lease renewal or outbox enqueue");
+
   let heartbeatCalls = 0;
   let outcomeCalls = 0;
   const durableBroker = {
