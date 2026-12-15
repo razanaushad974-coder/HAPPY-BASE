@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import {
   createRequestScopedSupabaseFileExecutionAdapter,
+  HAPPY_FILE_APPROVAL_ROLE_POLICY,
   type RequestScopedFileExecutionClient,
 } from "../../../core/execution/supabase-file-execution-composition";
 import type { ExecutionRequest } from "../../../core/execution/types";
@@ -179,6 +180,10 @@ const provisioner: TenantWorkspaceProvisioner = {
 };
 
 async function main() {
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("FOUNDER", "OWNER", "FOUNDER"), true);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("ADMIN", "OWNER", "FOUNDER"), false);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("ADMIN", "OWNER", "ADMIN"), true);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("MEMBER", "OWNER", "ADMIN"), false);
   const unauthenticated = createClient({ authenticated: false });
   const denied = await createRequestScopedSupabaseFileExecutionAdapter(
     unauthenticated.client,
