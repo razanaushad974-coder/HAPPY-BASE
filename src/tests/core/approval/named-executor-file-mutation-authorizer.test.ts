@@ -214,6 +214,26 @@ async function main(): Promise<void> {
   assert(consumeCount === beforeSelfApproval, "Self-approval reached atomic consume.");
   stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B" };
 
+  // The executor must never approve their own delegated FILE operation,
+  // even when the requester is a different principal.
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "executor-C" };
+  let executorSelfApprovalMembershipLookups = 0;
+  const executorSelfApproval = new NamedExecutorFileMutationAuthorizer(
+    { async getContext() { return context; } },
+    store,
+    { async getActiveActor() {
+      executorSelfApprovalMembershipLookups += 1;
+      return context.executor;
+    } },
+    { async hasRequiredRole() { return true; } },
+    () => now,
+  );
+  const beforeExecutorSelfApproval = consumeCount;
+  assert(!(await executorSelfApproval.authorize(request, operation)), "Executor self-approval was accepted.");
+  assert(executorSelfApprovalMembershipLookups === 0, "Executor self-approval reached approver membership lookup.");
+  assert(consumeCount === beforeExecutorSelfApproval, "Executor self-approval reached atomic consume.");
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B" };
+
   // Operation tampering must not reach the atomic consume step.
   stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined };
   const beforeTamper = consumeCount;
