@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     { ...operation, content: " मसाला🌶️ " },
   );
   assert(
-    unicodeDigest.includes("content=18: मसाला🌶️ "),
+    unicodeDigest.includes("content=24: मसाला🌶️ "),
     "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
   );
   const operationDigest = createFileMutationOperationDigest(request, operation);
