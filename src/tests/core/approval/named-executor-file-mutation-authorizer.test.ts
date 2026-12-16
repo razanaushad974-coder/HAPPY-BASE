@@ -41,16 +41,17 @@ async function main(): Promise<void> {
     createFileMutationOperationDigest(request, operation) === "07d4df3a5c329fd4528db34b0ea0d9cd8a2c9816631479ba6b372b3881159e25",
     "V2 digest must match the fixed SHA-256 golden vector.",
   );
+  const multilingualContent = " मसाला🌶️ ";
   const unicodeDigest = serializeFileMutationOperationDigestV2(
     request,
-    { ...operation, content: " मसाला🌶️ " },
+    { ...operation, content: multilingualContent },
   );
   assert(
     unicodeDigest.includes("content=24: मसाला🌶️ "),
     "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
   );
   assert(
-    createFileMutationOperationDigest(request, { ...operation, content: " मसالا🌶️ " }) ===
+    createFileMutationOperationDigest(request, { ...operation, content: multilingualContent }) ===
       "5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80",
     "Unicode V2 digest must match the fixed PostgreSQL parity vector.",
   );
