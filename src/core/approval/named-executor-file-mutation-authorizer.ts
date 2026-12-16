@@ -180,7 +180,8 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
           grant.destinationPath !== lookup.destinationPath ||
           grant.inputDigest !== lookup.inputDigest ||
           !grant.approverUserId.trim() ||
-          grant.approverUserId === requesterId) return false;
+          grant.approverUserId === requesterId ||
+          grant.approverUserId === executorId) return false;
 
       const now = this.now();
       const expiry = Date.parse(grant.expiresAt);
