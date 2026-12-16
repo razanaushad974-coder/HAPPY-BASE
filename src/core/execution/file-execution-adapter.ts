@@ -113,40 +113,32 @@ function extractOperation(
       fileChanges?: unknown;
     };
 
-  const direct = normalizeOperation(
-    value as Record<string, unknown>,
-  );
+  const hasDirectIntent =
+    value.operation !== undefined ||
+    value.action !== undefined ||
+    value.path !== undefined;
+  const hasChanges = value.changes !== undefined;
+  const hasFileChanges = value.fileChanges !== undefined;
 
-  if (direct) {
-    return direct;
+  // Version 1 accepts exactly one operation envelope. Do not silently choose
+  // the first item from a batch, or prefer one representation when two are
+  // supplied: approval/digest code must bind the same operation the adapter
+  // will execute.
+  if (hasDirectIntent) {
+    if (hasChanges || hasFileChanges) return null;
+    return normalizeOperation(value as Record<string, unknown>);
   }
 
-  const candidates =
-    Array.isArray(value.changes)
-      ? value.changes
-      : Array.isArray(value.fileChanges)
-        ? value.fileChanges
-        : [];
+  if (hasChanges && hasFileChanges) return null;
+  const candidates = hasChanges ? value.changes : value.fileChanges;
+  if (!Array.isArray(candidates) || candidates.length !== 1) return null;
 
-  for (const candidate of candidates) {
-    if (
-      typeof candidate !== "object" ||
-      candidate === null
-    ) {
-      continue;
-    }
-
-    const normalized =
-      normalizeOperation(
-        candidate as Record<string, unknown>,
-      );
-
-    if (normalized) {
-      return normalized;
-    }
+  const candidate = candidates[0];
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+    return null;
   }
 
-  return null;
+  return normalizeOperation(candidate as Record<string, unknown>);
 }
 
 /**
