@@ -80,9 +80,9 @@ Before a canonical grant lifecycle migration is approved, run
 `supabase/tests/file_mutation_digest_v2_pg17.sql` against PostgreSQL 17 with
 pgcrypto installed in the `extensions` schema. The test reproduces both the
 ASCII vector above and a multilingual vector whose `content` is exactly
-` मसाला🌶️ ` (including leading/trailing spaces); its UTF-8 byte length is 24
+` मसाला🌶️ ` (including leading/trailing spaces); its UTF-8 byte length is 21
 and its expected SHA-256 is
-`5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80`.
+`0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514`.
 The TypeScript security test asserts the same serialization and both digest
 vectors. A successful SQL fixture run is still required before claiming
 PostgreSQL parity. Then test the persisted request envelope against this digest
