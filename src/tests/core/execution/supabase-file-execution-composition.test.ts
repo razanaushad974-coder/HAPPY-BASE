@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 
+import {
+  createFileMutationOperationDigest,
+} from "../../../core/approval/named-executor-file-mutation-authorizer";
 import {
   createRequestScopedSupabaseFileExecutionAdapter,
   HAPPY_FILE_APPROVAL_ROLE_POLICY,
@@ -38,20 +40,14 @@ const request: ExecutionRequest = {
   createdAt,
 };
 
-const inputDigest = createHash("sha256").update(JSON.stringify({
-  requestId,
-  requestAction: request.action,
-  taskId: request.taskId,
-  missionId: request.missionId,
-  capability: request.capability,
+// Keep the fixture bound to the production digest contract, including its
+// explicit domain/version tag. Hand-rolling this payload caused the grant
+// fixture to drift when the digest format was versioned.
+const inputDigest = createFileMutationOperationDigest(request, {
   action: "MODIFY",
-  sourcePath: "notes.txt",
-  destinationPath: null,
+  path: "notes.txt",
   content: "approved content",
-  expectedPreviousContentHash: null,
-  targetEntityType: "FILE",
-  targetEntityId: targetReference.entityId,
-})).digest("hex");
+});
 
 function durableRequestRow() {
   return {
