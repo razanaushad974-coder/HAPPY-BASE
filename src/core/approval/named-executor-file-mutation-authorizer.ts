@@ -62,7 +62,7 @@ export interface NamedExecutorGrantStore {
   consumeApprovedGrant(scope: Scope, grantId: string, binding: NamedExecutorGrantBinding, consumedAt: string): Promise<boolean>;
 }
 
-function operationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
+export function createFileMutationOperationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
   const canonical = JSON.stringify({
     requestId: request.id,
     requestAction: request.action,
@@ -135,7 +135,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         operation: operation.action,
         sourcePath: operation.path,
         destinationPath: operation.destinationPath ?? null,
-        inputDigest: operationDigest(request, operation),
+        inputDigest: createFileMutationOperationDigest(request, operation),
       };
 
       const grant = await this.grants.getApprovedGrant(scope, lookup);
