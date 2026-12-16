@@ -34,7 +34,7 @@ async function main(): Promise<void> {
   // implementation rather than duplicating subtly different serializers.
   const canonicalV2 = serializeFileMutationOperationDigestV2(request, operation);
   assert(
-    canonicalV2 === "HAPPY_FILE_MUTATION_OPERATION_V2\\nrequestId=9:request-1\\nrequestAction=6:CREATE\\ntaskId=6:task-1\\nmissionId=9:mission-1\\ncapability=4:FILE\\naction=6:CREATE\\nsourcePath=11:notes/a.txt\\ndestinationPath=-1:\\ncontent=8:approved\\nexpectedPreviousContentHash=-1:\\ntargetEntityType=4:FILE\\ntargetEntityId=6:file-1\\n",
+    canonicalV2 === "HAPPY_FILE_MUTATION_OPERATION_V2\nrequestId=9:request-1\nrequestAction=6:CREATE\ntaskId=6:task-1\nmissionId=9:mission-1\ncapability=4:FILE\naction=6:CREATE\nsourcePath=11:notes/a.txt\ndestinationPath=-1:\ncontent=8:approved\nexpectedPreviousContentHash=-1:\ntargetEntityType=4:FILE\ntargetEntityId=6:file-1\n",
     "V2 serialization must match the fixed cross-language golden vector.",
   );
   assert(
