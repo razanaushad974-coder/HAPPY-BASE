@@ -26,10 +26,12 @@ The first line is the domain/version marker
 `HAPPY_FILE_MUTATION_OPERATION_V2`. Each subsequent line is
 `key=byte_length:value`. Length is the number of UTF-8 bytes, not Unicode
 code points or UTF-16 code units. A null value is `key=-1:`; an empty string
-is `key=0:`. Every record, including the final record, ends with LF
-(U+000A). Values must be the exact validated operation-envelope strings;
-normalization must happen before the request is persisted and must not differ
-between approval and execution.
+is `key=0:`. Every field record ends with LF (U+000A). The parser must read
+the declared UTF-8 byte count and then require the record-ending LF; it must
+not parse by naively splitting the payload on LF, because content or paths may
+contain embedded newline bytes. Values must be the exact validated
+operation-envelope strings; normalization must happen before the request is
+persisted and must not differ between approval and execution.
 
 TypeScript implementation:
 `serializeFileMutationOperationDigestV2` and
