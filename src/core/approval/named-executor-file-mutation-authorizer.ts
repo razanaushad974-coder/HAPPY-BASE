@@ -97,7 +97,7 @@ export function serializeFileMutationOperationDigestV2(
         : `${key}=${Buffer.byteLength(value, "utf8")}:${value}`,
     ),
     "",
-  ].join("\\n");
+  ].join("\n");
 }
 
 export function createFileMutationOperationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
