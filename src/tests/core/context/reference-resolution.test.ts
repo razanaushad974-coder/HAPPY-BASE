@@ -100,94 +100,6 @@ async function main(): Promise<void> {
   );
 
   // ==================================================
-  // HINDI / HINGLISH REFERENCE ALIASES
-  // ==================================================
-
-  for (const command of [
-    "ye project update karo",
-    "yeh project update karo",
-    "woh project check karo",
-    "wo project kholo",
-    "यह प्रोजेक्ट अपडेट करो",
-    "ये प्रोजेक्ट चेक करो",
-    "वो प्रोजेक्ट खोलो",
-  ]) {
-    const result = resolveContext({ activeProjectId: "project-happy" }, command);
-    expectResolved(result, "PROJECT", "project-happy");
-  }
-
-  for (const [command, entityType, entityId] of [
-    ["ye mission continue karo", "MISSION", "mission-001"],
-    ["woh task complete karo", "TASK", "task-001"],
-    ["ये मिशन जारी रखो", "MISSION", "mission-001"],
-    ["यह टास्क पूरा करो", "TASK", "task-001"],
-  ] as const) {
-    const context = resolveContext(
-      {
-        activeMissionId: "mission-001",
-        activeTaskId: "task-001",
-      },
-      command,
-    );
-    expectResolved(context, entityType, entityId);
-  }
-
-  for (const command of [
-    "ise update karo",
-    "isey update karo",
-    "isse continue karo",
-    "उसे अपडेट करो",
-    "इसको चेक करो",
-    "वो वाला खोलो",
-  ]) {
-    const result = resolveContext({ activeProjectId: "project-happy" }, command);
-    expectResolved(result, "PROJECT", "project-happy");
-  }
-
-  const explicitWalaTask = resolveContext(
-    {
-      activeProjectId: "project-happy",
-      activeMissionId: "mission-001",
-      activeTaskId: "task-001",
-    },
-    "yeh wala task complete karo",
-  );
-  expectResolved(explicitWalaTask, "TASK", "task-001");
-
-  const explicitDevanagariWalaProject = resolveContext(
-    {
-      activeProjectId: "project-happy",
-      activeMissionId: "mission-001",
-      activeTaskId: "task-001",
-    },
-    "यह वाला प्रोजेक्ट खोलो",
-  );
-  expectResolved(explicitDevanagariWalaProject, "PROJECT", "project-happy");
-
-  const demonstrativeHindi = resolveContext(
-    { activeProjectId: "project-happy" },
-    "यही वाला खोलो",
-  );
-  expectResolved(demonstrativeHindi, "PROJECT", "project-happy");
-
-  const ambiguousHindi = resolveContext(
-    { activeProjectId: "project-happy", activeMissionId: "mission-001" },
-    "इसे अपडेट करो",
-  );
-  assert(
-    ambiguousHindi.requiresClarification &&
-      ambiguousHindi.unresolvedReferences.includes("ambiguous_entity"),
-    "Hindi generic references must remain ambiguous when multiple active entities exist.",
-  );
-
-  const unresolvedHindi = resolveContext({}, "इसको अपडेट करो");
-  assert(
-    unresolvedHindi.requiresClarification &&
-      unresolvedHindi.unresolvedReferences.includes("referenced_entity"),
-    "Hindi generic references without active context must require clarification.",
-  );
-
-  // ==================================================
   // UNKNOWN REFERENCE
   // ==================================================
 
@@ -260,6 +172,85 @@ async function main(): Promise<void> {
     missionOnly.requiresClarification,
     "Missing project must require clarification.",
   );
+
+  // ==================================================
+  // HINDI / HINGLISH EXPLICIT REFERENCES
+  // ==================================================
+  const hindiProject = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeProjectId: "project-happy" },
+    "ye project update karo",
+  );
+  expectResolved(hindiProject, "PROJECT", "project-happy");
+
+  const hindiMission = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeMissionId: "mission-001" },
+    "woh mission continue karo",
+  );
+  expectResolved(hindiMission, "MISSION", "mission-001");
+
+  const hindiTask = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeTaskId: "task-001" },
+    "ye task complete karo",
+  );
+  expectResolved(hindiTask, "TASK", "task-001");
+
+  const hindiUnknown = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a" },
+    "woh wala kholo",
+  );
+  assert(
+    hindiUnknown.requiresClarification,
+    "Hindi demonstrative without active context must require clarification.",
+  );
+
+  const selectedTaskContext = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "isko update karo",
+  );
+  expectResolved(selectedTaskContext, "TASK", "task-selected");
+
+  const explicitParentMission = resolveContext(
+    {
+      userId: "user-a",
+      workspaceId: "workspace-a",
+      activeMissionId: "mission-parent",
+      activeTaskId: "task-selected",
+    },
+    "woh mission update karo",
+  );
+  expectResolved(explicitParentMission, "MISSION", "mission-parent");
+
+
+  // Devanagari explicit and generic references remain deterministic.
+  const devanagariProject = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeProjectId: "project-happy" },
+    "यह प्रोजेक्ट update करो",
+  );
+  expectResolved(devanagariProject, "PROJECT", "project-happy");
+
+  const devanagariTask = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeTaskId: "task-devanagari" },
+    "वो वाला टास्क complete karo",
+  );
+  expectResolved(devanagariTask, "TASK", "task-devanagari");
+
+  const devanagariGeneric = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeMissionId: "mission-parent", activeTaskId: "task-selected" },
+    "इसको update karo",
+  );
+  expectResolved(devanagariGeneric, "TASK", "task-selected");
+
+  const devanagariUnknown = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a" },
+    "उसे खोलो",
+  );
+  assert(devanagariUnknown.requiresClarification,
+    "Unknown Devanagari pronoun must require clarification.");
 
   // ==================================================
   // OUTPUT

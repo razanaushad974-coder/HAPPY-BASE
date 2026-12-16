@@ -262,69 +262,27 @@ export function resolveContext(
     );
 
   if (containsGenericReference) {
-    const candidates = [
-      context.activeTask
-        ? {
-            entityType:
-              "TASK" as const,
-            item:
-              context.activeTask,
-          }
-        : undefined,
+    // A selected task is the most specific active target; its parent
+    // mission remains available for explicit "that mission" references.
+    // A selected task is the most specific target. Its verified parent
+    // mission is related context, not a competing candidate. Unrelated
+    // project + mission selections remain ambiguous and must be clarified.
+    const hasUnrelatedProjectAndMission =
+      !context.activeTask && Boolean(context.activeProject && context.activeMission);
+    const candidate = context.activeTask
+      ? { entityType: "TASK" as const, item: context.activeTask }
+      : hasUnrelatedProjectAndMission
+        ? undefined
+        : context.activeMission
+          ? { entityType: "MISSION" as const, item: context.activeMission }
+          : context.activeProject
+            ? { entityType: "PROJECT" as const, item: context.activeProject }
+            : undefined;
 
-      context.activeMission
-        ? {
-            entityType:
-              "MISSION" as const,
-            item:
-              context.activeMission,
-          }
-        : undefined,
-
-      context.activeProject
-        ? {
-            entityType:
-              "PROJECT" as const,
-            item:
-              context.activeProject,
-          }
-        : undefined,
-    ].filter(
-      (
-        candidate,
-      ): candidate is {
-        entityType:
-          | "TASK"
-          | "MISSION"
-          | "PROJECT";
-        item: ContextItem<string>;
-      } =>
-        candidate !==
-        undefined,
-    );
-
-    if (candidates.length === 1) {
-      const candidate =
-        candidates[0];
-
-      resolveEntity(
-        "generic-reference",
-        candidate.entityType,
-        candidate.item,
-        "ACTIVE_CONTEXT",
-      );
-    }
-    else if (
-      candidates.length === 0
-    ) {
-      unresolvedReferences.push(
-        "referenced_entity",
-      );
-    }
-    else {
-      unresolvedReferences.push(
-        "ambiguous_entity",
-      );
+    if (candidate) {
+      resolveEntity("generic-reference", candidate.entityType, candidate.item, "ACTIVE_CONTEXT");
+    } else {
+      unresolvedReferences.push(hasUnrelatedProjectAndMission ? "ambiguous_entity" : "referenced_entity");
     }
   }
 

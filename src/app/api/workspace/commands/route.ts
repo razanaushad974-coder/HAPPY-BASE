@@ -6,6 +6,8 @@ import { SupabaseTenantPersistenceAdapter } from "@/core/persistence/adapters/su
 import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import { ReasoningOrchestrator } from "@/core/reasoning/orchestrator";
 import { parseCommand } from "@/core/command/parser";
+import { resolveContext } from "@/core/context/resolver";
+import type { Mission, MissionTask } from "@/core/mission/types";
 import type { CommandSource } from "@/core/command/types";
 import {
   resolveSupabaseRequestTenantContext,
@@ -60,15 +62,17 @@ export async function POST(request: NextRequest) {
       });
     }
     if (!isRecord(parsed.value) ||
-        Object.keys(parsed.value).some((key) => !["organizationId", "workspaceId", "command", "source"].includes(key))) {
+        Object.keys(parsed.value).some((key) => !["organizationId", "workspaceId", "command", "source", "activeMissionId", "activeTaskId"].includes(key))) {
       return response(400, { status: "INVALID_REQUEST_FIELDS" });
     }
 
-    const { organizationId, workspaceId, command, source } = parsed.value;
+    const { organizationId, workspaceId, command, source, activeMissionId, activeTaskId } = parsed.value;
     if (typeof organizationId !== "string" || !UUID_PATTERN.test(organizationId) ||
         typeof workspaceId !== "string" || !UUID_PATTERN.test(workspaceId) ||
         typeof command !== "string" || !command.trim() || command.length > 8_000 ||
-        (source !== undefined && (typeof source !== "string" || !SOURCES.has(source as CommandSource)))) {
+        (source !== undefined && (typeof source !== "string" || !SOURCES.has(source as CommandSource))) ||
+        (activeMissionId !== undefined && (typeof activeMissionId !== "string" || !UUID_PATTERN.test(activeMissionId))) ||
+        (activeTaskId !== undefined && (typeof activeTaskId !== "string" || !UUID_PATTERN.test(activeTaskId)))) {
       return response(400, { status: "INVALID_COMMAND_REQUEST" });
     }
 
@@ -94,6 +98,27 @@ export async function POST(request: NextRequest) {
     const persistence = new SupabaseTenantPersistenceAdapter(
       supabase as unknown as SupabaseTenantPersistenceClient,
     );
+    let verifiedActiveMissionId: string | undefined;
+    let verifiedActiveTaskId: string | undefined;
+    if (typeof activeMissionId === "string") {
+      const record = await persistence.get<Mission>(scope, "MISSION", activeMissionId);
+      if (!record || record.data.id !== activeMissionId || !Array.isArray(record.data.taskIds)) {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      verifiedActiveMissionId = record.id;
+    }
+    if (typeof activeTaskId === "string") {
+      const taskRecord = await persistence.get<MissionTask>(scope, "TASK", activeTaskId);
+      if (!taskRecord || taskRecord.data.id !== activeTaskId || typeof taskRecord.data.missionId !== "string") {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      const parent = await persistence.get<Mission>(scope, "MISSION", taskRecord.data.missionId);
+      if (!parent || parent.data.id !== taskRecord.data.missionId || !Array.isArray(parent.data.taskIds) || !parent.data.taskIds.includes(activeTaskId) || (verifiedActiveMissionId && verifiedActiveMissionId !== parent.id)) {
+        return response(400, { status: "INVALID_ACTIVE_CONTEXT" });
+      }
+      verifiedActiveMissionId = parent.id;
+      verifiedActiveTaskId = taskRecord.id;
+    }
     const memory = new AsyncPersistentMemoryService(scope, persistence);
     const commandResult = parseCommand(command, (source as CommandSource | undefined) ?? "TEXT");
     const relevantMemories = await memory.search({ text: commandResult.command.normalizedInput, limit: 20 });
@@ -104,9 +129,20 @@ export async function POST(request: NextRequest) {
       .slice(0, 12)
       .map((item) => `[${item.type}/${item.scope}] ${item.key}: ${item.value.slice(0, 600)}`);
 
-    const ambiguousReference = /(?:^|\s)(?:isko|usko|yeh? wala|woh wala|yeh|woh|this one|that one|it|them)(?:$|[\s,.!?])/i.test(commandResult.command.normalizedInput);
-    const unresolvedQuestions = ambiguousReference
-      ? ["Aap 'isko/usko/ye wala' se kis specific item, file, project ya mission ka reference de rahe hain?"]
+    // No trusted active-session context provider is composed here yet. Resolve
+    // only against explicit context; never infer an active entity from old memories.
+    const contextResolution = resolveContext(
+      {
+        userId: scope.userId,
+        workspaceId: scope.workspaceId,
+        activeMissionId: verifiedActiveMissionId,
+        activeTaskId: verifiedActiveTaskId,
+        recentCommand: commandResult.command.normalizedInput,
+      },
+      commandResult.command.normalizedInput,
+    );
+    const unresolvedQuestions = contextResolution.requiresClarification
+      ? ["Aap 'isko/usko/ye wala' se kis specific project, mission, task ya file ka reference de rahe hain?"]
       : [];
 
     const plan = await new ReasoningOrchestrator().createAIExecutionPlan({
@@ -115,6 +151,7 @@ export async function POST(request: NextRequest) {
         ? `Verified durable context from this user and workspace only:\n${memoryFacts.join("\n")}`
         : "No relevant durable memory matched this command. Do not invent prior context.",
       knownFacts: memoryFacts,
+      resolvedReferences: contextResolution.resolvedReferences,
       unresolvedQuestions,
       constraints: [
         "Planning only: do not execute tools or claim that work is complete.",
@@ -125,15 +162,38 @@ export async function POST(request: NextRequest) {
       requiredKnowledgeSources: [],
     });
 
+    const requiresClarification =
+      contextResolution.requiresClarification ||
+      plan.status === "NEEDS_CLARIFICATION";
+    const clarificationQuestions = [
+      ...new Set([
+        ...unresolvedQuestions,
+        ...plan.unresolvedQuestions,
+      ]),
+    ];
+    // Enforce the resolver's safety decision outside the model. A planner
+    // response must never downgrade an unresolved reference to READY.
+    const reviewedPlan = requiresClarification
+      ? {
+          ...plan,
+          status: "NEEDS_CLARIFICATION" as const,
+          unresolvedQuestions: clarificationQuestions,
+        }
+      : plan;
+
     return response(200, {
-      status: plan.status === "NEEDS_CLARIFICATION" ? "COMMAND_NEEDS_CLARIFICATION" : "COMMAND_PLAN_READY_FOR_REVIEW",
+      status: requiresClarification ? "COMMAND_NEEDS_CLARIFICATION" : "COMMAND_PLAN_READY_FOR_REVIEW",
       command: commandResult.command,
-      confidence: unresolvedQuestions.length > 0 ? 0.45 : commandResult.confidence,
-      requiresClarification: plan.status === "NEEDS_CLARIFICATION",
-      clarificationQuestions: plan.unresolvedQuestions,
-      context: { memoriesUsed: memoryFacts.length },
-      plan,
-      nextAction: "REVIEW_PLAN_THEN_CREATE_MISSION",
+      confidence: requiresClarification ? 0.45 : commandResult.confidence,
+      requiresClarification,
+      clarificationQuestions,
+      context: {
+        memoriesUsed: memoryFacts.length,
+        resolvedReferences: contextResolution.resolvedReferences,
+        unresolvedReferences: contextResolution.unresolvedReferences,
+      },
+      plan: reviewedPlan,
+      nextAction: requiresClarification ? "CLARIFY_REFERENCE" : "REVIEW_PLAN_THEN_CREATE_MISSION",
       executionStarted: false,
     });
   } catch (error) {

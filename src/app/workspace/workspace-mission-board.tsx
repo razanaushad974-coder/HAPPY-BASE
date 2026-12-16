@@ -32,8 +32,14 @@ type MissionRecord = {
 
 export default function WorkspaceMissionBoard({
   tenant,
+  activeMissionId,
+  activeTaskId,
+  onSelectActiveContext,
 }: {
   tenant: VerifiedTenant | null;
+  activeMissionId: string | null;
+  activeTaskId: string | null;
+  onSelectActiveContext: (missionId: string | null, taskId: string | null) => void;
 }) {
   const [missions, setMissions] = useState<MissionRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -82,9 +88,16 @@ export default function WorkspaceMissionBoard({
           <p className="text-[10px] font-bold tracking-[0.2em] text-cyan-200">DURABLE WORK</p>
           <h2 id="mission-board-heading" className="mt-2 text-lg font-semibold">Mission workspace</h2>
         </div>
-        <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-9 rounded-xl border border-white/10 px-3 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
-          {loading ? "Loading…" : "Refresh missions"}
-        </button>
+        <div className="flex items-center gap-2">
+          {activeMissionId || activeTaskId ? (
+            <button type="button" onClick={() => onSelectActiveContext(null, null)} className="h-9 rounded-xl border border-amber-200/20 px-3 text-xs font-semibold text-amber-100 hover:bg-amber-200/[0.06]">
+              Clear active context
+            </button>
+          ) : null}
+          <button type="button" onClick={() => void refresh()} disabled={!tenant || loading} className="h-9 rounded-xl border border-white/10 px-3 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
+            {loading ? "Loading…" : "Refresh missions"}
+          </button>
+        </div>
       </div>
       <p role="status" aria-live="polite" className={`mt-3 text-xs leading-5 ${error ? "text-amber-200" : "text-slate-400"}`}>{message}</p>
       <div className="mt-4 space-y-3">
@@ -95,7 +108,12 @@ export default function WorkspaceMissionBoard({
                 <p className="break-words text-sm font-semibold text-slate-100">{mission.goal}</p>
                 <p className="mt-1 text-[10px] text-slate-600">Mission {mission.id} · Version {version} · {new Date(mission.updatedAt).toLocaleString()}</p>
               </div>
-              <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-cyan-100">{mission.status}</span>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-cyan-100">{mission.status}</span>
+                <button type="button" onClick={() => onSelectActiveContext(mission.id, null)} className="rounded-lg border border-cyan-200/20 px-2 py-1 text-[10px] text-cyan-100">
+                  {activeMissionId === mission.id && !activeTaskId ? "Active mission" : "Use mission"}
+                </button>
+              </div>
             </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-cyan-300" style={{ width: `${Math.max(0, Math.min(100, mission.progressPercent))}%` }} />
@@ -105,7 +123,12 @@ export default function WorkspaceMissionBoard({
               {graph.tasks.map((task) => (
                 <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
                   <span className="min-w-0 text-xs text-slate-300">{task.order}. {task.title}</span>
-                  <span className="shrink-0 text-[10px] text-slate-500">{task.status}{task.requiresApproval ? " · approval-gated" : ""}{task.verificationRequired ? " · verify" : ""}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 text-[10px] text-slate-500">{task.status}{task.requiresApproval ? " · approval-gated" : ""}{task.verificationRequired ? " · verify" : ""}</span>
+                    <button type="button" onClick={() => onSelectActiveContext(mission.id, task.id)} className="rounded-md border border-white/10 px-2 py-1 text-[10px] text-slate-300">
+                      {activeTaskId === task.id ? "Active task" : "Use task"}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ol>

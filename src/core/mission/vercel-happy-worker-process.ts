@@ -129,7 +129,7 @@ export function runHappyWorkerProcess(
           result = await options.worker.runOneReadyTask(scopes[index]);
         }
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
-        if (result.status !== "NO_PENDING_DISPATCH" && result.status !== "NO_READY_TASK") {
+        if (result.status !== "NO_PENDING_DISPATCH" && result.status !== "NO_READY_TASK" && result.status !== "NO_ELIGIBLE_AI_TASK") {
           nextTenantScopeIndex = (index + 1) % scopes.length;
           return result;
         }

@@ -97,6 +97,14 @@ export function assertSchedulerTenantSnapshotIntegrity(
     missionIds.add(mission.id);
   }
 
+  // A tenant-scoped task must be attached to exactly one mission in the same snapshot.
+  // Orphans are malformed durable state and must fail closed at the scheduler boundary.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
+  }
+
   const taskIds = new Set<string>();
   const tasksByMission = new Map<string, MissionTask[]>();
   for (const record of tasks) {
@@ -139,6 +147,15 @@ export function assertSchedulerTenantSnapshotIntegrity(
     const taskIdsForMission = new Set(missionTasks.map((task) => task.id));
     if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
+    }
+    // Reuse the canonical graph validator at the durable scheduler boundary.
+    // Cyclic or malformed persisted graphs must fail closed, not look idle.
+    const graphValidation = new TaskGraphEngine().validate(missionTasks);
+    if (!graphValidation.valid) {
+      throw new TenantPersistenceError(
+        "INVALID_RECORD_DATA",
+        "Scheduler received an invalid mission task graph: " + graphValidation.errors.join(" | "),
+      );
     }
   }
 }

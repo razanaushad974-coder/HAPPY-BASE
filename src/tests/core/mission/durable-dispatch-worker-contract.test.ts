@@ -152,6 +152,36 @@ async function run(): Promise<void> {
   assert(success.status === "RECORDED" && success.outcome === "ACKNOWLEDGED", "acknowledged provider result was not recorded");
   assert(providerCalls === 1 && persisted?.status === "ACKNOWLEDGED", "provider call/result persistence mismatch");
 
+  // The credential may expire while the fenced provider-start RPC is in flight.
+  // Re-check the token deadline after that RPC and before any external side effect.
+  let expiryRaceProviderCalls = 0;
+  let expiryRaceClockReads = 0;
+  const expiryRace = await dispatchClaimedOutboxItem(
+    dispatch,
+    workerIdentity,
+    {
+      providerId: "expiry-race-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        expiryRaceProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "expiry-race-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+    recorderFor(async () => {}),
+    testStartBarrier,
+    () => {
+      expiryRaceClockReads += 1;
+      return expiryRaceClockReads === 1
+        ? (workerIdentity.identity.expiresAt - 1) * 1_000
+        : workerIdentity.identity.expiresAt * 1_000;
+    },
+  );
+  assert(expiryRace.status === "RECONCILIATION_REQUIRED" &&
+    expiryRace.reason === "WORKER_IDENTITY_EXPIRED_BEFORE_PROVIDER_CALL" &&
+    expiryRaceClockReads === 2 &&
+    expiryRaceProviderCalls === 0,
+  "worker credential expiry during start-intent commit must block the provider side effect");
+
   let persistenceTimeoutProviderCalls = 0;
   const persistenceTimeoutDispatch = await dispatchClaimedOutboxItem(
     dispatch,
@@ -504,6 +534,35 @@ async function run(): Promise<void> {
   });
   assert(unapprovedTask.status === "APPROVED_REQUEST_INVALID" && unapprovedEnqueueCalls === 0,
     "an unapproved execution envelope must never reach dispatch enqueue");
+
+  const cyclicInput: Record<string, unknown> = {};
+  cyclicInput.self = cyclicInput;
+  let malformedHeartbeatCalls = 0;
+  let malformedEnqueueCalls = 0;
+  const malformedPayloadTask = await claimAndEnqueueApprovedTask({
+    tenantScope,
+    missionId: approvedExecutionRequest.missionId,
+    taskId: approvedExecutionRequest.taskId,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    broker: {
+      async claimTask() {
+        return {
+          leaseId: "task-lease-malformed-payload",
+          attempt: 1,
+          fencingToken: 2,
+          expiresAt: "2026-11-21T10:05:00.000Z",
+          taskVersion: 14,
+          executionRequest: { ...approvedExecutionRequest, input: cyclicInput as ExecutionRequest["input"] },
+        };
+      },
+      async heartbeatLease() { malformedHeartbeatCalls += 1; return "2026-11-21T10:05:30.000Z"; },
+      async enqueueDispatch() { malformedEnqueueCalls += 1; return queuedOutbox; },
+    },
+  });
+  assert(malformedPayloadTask.status === "APPROVED_REQUEST_INVALID" &&
+    malformedHeartbeatCalls === 0 && malformedEnqueueCalls === 0,
+  "non-JSON approved payloads must be rejected before lease renewal or outbox enqueue");
 
   let heartbeatCalls = 0;
   let outcomeCalls = 0;

@@ -58,13 +58,21 @@ export type DurableWorkerLoopResult =
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted || milliseconds <= 0) return Promise.resolve();
   return new Promise((resolve) => {
+    let settled = false;
     const finish = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       signal.removeEventListener("abort", finish);
       resolve();
     };
+
     const timer = setTimeout(finish, milliseconds);
+    // Subscribe and re-check. JavaScript cannot dispatch an abort event
+    // between these synchronous statements, and the re-check covers an
+    // already-aborted signal.
     signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
   });
 }
 
