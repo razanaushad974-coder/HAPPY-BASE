@@ -17,7 +17,26 @@ verify_migration_checksums() {
     return 1
   fi
 
-  checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/[^[:space:]]+\.sqlif [[ -e supabase/config.toml || -d supabase/migrations ]]; then
+  checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/[^[:space:]]+[.]sql$' "$checksum_file" || true)"
+  if [[ "$checksum_count" != "$expected_count" ]]; then
+    echo "Expected $expected_count migration checksums; found $checksum_count." >&2
+    return 1
+  fi
+
+  migration_paths="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%p\n' | LC_ALL=C sort)"
+  checksum_paths="$(awk '{print $2}' "$checksum_file" | LC_ALL=C sort)"
+  if [[ "$migration_paths" != "$checksum_paths" ]]; then
+    echo "Migration files and checksum manifest do not contain the same exact path set." >&2
+    return 1
+  fi
+
+  if ! sha256sum --check "$checksum_file"; then
+    echo "Migration checksum verification failed; refusing to append or accept the chain." >&2
+    return 1
+  fi
+}
+
+if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
   # The current branch carries the reviewed 31-migration chain. Preserve every
   # SQL file; complete the manifest and checksums only after validating the exact
