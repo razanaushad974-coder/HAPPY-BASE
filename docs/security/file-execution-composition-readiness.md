@@ -44,3 +44,18 @@ Before enabling grant creation or approval, reconcile the draft schema with the 
 - No API route or worker dispatch path is wired to this factory.
 - No FILE READ policy is supplied.
 - Do not enable FILE execution, merge this draft, or deploy until the schema reconciliation, lifecycle RPCs, provider, route/worker wiring and exact-head security tests pass.
+
+## Canonical digest protocol added in this branch
+
+The TypeScript FILE operation digest now uses the versioned, cross-language
+V2 serializer documented in `docs/security/file-mutation-digest-v2.md`.
+It uses an explicit field order, UTF-8 byte lengths, distinct null/empty
+encodings, LF delimiters, and a SHA-256 golden vector. This avoids the
+previous JSON serialization ambiguity between JavaScript and PostgreSQL.
+
+This is a protocol definition plus TypeScript golden-vector coverage only.
+PostgreSQL 17 parity is still a required gate: implement the equivalent
+database serializer with `octet_length(convert_to(value, 'UTF8'))`, prove the
+same golden digest through pgcrypto, and add a multilingual vector before
+building canonical grant lifecycle RPCs. Do not use the standalone candidate
+schema as the lifecycle foundation.
