@@ -74,13 +74,18 @@ Hash the resulting UTF-8 bytes with pgcrypto `digest(payload, 'sha256')`.
 Do not hash `jsonb::text`, do not rely on object key order, and do not
 substitute character length for byte length.
 
-Before a canonical grant lifecycle migration is approved, add a PostgreSQL 17
-test that reproduces the golden vector above and a second vector containing
-non-ASCII and supplementary-plane characters. Execute the same vectors
-through the TypeScript helper and the database function and assert exact
-hexadecimal equality. Then test the persisted request envelope against this
-digest inside the grant-creation transaction. This document and the TypeScript
-vectors do not themselves prove PostgreSQL parity or authorize a migration.
+Before a canonical grant lifecycle migration is approved, run
+`supabase/tests/file_mutation_digest_v2_pg17.sql` against PostgreSQL 17 with
+pgcrypto installed in the `extensions` schema. The test reproduces both the
+ASCII vector above and a multilingual vector whose `content` is exactly
+` मसाला🌶️ ` (including leading/trailing spaces); its UTF-8 byte length is 21
+and its expected SHA-256 is
+`0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514`.
+The TypeScript security test asserts the same serialization and both digest
+vectors. A successful SQL fixture run is still required before claiming
+PostgreSQL parity. Then test the persisted request envelope against this digest
+inside the grant-creation transaction. This document and TypeScript vectors
+do not themselves prove PostgreSQL parity or authorize a migration.
 
 ## Security boundary
 
