@@ -126,3 +126,28 @@ This design does not implement FILE READ. READ requires its own path-scoped auth
 This design does not enable a workspace provider, API route, worker dispatch, or production execution. Those require separate tenant-isolation and runtime acceptance.
 
 Do not apply any DESIGN-ONLY execution-envelope/owner-privilege SQL to hosted/shared Supabase, do not enable FILE mutations, do not merge the stacked PRs, and do not deploy until the canonical schema, grant lifecycle, parser/digest parity, provider, route/worker wiring, FILE READ policy, and exact-head integration tests have all been reviewed and explicitly approved.
+
+
+## 8. Migration-chain integration topology — blocking reconciliation (2026-12-16)
+
+A repository-level branch comparison was performed before authoring SQL. The canonical migration chain was generated under PR #13 and merged on 2026-12-12 as merge commit `187be91680c50523c1743e5dfc7584654490fdb3`. Its merged base was `security/staging-migration-readiness`, not the PR #54 / PR #55 feature lineage.
+
+The migration chain contains ordered migrations `0001` through `0031` on its later branch head, including:
+- `0001_canonical_tenant_identity` — canonical organization/workspace/membership tables;
+- `0010_execution_request_base` and `0011_authenticated_execution_envelope` — the durable request table and immutable request envelope;
+- `0012_execution_request_create_owner_privileges` and `0013_execution_request_decision_owner_privileges` — restricted request create/decision RPC owners;
+- `0019_authenticated_tenant_context_rpc` — authenticated read-only tenant context;
+- later migrations for worker registry, dispatch, invocation ledger and related runtime contracts.
+
+The exact branch comparison shows that the PR #13 migration-chain merge and PR #55 head are **diverged**, not ancestor/descendant: migration-chain merge → PR #55 head reports 1,122 commits ahead and 309 behind. The PR #54 head has the same 309/1,122 divergence. PR #57 also remains on the 309-commit side of this split. Therefore the migration files are not present in the PR #54/#55 working lineage merely because PR #13 exists elsewhere in the repository.
+
+The 31 migration files are still marked DESIGN-ONLY in their SQL headers. Their evidence is isolated local Supabase/PostgreSQL replay and JWT tests; this is not hosted schema proof and does not authorize applying them. The chain must be integrated through a reviewed branch/PR strategy, not by blindly merging the highly divergent histories or copying isolated SQL files.
+
+**Required integration sequence:**
+1. Choose one explicit integration base that contains both the current HAPPY runtime and the canonical migration chain; inspect the full compare and resolve conflicts by subsystem, not by a blind merge.
+2. Re-run the migration generator, checksum/manifest validation, local empty-database replay and real local Supabase JWT tenant-isolation suite on that exact integration head.
+3. Only then author the FILE grant migration as the next ordered migration, referencing the canonical `private.execution_requests` and canonical membership tables. Do not recreate organizations, workspaces, memberships or execution_requests.
+4. Add migration-backed PG17/JWT tests for FILE grant create/approve/reject/revoke/consume, exact persisted-envelope parsing, V2 operation digest binding, path validation, role/membership revocation races, append-only audit and one-winner consumption.
+5. Wire the existing request-scoped FILE composition only after its branch is integrated with the canonical migration lineage and the authenticated RPC contract is proven end-to-end.
+
+Until this topology is reconciled, do not add a new FILE migration to the PR #54/#55 branch: it would be un-replayable against that branch's migration history and could falsely imply the canonical schema is integrated. Keep FILE READ and mutations fail-closed.
