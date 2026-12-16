@@ -18,7 +18,6 @@ join public.happy_mission_task_leases l
   on l.organization_id=o.organization_id and l.workspace_id=o.workspace_id and l.user_id=o.user_id
  and l.mission_id=o.mission_id and l.task_id=o.task_id and l.lease_id=o.lease_id
 where p.worker_principal_id='33333333-3333-4333-8333-333333333333'
-  and p.db_login_role='happy_worker_dispatch'
   and o.outbox_id='66666666-6666-4666-8666-666666666666'
 limit 1")"
 [[ -n "$fixture" ]] || { echo "Worker-login fixture missing" >&2; exit 1; }
@@ -26,17 +25,20 @@ IFS='|' read -r principal org workspace user outbox mission task request lease f
 
 password="$(openssl rand -hex 32)"
 local_sql -v password="$password" <<'SQL'
-alter role happy_worker_dispatch login password :'password';
+alter role happy_worker_staging_ai login password :'password';
 SQL
 worker_url="$(python3 - "$DB_URL" "$password" <<'PY'
 import sys
 from urllib.parse import urlsplit,urlunsplit,quote
 u=urlsplit(sys.argv[1]); host=u.hostname or "127.0.0.1"; port=u.port or 5432
-print(urlunsplit((u.scheme or "postgresql","happy_worker_dispatch:"+quote(sys.argv[2],safe="")+"@"+host+":"+str(port),u.path or "/postgres","","")))
+print(urlunsplit((u.scheme or "postgresql","happy_worker_staging_ai:"+quote(sys.argv[2],safe="")+"@"+host+":"+str(port),u.path or "/postgres","","")))
 PY
 )"
 worker_sql() { psql "$worker_url" -X -v ON_ERROR_STOP=1 "$@"; }
-[[ "$(worker_sql -Atc 'select session_user')" == "happy_worker_dispatch" ]] || { echo "Wrong worker session_user" >&2; exit 1; }
+worker_identity="$(worker_sql -At -F '|' -c "select session_user::text,current_user::text,(select rolcanlogin from pg_catalog.pg_roles where rolname='happy_worker_dispatch')::text,(select rolcanlogin from pg_catalog.pg_roles where rolname='happy_worker_staging_ai')::text,(select (rolsuper or rolbypassrls) from pg_catalog.pg_roles where rolname='happy_worker_staging_ai')::text,pg_catalog.pg_has_role(session_user,'happy_worker_dispatch','USAGE')::text,pg_catalog.pg_has_role(session_user,'happy_worker_dispatch','SET')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','SELECT')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','INSERT')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','UPDATE')::text,pg_catalog.has_table_privilege(session_user,'public.happy_tenant_records','DELETE')::text")"
+[[ "$worker_identity" == "happy_worker_staging_ai|happy_worker_staging_ai|false|true|false|true|false|false|false|false|false" ]] || {
+  echo "Worker LOGIN / NOLOGIN dispatch / inherited RPC-only privilege boundary mismatch: $worker_identity" >&2; exit 1;
+}
 
 local_sql -v principal="$principal" -v org="$org" -v workspace="$workspace" \
   -v user="$user" -v mission="$mission" -v task="$task" -v request="$request" -v outbox="$outbox" <<'SQL'
@@ -44,7 +46,7 @@ update private.organizations set status='ACTIVE' where organization_id=:'org';
 update private.workspaces set status='ACTIVE' where workspace_id=:'workspace';
 update private.organization_memberships set status='ACTIVE' where organization_id=:'org' and user_id=:'user';
 update private.workspace_memberships set status='ACTIVE' where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user';
-update private.happy_worker_principal_registry set enabled=true,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal';
+update private.happy_worker_principal_registry set db_login_role='happy_worker_staging_ai',enabled=true,activated_at=coalesce(activated_at,clock_timestamp()),revoked_at=null,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal';
 update private.happy_worker_tenant_grants set enabled=true,capabilities=array['CONTROL']::text[] where worker_principal_id=:'principal' and organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user';
 update public.happy_tenant_records set data=jsonb_set(data,'{status}','"RUNNING"'::jsonb,false),version=version+1,updated_at=clock_timestamp()
  where organization_id=:'org' and workspace_id=:'workspace' and user_id=:'user' and entity_type='MISSION' and record_id=:'mission';
