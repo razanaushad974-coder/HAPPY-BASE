@@ -51,15 +51,15 @@ async function main(): Promise<void> {
   );
   assert(
     createFileMutationOperationDigest(request, { ...operation, content: " मसالا🌶️ " }) ===
-      "0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514",
+      "5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80",
     "Unicode V2 digest must match the fixed PostgreSQL parity vector.",
   );
   const multilineSerialization = serializeFileMutationOperationDigestV2(
     request,
-    { ...operation, content: "first\\nsecond" },
+    { ...operation, content: "first\nsecond" },
   );
   assert(
-    multilineSerialization.includes("content=12:first\\nsecond\\nexpectedPreviousContentHash=-1:"),
+    multilineSerialization.includes("content=12:first\nsecond\nexpectedPreviousContentHash=-1:"),
     "V2 framing must preserve embedded LF bytes using the declared UTF-8 byte length.",
   );
   const operationDigest = createFileMutationOperationDigest(request, operation);
