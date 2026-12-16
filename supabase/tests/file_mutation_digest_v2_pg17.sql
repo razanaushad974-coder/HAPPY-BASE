@@ -38,7 +38,7 @@ begin
     raise exception 'ASCII V2 digest mismatch: %', v_digest;
   end if;
 
-  -- Leading/trailing spaces are intentional; UTF-8 byte length is 21.
+  -- Leading/trailing spaces are intentional; UTF-8 byte length is 24.
   v_values := array[
     'request-1', 'CREATE', 'task-1', 'mission-1', 'FILE', 'CREATE',
     'notes/a.txt', null, ' मसाला🌶️ ', null, 'FILE', 'file-1'
@@ -54,7 +54,7 @@ begin
     end if;
   end loop;
   v_digest := encode(extensions.digest(convert_to(v_serialized, 'UTF8'), 'sha256'), 'hex');
-  if v_digest <> '0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514' then
+  if v_digest <> '5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80' then
     raise exception 'UTF-8 V2 digest mismatch: %', v_digest;
   end if;
 end;
