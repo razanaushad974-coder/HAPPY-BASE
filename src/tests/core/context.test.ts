@@ -100,16 +100,17 @@ console.log({
   unresolved: unresolved.requiresClarification,
 });
 
-
-
-
 const hindiExplicit = resolveContext(
   { userId: "user-test", workspaceId: "workspace-test" },
   "ye project update karo",
 );
-if (!hindiExplicit.requiresClarification ||
-    !hindiExplicit.unresolvedReferences.includes("yeh project")) {
-  throw new Error("Hindi explicit project reference must be recognized and clarified without trusted active context.");
+if (
+  !hindiExplicit.requiresClarification ||
+  !hindiExplicit.unresolvedReferences.includes("ye project")
+) {
+  throw new Error(
+    "Hindi explicit project reference must be recognized and clarified without trusted active context.",
+  );
 }
 
 const hindiPronoun = resolveContext(
@@ -117,5 +118,7 @@ const hindiPronoun = resolveContext(
   "woh wala kholo",
 );
 if (!hindiPronoun.requiresClarification) {
-  throw new Error("Hindi demonstrative reference without active context must require clarification.");
+  throw new Error(
+    "Hindi demonstrative reference without active context must require clarification.",
+  );
 }
