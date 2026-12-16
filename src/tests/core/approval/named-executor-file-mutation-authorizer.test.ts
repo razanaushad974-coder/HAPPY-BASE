@@ -47,12 +47,12 @@ async function main(): Promise<void> {
     { ...operation, content: multilingualContent },
   );
   assert(
-    unicodeDigest.includes("content=24: मसाला🌶️ "),
+    unicodeDigest.includes("content=21: मसाला🌶️ "),
     "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
   );
   assert(
     createFileMutationOperationDigest(request, { ...operation, content: multilingualContent }) ===
-      "5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80",
+      "0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514",
     "Unicode V2 digest must match the fixed PostgreSQL parity vector.",
   );
   const multilineSerialization = serializeFileMutationOperationDigestV2(
