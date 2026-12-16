@@ -21,13 +21,13 @@ The execution-envelope and owner-privilege SQL files currently carry DESIGN-ONLY
 The runtime's FILE operation parser is `extractOperation()` in `src/core/execution/file-execution-adapter.ts`. Its current behavior is:
 
 1. Treat persisted `execution_requests.input` as a JSON object.
-2. First try the direct object. Operation name is `input.operation` when it is a string; otherwise `input.action`.
-3. A direct operation is recognized only for `READ`, `CREATE`, `MODIFY`, `COPY`, `MOVE`, `RENAME`, or `DELETE`, with a string `path`.
-4. If direct normalization fails, inspect `input.changes` when it is an array; otherwise inspect `input.fileChanges` when it is an array. Select the first object that normalizes to an allowed action and string path.
+2. Accept exactly one representation: either a direct operation object (`operation` preferred over `action`, plus `path`), or exactly one object in `changes`, or exactly one object in `fileChanges`.
+3. A direct operation and either array field together are rejected. Supplying both array fields is rejected. An array with zero or more than one entry is rejected. A malformed sole array entry is rejected; the parser never skips it or chooses a later operation.
+4. Operation name is `operation` when it is a string; otherwise `action`. Allowed actions are `READ`, `CREATE`, `MODIFY`, `COPY`, `MOVE`, `RENAME`, or `DELETE`, and `path` must be a string.
 5. The normalized operation carries `action`, `path`, optional string `destinationPath`, optional string `content`, and optional string `expectedPreviousContentHash`.
 6. The durable request's `action` must equal the normalized operation's `action`. The durable target reference must identify `entityType = 'FILE'` and a non-empty `entityId`.
 
-For the grant lifecycle, SQL must not independently invent a different interpretation of the JSON. The preferred hardening is to version this grammar and make grant creation reject ambiguous input (direct operation plus array operations, or more than one executable array item) rather than silently authorizing a different operation than the runtime will execute. Until that parser/SQL parity exists, keep FILE mutations disabled.
+This strict single-operation grammar is implemented in `src/core/execution/file-execution-adapter.ts` at PR #54 head `35726489eb04aa52d75b488daf1d12913cb9902d`, with regression tests proving ambiguous envelopes are rejected before executor invocation. SQL grant creation and consumption must implement this exact grammar against the persisted request JSONB; until SQL parity and row-to-digest binding are proven, keep FILE mutations disabled.
 
 Path validation is also a separate required invariant. The runtime rejects blank paths, control characters, absolute POSIX/Windows paths, drive-prefixed paths, and any path segment equal to `..`. Grant creation must call the same canonical path validator (or a proven SQL-equivalent) for both source and destination; digest equality alone is not path safety.
 
