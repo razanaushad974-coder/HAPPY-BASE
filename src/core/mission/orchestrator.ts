@@ -75,14 +75,6 @@ export function assertSchedulerTenantSnapshotIntegrity(
   tasks: readonly TenantPersistedRecord<MissionTask>[],
 ): void {
   const missionIds = new Set<string>();
-  // A tenant-scoped task must be attached to exactly one mission in the same snapshot.
-  // Orphans are malformed durable state and must fail closed at the scheduler boundary.
-  for (const record of tasks) {
-    if (!missionIds.has(record.data.missionId)) {
-      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
-    }
-  }
-
   for (const record of missions) {
     const mission = record.data;
     if (
@@ -103,6 +95,14 @@ export function assertSchedulerTenantSnapshotIntegrity(
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received duplicate mission identifiers.");
     }
     missionIds.add(mission.id);
+  }
+
+  // A tenant-scoped task must be attached to exactly one mission in the same snapshot.
+  // Orphans are malformed durable state and must fail closed at the scheduler boundary.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
   }
 
   const taskIds = new Set<string>();
