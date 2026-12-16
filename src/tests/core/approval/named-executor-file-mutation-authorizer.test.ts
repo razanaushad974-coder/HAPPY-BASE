@@ -49,6 +49,11 @@ async function main(): Promise<void> {
     unicodeDigest.includes("content=24: मसाला🌶️ "),
     "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
   );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, content: " मसالا🌶️ " }) ===
+      "0bc0c5e930f69cd21c72106f9ca0b3e19f3e51306e156783473c4c9e7c3ba514",
+    "Unicode V2 digest must match the fixed PostgreSQL parity vector.",
+  );
   const operationDigest = createFileMutationOperationDigest(request, operation);
   assert(/^[0-9a-f]{64}$/.test(operationDigest), "Operation digest must be lowercase SHA-256 hex.");
   assert(
