@@ -1,4 +1,4 @@
-name: HAPPY Supabase canonical migration and ledger replay
+name: HAPPY Supabase canonical migration and security-extension replay
 
 on:
   pull_request:
@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   replay:
-    name: Replay canonical migrations plus invocation ledger on local Supabase PostgreSQL 17
+    name: Replay canonical migrations plus pending security extensions on local Supabase PostgreSQL 17
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -66,7 +66,7 @@ jobs:
       - name: Validate mission approval harness shell syntax
         run: bash -n scripts/security/supabase-local-mission-approval-integration.sh
 
-      - name: Generate three additive ledger migrations through Supabase CLI
+      - name: Generate the next reviewed migration through Supabase CLI
         run: bash scripts/security/generate-staging-migration-chain.sh
 
       - name: Verify complete migration-chain checksums
