@@ -1,5 +1,6 @@
 import {
   NamedExecutorFileMutationAuthorizer,
+  createFileMutationOperationDigest,
   type NamedExecutorContext,
   type NamedExecutorGrant,
   type NamedExecutorGrantBinding,
@@ -26,6 +27,28 @@ async function main(): Promise<void> {
   const operation: WorkspaceFileOperationRequest = {
     action: "CREATE", path: "notes/a.txt", content: "approved",
   };
+
+  // The digest is the durable FILE grant's exact-operation binding. Keep this
+  // helper public so grant creation and execution authorization share one
+  // implementation rather than duplicating subtly different serializers.
+  const operationDigest = createFileMutationOperationDigest(request, operation);
+  assert(/^[0-9a-f]{64}$/.test(operationDigest), "Operation digest must be lowercase SHA-256 hex.");
+  assert(
+    createFileMutationOperationDigest(request, { ...operation }) === operationDigest,
+    "Equivalent operation envelopes must produce the same digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, content: "changed" }) !== operationDigest,
+    "Changed file content must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, path: "notes/other.txt" }) !== operationDigest,
+    "Changed source path must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, expectedPreviousContentHash: "expected-v2" }) !== operationDigest,
+    "Changed previous-content precondition must change the operation digest.",
+  );
   // Three different principals: requester A, approver B, executor C.
   const context: NamedExecutorContext = {
     executor: { userId: "executor-C", organizationIds: [scope.organizationId], workspaceIds: [scope.workspaceId] },
