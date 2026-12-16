@@ -225,6 +225,33 @@ async function main(): Promise<void> {
   );
   expectResolved(explicitParentMission, "MISSION", "mission-parent");
 
+
+  // Devanagari explicit and generic references remain deterministic.
+  const devanagariProject = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeProjectId: "project-happy" },
+    "यह प्रोजेक्ट update करो",
+  );
+  expectResolved(devanagariProject, "PROJECT", "project-happy");
+
+  const devanagariTask = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeTaskId: "task-devanagari" },
+    "वो वाला टास्क complete karo",
+  );
+  expectResolved(devanagariTask, "TASK", "task-devanagari");
+
+  const devanagariGeneric = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a", activeMissionId: "mission-parent", activeTaskId: "task-selected" },
+    "इसको update karo",
+  );
+  expectResolved(devanagariGeneric, "TASK", "task-selected");
+
+  const devanagariUnknown = resolveContext(
+    { userId: "user-a", workspaceId: "workspace-a" },
+    "उसे खोलो",
+  );
+  assert(devanagariUnknown.requiresClarification,
+    "Unknown Devanagari pronoun must require clarification.");
+
   // ==================================================
   // OUTPUT
   // ==================================================

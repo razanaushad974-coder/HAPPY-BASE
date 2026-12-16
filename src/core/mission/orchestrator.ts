@@ -75,6 +75,14 @@ export function assertSchedulerTenantSnapshotIntegrity(
   tasks: readonly TenantPersistedRecord<MissionTask>[],
 ): void {
   const missionIds = new Set<string>();
+  // A tenant-scoped task must be attached to exactly one mission in the same snapshot.
+  // Orphans are malformed durable state and must fail closed at the scheduler boundary.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
+  }
+
   for (const record of missions) {
     const mission = record.data;
     if (
@@ -125,15 +133,6 @@ export function assertSchedulerTenantSnapshotIntegrity(
     tasksByMission.set(task.missionId, group);
   }
 
-  // A tenant-scoped task must be attached to exactly one mission in the
-  // same snapshot. Orphans are malformed durable state and must fail closed
-  // rather than being silently ignored by the scheduler candidate scan.
-  for (const record of tasks) {
-    if (!missionIds.has(record.data.missionId)) {
-      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
-    }
-  }
-
   for (const record of missions) {
     const mission = record.data;
     const missionTasks = tasksByMission.get(mission.id) ?? [];
@@ -149,9 +148,8 @@ export function assertSchedulerTenantSnapshotIntegrity(
     if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
     }
-    // Reuse the canonical graph validator here as well as during graph
-    // construction. Otherwise a cyclic or semantically malformed persisted
-    // graph can remain permanently unschedulable while appearing merely idle.
+    // Reuse the canonical graph validator at the durable scheduler boundary.
+    // Cyclic or malformed persisted graphs must fail closed, not look idle.
     const graphValidation = new TaskGraphEngine().validate(missionTasks);
     if (!graphValidation.valid) {
       throw new TenantPersistenceError(
@@ -159,6 +157,53 @@ export function assertSchedulerTenantSnapshotIntegrity(
         "Scheduler received an invalid mission task graph: " + graphValidation.errors.join(" | "),
       );
     }
+  }
+}
+
+function assertPersistedVerificationPassed(
+  request: VerificationRequest,
+  verification: VerificationResult,
+): void {
+  const criteria = Array.isArray(request.criteria) ? request.criteria : [];
+  const required = criteria.filter((criterion) => criterion?.required === true);
+  const criterionIds = criteria.map((criterion) => criterion?.id);
+  const passed = Array.isArray(verification.passedCriteria) ? verification.passedCriteria : [];
+  const failed = Array.isArray(verification.failedCriteria) ? verification.failedCriteria : [];
+  const partial = Array.isArray(verification.partialCriteria) ? verification.partialCriteria : [];
+  const evidenceIds = Array.isArray(verification.evidenceIds) ? verification.evidenceIds : [];
+
+  const malformedCriteria =
+    criteria.length === 0 ||
+    required.length === 0 ||
+    criterionIds.some((id) => typeof id !== "string" || !id.trim()) ||
+    new Set(criterionIds).size !== criterionIds.length;
+  const malformedResult =
+    !Array.isArray(verification.passedCriteria) ||
+    !Array.isArray(verification.failedCriteria) ||
+    !Array.isArray(verification.partialCriteria) ||
+    !Array.isArray(verification.evidenceIds) ||
+    new Set(passed).size !== passed.length ||
+    new Set(failed).size !== failed.length ||
+    new Set(partial).size !== partial.length ||
+    new Set(evidenceIds).size !== evidenceIds.length ||
+    evidenceIds.length === 0 ||
+    [...passed, ...failed, ...partial].some((id) => typeof id !== "string" || !criterionIds.includes(id));
+
+  if (
+    malformedCriteria ||
+    malformedResult ||
+    verification.status !== "PASSED" ||
+    verification.confidence !== "HIGH" ||
+    required.some((criterion) =>
+      !passed.includes(criterion.id) ||
+      failed.includes(criterion.id) ||
+      partial.includes(criterion.id)
+    )
+  ) {
+    throw new TenantPersistenceError(
+      "INVALID_RECORD_DATA",
+      "Persisted verification does not prove that every required criterion passed with high confidence and bound evidence.",
+    );
   }
 }
 
@@ -435,12 +480,11 @@ export class MissionOrchestrator {
           verificationRequest.data.id !== verificationRequestId ||
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
-          verification.data.requestId !== verificationRequestId ||
-          verification.data.status !== "PASSED" ||
-          !Array.isArray(verification.data.evidenceIds) ||
-          verification.data.evidenceIds.length === 0) {
-        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
+          verification.data.requestId !== verificationRequestId
+        ) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
       }
+      assertPersistedVerificationPassed(verificationRequest.data, verification.data);
       const evidence = await Promise.all(
         verification.data.evidenceIds.map((evidenceId) => input.persistence.get<Evidence>(scope, "EVIDENCE", evidenceId)),
       );
@@ -537,12 +581,11 @@ export class MissionOrchestrator {
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
-            verification.data.requestId !== verificationRequestId ||
-            verification.data.status !== "PASSED" ||
-            !Array.isArray(verification.data.evidenceIds) ||
-            verification.data.evidenceIds.length === 0) {
-          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
+            verification.data.requestId !== verificationRequestId
+          ) {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
+        assertPersistedVerificationPassed(verificationRequest.data, verification.data);
         const evidence = await Promise.all(
           verification.data.evidenceIds.map((evidenceId) =>
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
