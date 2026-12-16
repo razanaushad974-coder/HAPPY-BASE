@@ -62,7 +62,7 @@ jobs:
       - name: Verify exact migration manifest and checksum coverage
         run: |
           migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          manifest_count="$(grep -Ec '^\\|[[:space:]]*[0-9]+[[:space:]]*\\|' docs/security/supabase-staging-migration-chain.md)"
+          manifest_count="$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)"
           checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/' docs/security/supabase-staging-migration-checksums.sha256)"
           test "$migration_count" = "$manifest_count"
           test "$migration_count" = "$checksum_count"
