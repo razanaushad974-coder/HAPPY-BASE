@@ -67,27 +67,36 @@ SHA-256 (lowercase hexadecimal):
 07d4df3a5c329fd4528db34b0ea0d9cd8a2c9816631479ba6b372b3881159e25
 ```
 
-## PostgreSQL parity requirements
+## PostgreSQL 17 parity — verified
 
-A PostgreSQL implementation must construct the same ordered text explicitly.
-For each non-null value, its length must be
-`octet_length(convert_to(value, 'UTF8'))`; null must use `-1:`.
-Hash the resulting UTF-8 bytes with pgcrypto `digest(payload, 'sha256')`.
-Do not hash `jsonb::text`, do not rely on object key order, and do not
+The PostgreSQL implementation constructs the same ordered text explicitly.
+For each non-null value, its length is
+`octet_length(convert_to(value, 'UTF8'))`; null uses `-1:`. The resulting
+UTF-8 bytes are hashed with pgcrypto `digest(payload, 'sha256')`. The
+implementation does not hash `jsonb::text`, rely on object key order, or
 substitute character length for byte length.
 
-Before a canonical grant lifecycle migration is approved, run
-`supabase/tests/file_mutation_digest_v2_pg17.sql` against PostgreSQL 17 with
-pgcrypto installed in the `extensions` schema. The test reproduces both the
-ASCII vector above and a multilingual vector whose `content` is exactly
-` मसाला🌶️ ` (including leading/trailing spaces); its UTF-8 byte length is 24
-and its expected SHA-256 is
+The test-only fixture
+`supabase/tests/file_mutation_digest_v2_pg17.sql` is run in the PostgreSQL
+security integration workflow with pgcrypto installed in the `extensions`
+schema. On PR #54 exact head
+`c91d5230bb97511035f20c528a19baa20a36e902`, workflow run `49730425932`
+completed successfully, including the PostgreSQL 17 digest V2 ASCII and
+multilingual parity step.
+
+The multilingual vector uses the exact content string ` मसाला🌶️ `
+(including leading/trailing spaces); its UTF-8 byte length is 24 and its
+expected SHA-256 is
 `5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80`.
 The TypeScript security test asserts the same serialization and both digest
-vectors. A successful SQL fixture run is still required before claiming
-PostgreSQL parity. Then test the persisted request envelope against this digest
-inside the grant-creation transaction. This document and TypeScript vectors
-do not themselves prove PostgreSQL parity or authorize a migration.
+vectors. The TypeScript contract test also covers embedded LF content so
+length-aware framing is required.
+
+This fixture proves cross-language digest parity for the golden vectors. It
+does not prove that a persisted canonical execution-request row contains the
+full operation envelope or that a grant-creation transaction binds that row
+to the digest. That must be implemented and tested separately before enabling
+the canonical FILE grant lifecycle.
 
 ## Security boundary
 
