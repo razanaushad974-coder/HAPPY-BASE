@@ -129,25 +129,25 @@ Do not apply any DESIGN-ONLY execution-envelope/owner-privilege SQL to hosted/sh
 
 
 
-## 8. Migration-chain and manifest reconciliation — blocking gate (2026-12-16)
 
-A branch-graph and file-level audit was performed before authoring SQL. PR #13 merged its initial CLI-generated migration chain on 2026-12-12 as merge commit `187be91680c50523c1743e5dfc7584654490fdb3`. That merge commit and PR #54/#55 heads are graph-diverged (the PR #13 merge is not an ancestor of the later feature branch); **however, direct file fetches confirm that the PR #54/#55 feature lineage does contain the canonical migration files**. The previous inference that the migrations were absent from PR #54/#55 based only on commit-graph divergence was incorrect and is superseded by this section.
+## 8. Migration-chain and manifest reconciliation — current checkpoint (2026-12-16)
 
-Verified on both `feat/file-execution-request-scoped-composition` and `docs/canonical-file-grant-lifecycle-reconciliation`:
-- `0001_canonical_tenant_identity` exists and matches blob `4b1048812e53f04c9792c644c79174ac64edb8c2`.
-- `0010_execution_request_base` exists and matches blob `7aa27a3e7530c0063b0e39af34bf3e5da72cbdde`.
-- `0011_authenticated_execution_envelope` exists and matches blob `070875ac438a63ee6b9730c14640ff3451d61160`.
-- `0020_execution_invocation_ledger` exists and matches blob `13ff9ffbaaf6fd1a6d6d40abb7acbfe5d7ee8896`.
-- `0028_execution_request_membership_recheck`, `0029_restrict_generic_system_record_creation`, `0030_protect_system_records_from_generic_mutation`, and `0031_worker_login_role` also exist on both feature/doc branches; the 0031 blob is `a11f1bfa96007c2bd2904f322d4a3d6061fda2dd`.
+A branch-graph and file-level audit was performed before authoring SQL. PR #13's initial CLI-generated migration chain merged on 2026-12-12 as `187be91680c50523c1743e5dfc7584654490fdb3`. That merge commit and PR #54/#55 heads are graph-diverged; however, direct file fetches confirm that the PR #54/#55 feature lineage contains the canonical migration files. Commit-graph divergence alone is not a reason to merge or reset branches.
 
-**The actual blocker is migration-manifest drift, not missing migration files.** The current `docs/security/supabase-staging-migration-chain.md` still labels itself a 27-migration chain and its ordered source mapping ends at 0027, while the feature lineage contains migrations 0028–0031. This document/checksum/generator/replay evidence must be reconciled against the exact branch head before adding another migration. The SQL headers also remain DESIGN-ONLY; a source file's presence and local replay evidence do not prove that the hosted schema has the object or authorize applying it.
+Verified on both `feat/file-execution-request-scoped-composition` and this PR #55 branch:
+- `0001_canonical_tenant_identity`, `0010_execution_request_base`, `0011_authenticated_execution_envelope`, and `0020_execution_invocation_ledger` are present with matching Git blob IDs.
+- Migrations `0028_execution_request_membership_recheck`, `0029_restrict_generic_system_record_creation`, `0030_protect_system_records_from_generic_mutation`, and `0031_worker_login_role` are also present.
+- The previous migration manifest stopped at 0027 and the checksum file stopped at 0026, despite the branch containing 31 migration SQL files.
 
-**Required sequence:**
-1. Reconcile the migration manifest, checksum file and generator against the exact 31-file branch state; explicitly account for migrations 0028–0031 and verify there are no gaps, duplicates or timestamp/order collisions.
-2. Run the generator's clean empty-database PostgreSQL 17 replay and real local Supabase Auth JWT tenant-isolation suite on the exact PR #54/#55 lineage head; inspect all steps and artifacts.
-3. Confirm the intended hosted staging migration ledger and object state read-only before any hosted operation. Do not infer it from the local replay or stale docs. No hosted write is authorized here.
-4. Author the FILE grant lifecycle as the next ordered migration only after the manifest and full replay are green. It must reference existing `private.execution_requests`, canonical tenant memberships and current owner/RLS conventions; do not recreate identity/request tables.
-5. Add migration-backed PG17/JWT tests for create/approve/reject/revoke/consume, persisted-envelope parser parity, V2 operation digest binding, path validation, membership/role revocation races, append-only audit and one-winner consumption.
-6. Wire the request-scoped FILE composition only after the authenticated RPC contract is proven against the migration-created schema. FILE READ remains independently default-deny.
+**Completed reconciliation in this PR branch:**
+1. Updated `docs/security/supabase-staging-migration-chain.md` to 31 ordered entries, including explicit mappings for migrations 0028–0031.
+2. Extended `docs/security/supabase-staging-migration-checksums.sha256` to 31 entries. SHA-256 values for 0027–0031 were calculated from the fetched UTF-8 file contents; the calculation implementation was cross-checked against the existing 0001 checksum before appending.
+3. Hardened `scripts/security/generate-staging-migration-chain.sh`: before accepting a 32-file chain or extending a 31-file chain, it verifies checksum count, exact migration-path set and `sha256sum --check`. It now fails closed on missing, extra, mismatched or stale checksum entries rather than silently overwriting them.
+4. Added the migration generator to the general security workflow's `bash -n` validation.
+5. Added the PR #54 base branch to the local canonical migration replay workflow's PR target list, so this lineage receives the clean local Supabase/PostgreSQL 17 replay and JWT tenant-isolation checks.
 
-No blind merge or branch reset is required based on the graph comparison alone. The next engineering task is exact-head manifest/replay reconciliation, followed by the FILE lifecycle migration and runtime wiring.
+**Next migration already staged as a reviewed draft:** `supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql`. The generator is designed to create it as migration 0032, then update the manifest/checksums and replay the full chain. This worker ACL hardening is a prerequisite to finish the current migration sequence; the FILE grant lifecycle should follow as migration 0033, not replace or skip 0032.
+
+**Verification still pending:** the new workflow has not yet completed on this updated PR head. Until it reports a clean exact-head 32-migration replay and real local Supabase Auth JWT checks, do not claim the manifest update is replay-verified. All 31 existing SQL migrations retain DESIGN-ONLY headers; local replay does not prove hosted schema state. Hosted migration-ledger versions require separate read-only reconciliation before any hosted change, and no hosted write is authorized here.
+
+After the exact-head replay passes, implement FILE grant create/approve/reject/revoke/consume against the canonical `private.execution_requests` and membership tables, with persisted-envelope parser parity, V2 operation digest binding, safe path validation, deterministic lock order, role/membership revocation races, append-only audit, and one-winner consumption. Then wire the existing request-scoped FILE composition and a separate FILE READ policy. Both remain fail-closed until migration-backed PG17/JWT tests pass.
