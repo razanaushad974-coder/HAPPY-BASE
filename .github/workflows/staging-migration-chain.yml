@@ -5,6 +5,7 @@ on:
     branches:
       - platform/full-happy-audit-and-integration
       - feat/dispatch-recovery-capability-runtime-contract
+      - feat/file-execution-request-scoped-composition
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
