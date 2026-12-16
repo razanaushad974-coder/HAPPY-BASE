@@ -49,6 +49,29 @@ async function main(): Promise<void> {
     createFileMutationOperationDigest(request, { ...operation, expectedPreviousContentHash: "expected-v2" }) !== operationDigest,
     "Changed previous-content precondition must change the operation digest.",
   );
+  assert(
+    createFileMutationOperationDigest({ ...request, id: "request-2" }, operation) !== operationDigest,
+    "Changed durable request identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, taskId: "task-2" }, operation) !== operationDigest,
+    "Changed task identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, missionId: "mission-2" }, operation) !== operationDigest,
+    "Changed mission identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, capability: "CODE" }, operation) !== operationDigest,
+    "Changed capability must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({
+      ...request,
+      targetReference: { ...request.targetReference!, entityId: "file-2" },
+    }, operation) !== operationDigest,
+    "Changed FILE target identity must change the operation digest.",
+  );
   // Three different principals: requester A, approver B, executor C.
   const context: NamedExecutorContext = {
     executor: { userId: "executor-C", organizationIds: [scope.organizationId], workspaceIds: [scope.workspaceId] },
