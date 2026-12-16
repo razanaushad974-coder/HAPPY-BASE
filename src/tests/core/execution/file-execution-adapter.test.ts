@@ -189,6 +189,89 @@ async function main(): Promise<void> {
       "Traversal paths must be rejected before invoking a remote workspace worker.",
     );
 
+    let ambiguousExecutorCalls = 0;
+    const ambiguousAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        ambiguousExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+
+    const ambiguousInputs: Array<{ id: string; input: unknown }> = [
+      {
+        id: "file-multiple-changes-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt", content: "one" },
+            { action: "DELETE", path: "two.txt" },
+          ],
+        },
+      },
+      {
+        id: "file-dual-array-envelope-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          fileChanges: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-direct-plus-array-envelope-test",
+        input: {
+          operation: "CREATE",
+          path: "one.txt",
+          content: "one",
+          changes: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-malformed-single-array-entry-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt" },
+            { malformed: true },
+          ],
+        },
+      },
+    ];
+
+    for (const candidate of ambiguousInputs) {
+      const blocked = await ambiguousAdapter.execute({
+        id: candidate.id,
+        taskId: "task-ambiguous",
+        missionId: "mission-ambiguous",
+        capability: "FILE",
+        action: "CREATE",
+        input: candidate.input,
+        targetReference: {
+          token: "ambiguous-file",
+          entityType: "FILE",
+          entityId: "ambiguous-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: true,
+        risk: "HIGH",
+        createdAt: new Date().toISOString(),
+      });
+      assert(
+        blocked.status === "BLOCKED",
+        `Ambiguous FILE envelope was not rejected: ${candidate.id}`,
+      );
+    }
+    assert(
+      ambiguousExecutorCalls === 0,
+      "Ambiguous FILE envelopes reached the executor despite approval being injected.",
+    );
+
     const adapter =
       new FileExecutionAdapter(executor);
 
