@@ -52,6 +52,11 @@ async function main(): Promise<void> {
   const operationDigest = createFileMutationOperationDigest(request, operation);
   assert(/^[0-9a-f]{64}$/.test(operationDigest), "Operation digest must be lowercase SHA-256 hex.");
   assert(
+    createFileMutationOperationDigest(request, { ...operation, content: "" }) !==
+      createFileMutationOperationDigest(request, { ...operation, content: undefined }),
+    "An empty string must remain distinct from a null content value.",
+  );
+  assert(
     createFileMutationOperationDigest(request, { ...operation }) === operationDigest,
     "Equivalent operation envelopes must produce the same digest.",
   );
