@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** 27-migration ordered source chain for isolated local replay. Migrations 0023–0027 have been applied to the explicitly authorized isolated staging project; no production apply. Hosted migration-ledger version reconciliation is still required before using `supabase db push` against staging.
+**Status:** 31-migration ordered source chain for isolated local replay. Migrations 0023–0027 have been applied to the explicitly authorized isolated staging project; no production apply. Hosted migration-ledger version reconciliation is still required before using `supabase db push` against staging.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
@@ -36,6 +36,12 @@
 | 25 | `20261208190000_0025_worker_execution_capability_allowlist.sql` | `20261208_worker_execution_capability_allowlist_candidate.sql` |
 | 26 | `20261208200000_0026_worker_dispatch_rpc_grants.sql` | `direct exact-RPC role provisioning` |
 | 27 | `20261208210000_0027_authenticated_tenant_record_reads.sql` | `authenticated Workspace memory read RPCs` |
+
+
+| 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `direct reviewed membership recheck migration` |
+| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `direct reviewed system-record creation guard` |
+| 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `direct reviewed system-record mutation guard` |
+| 31 | `20261211101627_0031_worker_login_role.sql` | `direct reviewed NOLOGIN worker role bootstrap` |
 
 ## Explicit exclusions
 
