@@ -63,7 +63,10 @@ export interface NamedExecutorGrantStore {
 }
 
 export function createFileMutationOperationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
+  // Domain separation and an explicit version prevent a future grant
+  // protocol from accidentally interpreting another digest format as this one.
   const canonical = JSON.stringify({
+    digestDomain: "HAPPY_FILE_MUTATION_OPERATION_V1",
     requestId: request.id,
     requestAction: request.action,
     taskId: request.taskId,
