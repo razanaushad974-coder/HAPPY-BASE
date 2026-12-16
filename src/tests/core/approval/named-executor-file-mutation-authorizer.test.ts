@@ -46,6 +46,14 @@ async function main(): Promise<void> {
     "Changed source path must change the operation digest.",
   );
   assert(
+    createFileMutationOperationDigest(request, { ...operation, destinationPath: "archive/a.txt" }) !== operationDigest,
+    "Changed destination path must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, action: "MODIFY" }) !== operationDigest,
+    "Changed mutation action must change the operation digest.",
+  );
+  assert(
     createFileMutationOperationDigest(request, { ...operation, expectedPreviousContentHash: "expected-v2" }) !== operationDigest,
     "Changed previous-content precondition must change the operation digest.",
   );
