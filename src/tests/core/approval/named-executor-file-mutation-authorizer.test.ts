@@ -1,6 +1,7 @@
 import {
   NamedExecutorFileMutationAuthorizer,
   createFileMutationOperationDigest,
+  serializeFileMutationOperationDigestV2,
   type NamedExecutorContext,
   type NamedExecutorGrant,
   type NamedExecutorGrantBinding,
@@ -31,6 +32,23 @@ async function main(): Promise<void> {
   // The digest is the durable FILE grant's exact-operation binding. Keep this
   // helper public so grant creation and execution authorization share one
   // implementation rather than duplicating subtly different serializers.
+  const canonicalV2 = serializeFileMutationOperationDigestV2(request, operation);
+  assert(
+    canonicalV2 === "HAPPY_FILE_MUTATION_OPERATION_V2\\nrequestId=9:request-1\\nrequestAction=6:CREATE\\ntaskId=6:task-1\\nmissionId=9:mission-1\\ncapability=4:FILE\\naction=6:CREATE\\nsourcePath=11:notes/a.txt\\ndestinationPath=-1:\\ncontent=8:approved\\nexpectedPreviousContentHash=-1:\\ntargetEntityType=4:FILE\\ntargetEntityId=6:file-1\\n",
+    "V2 serialization must match the fixed cross-language golden vector.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, operation) === "07d4df3a5c329fd4528db34b0ea0d9cd8a2c9816631479ba6b372b3881159e25",
+    "V2 digest must match the fixed SHA-256 golden vector.",
+  );
+  const unicodeDigest = serializeFileMutationOperationDigestV2(
+    request,
+    { ...operation, content: " मसाला🌶️ " },
+  );
+  assert(
+    unicodeDigest.includes("content=18: मसाला🌶️ "),
+    "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
+  );
   const operationDigest = createFileMutationOperationDigest(request, operation);
   assert(/^[0-9a-f]{64}$/.test(operationDigest), "Operation digest must be lowercase SHA-256 hex.");
   assert(
