@@ -30,21 +30,51 @@ function baseResult(
 function normalizeOperation(
   value: Record<string, unknown>,
 ): WorkspaceFileOperationRequest | null {
+  const allowedFields = new Set([
+    "operation",
+    "action",
+    "path",
+    "destinationPath",
+    "content",
+    "expectedPreviousContentHash",
+  ]);
+  if (Object.keys(value).some((key) => !allowedFields.has(key))) {
+    return null;
+  }
+
+  const hasField = (key: string): boolean =>
+    Object.prototype.hasOwnProperty.call(value, key);
+
+  // Reject malformed optional fields instead of silently dropping them.
+  // A dropped field can make the operation authorized differ from the
+  // persisted JSON envelope that was approved and digested.
+  for (const key of [
+    "operation",
+    "action",
+    "path",
+    "destinationPath",
+    "content",
+    "expectedPreviousContentHash",
+  ]) {
+    if (hasField(key) && typeof value[key] !== "string") {
+      return null;
+    }
+  }
+
   // The two historical aliases are accepted individually. If both are
   // present they must agree; otherwise the persisted envelope has two
   // competing operation identities and cannot be safely authorized.
   if (
-    value.operation !== undefined &&
-    value.action !== undefined &&
+    hasField("operation") &&
+    hasField("action") &&
     value.operation !== value.action
   ) {
     return null;
   }
 
-  const action =
-    typeof value.operation === "string"
-      ? value.operation
-      : value.action;
+  const action = hasField("operation")
+    ? value.operation
+    : value.action;
 
   if (
     action !== "READ" &&
@@ -58,25 +88,17 @@ function normalizeOperation(
     return null;
   }
 
-  if (typeof value.path !== "string") {
+  if (typeof value.path !== "string" || !value.path.trim()) {
     return null;
   }
 
   return {
     action,
     path: value.path,
-    destinationPath:
-      typeof value.destinationPath === "string"
-        ? value.destinationPath
-        : undefined,
-    content:
-      typeof value.content === "string"
-        ? value.content
-        : undefined,
+    destinationPath: value.destinationPath as string | undefined,
+    content: value.content as string | undefined,
     expectedPreviousContentHash:
-      typeof value.expectedPreviousContentHash === "string"
-        ? value.expectedPreviousContentHash
-        : undefined,
+      value.expectedPreviousContentHash as string | undefined,
   };
 }
 
