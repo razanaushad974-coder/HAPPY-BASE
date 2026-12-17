@@ -252,6 +252,16 @@ export class FileExecutionAdapter
       };
     }
 
+    // The persisted request's declared action is part of the authorization
+    // envelope. Never authorize or execute an input operation that differs
+    // from that durable request identity.
+    if (operation.action !== request.action) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation does not match the persisted execution request action.",
+      };
+    }
+
     // Do not let a remote provider weaken the relative-path contract that
     // the local executor enforces itself.
     if (!isSafeRelativeWorkspacePath(operation.path) ||
