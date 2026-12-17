@@ -232,6 +232,15 @@ async function main(): Promise<void> {
         },
       },
       {
+        id: "file-conflicting-operation-aliases-test",
+        input: {
+          operation: "CREATE",
+          action: "DELETE",
+          path: "one.txt",
+          content: "must not execute",
+        },
+      },
+      {
         id: "file-malformed-single-array-entry-test",
         input: {
           changes: [
