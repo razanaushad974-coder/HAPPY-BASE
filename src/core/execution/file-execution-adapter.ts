@@ -80,6 +80,31 @@ function normalizeOperation(
   };
 }
 
+function hasValidOperationShape(
+  operation: WorkspaceFileOperationRequest,
+): boolean {
+  const hasContent = operation.content !== undefined;
+  const hasDestination = operation.destinationPath !== undefined;
+  const hasExpectedHash = operation.expectedPreviousContentHash !== undefined;
+
+  switch (operation.action) {
+    case "CREATE":
+      return hasContent && !hasDestination && !hasExpectedHash;
+    case "MODIFY":
+      return hasContent && !hasDestination;
+    case "COPY":
+    case "MOVE":
+    case "RENAME":
+      return hasDestination && !hasContent && !hasExpectedHash &&
+        operation.path !== operation.destinationPath;
+    case "READ":
+    case "DELETE":
+      return !hasContent && !hasDestination && !hasExpectedHash;
+    default:
+      return false;
+  }
+}
+
 function isSafeRelativeWorkspacePath(value: string): boolean {
   if (!value.trim() || [...value].some((character) => character.charCodeAt(0) < 32)) return false;
   const firstCharacter = value.charCodeAt(0);
@@ -259,6 +284,16 @@ export class FileExecutionAdapter
       return {
         ...baseResult(request, "BLOCKED", startedAt),
         error: "FILE operation does not match the persisted execution request action.",
+      };
+    }
+
+    // Reject incomplete or contradictory operation fields before looking up
+    // or consuming a one-time grant. This prevents malformed requests from
+    // burning valid approvals and keeps the digest contract unambiguous.
+    if (!hasValidOperationShape(operation)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation fields do not match the selected operation contract.",
       };
     }
 
