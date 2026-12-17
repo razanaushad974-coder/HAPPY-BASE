@@ -155,6 +155,21 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
     Array.isArray(result.errors) && result.errors.every((error) => typeof error === "string");
 }
 
+function hasExpectedChangedFiles(
+  result: WorkspaceFileOperationResult,
+  operation: WorkspaceFileOperationRequest,
+): boolean {
+  const expected = operation.action === "READ"
+    ? []
+    : operation.action === "COPY"
+      ? [operation.destinationPath as string]
+      : operation.action === "MOVE" || operation.action === "RENAME"
+        ? [operation.path, operation.destinationPath as string]
+        : [operation.path];
+  return result.changedFiles.length === expected.length &&
+    result.changedFiles.every((path, index) => path === expected[index]);
+}
+
 function extractOperation(
   input: unknown,
 ): WorkspaceFileOperationRequest | null {
@@ -378,6 +393,7 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
+          !hasExpectedChangedFiles(candidate, operation) ||
           (operation.action === "READ" && typeof candidate.content !== "string")) {
         return {
           ...baseResult(request, "FAILED", startedAt),
