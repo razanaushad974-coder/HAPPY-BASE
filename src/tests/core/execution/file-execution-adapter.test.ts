@@ -292,6 +292,18 @@ async function main(): Promise<void> {
         id: "file-create-missing-content-test",
         input: { operation: "CREATE", path: "one.txt" },
       },
+      {
+        id: "file-read-malformed-content-type-test",
+        input: { operation: "READ", path: "one.txt", content: 42 },
+      },
+      {
+        id: "file-read-malformed-destination-type-test",
+        input: { operation: "READ", path: "one.txt", destinationPath: 42 },
+      },
+      {
+        id: "file-unknown-operation-field-test",
+        input: { operation: "READ", path: "one.txt", overwrite: true },
+      },
     ];
 
     for (const candidate of ambiguousInputs) {
