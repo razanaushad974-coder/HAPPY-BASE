@@ -189,6 +189,45 @@ async function main(): Promise<void> {
       "Traversal paths must be rejected before invoking a remote workspace worker.",
     );
 
+    let mismatchedActionExecutorCalls = 0;
+    const mismatchedActionAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        mismatchedActionExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mismatchedActionResult = await mismatchedActionAdapter.execute({
+      id: "file-request-action-mismatch-test",
+      taskId: "task-action-mismatch",
+      missionId: "mission-action-mismatch",
+      capability: "FILE",
+      action: "DELETE",
+      input: { operation: "CREATE", path: "one.txt", content: "must not execute" },
+      targetReference: {
+        token: "mismatch-file",
+        entityType: "FILE",
+        entityId: "mismatch-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: true,
+      risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mismatchedActionResult.status === "BLOCKED" && mismatchedActionExecutorCalls === 0,
+      "A FILE input operation that differs from the persisted request action reached authorization/execution.",
+    );
+
     let ambiguousExecutorCalls = 0;
     const ambiguousAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
