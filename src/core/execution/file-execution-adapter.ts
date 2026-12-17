@@ -30,6 +30,17 @@ function baseResult(
 function normalizeOperation(
   value: Record<string, unknown>,
 ): WorkspaceFileOperationRequest | null {
+  // The two historical aliases are accepted individually. If both are
+  // present they must agree; otherwise the persisted envelope has two
+  // competing operation identities and cannot be safely authorized.
+  if (
+    value.operation !== undefined &&
+    value.action !== undefined &&
+    value.operation !== value.action
+  ) {
+    return null;
+  }
+
   const action =
     typeof value.operation === "string"
       ? value.operation
