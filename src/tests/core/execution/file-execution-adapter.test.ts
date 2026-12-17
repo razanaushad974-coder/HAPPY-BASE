@@ -244,7 +244,7 @@ async function main(): Promise<void> {
       async authorize() { return true; },
     });
 
-    const ambiguousInputs: Array<{ id: string; input: unknown }> = [
+    const ambiguousInputs: Array<{ id: string; input: unknown; action?: string }> = [
       {
         id: "file-multiple-changes-test",
         input: {
@@ -304,6 +304,16 @@ async function main(): Promise<void> {
         id: "file-unknown-operation-field-test",
         input: { operation: "READ", path: "one.txt", overwrite: true },
       },
+      {
+        id: "file-empty-expected-hash-test",
+        action: "MODIFY",
+        input: {
+          operation: "MODIFY",
+          path: "one.txt",
+          content: "replacement",
+          expectedPreviousContentHash: "",
+        },
+      },
     ];
 
     for (const candidate of ambiguousInputs) {
@@ -312,7 +322,7 @@ async function main(): Promise<void> {
         taskId: "task-ambiguous",
         missionId: "mission-ambiguous",
         capability: "FILE",
-        action: "CREATE",
+        action: candidate.action ?? "CREATE",
         input: candidate.input,
         targetReference: {
           token: "ambiguous-file",
