@@ -194,3 +194,17 @@ Until this separate canonical harness exists and passes on the exact migration-0
 On PR #55 commit `e8196529ab458ac15d604fad9ebbe443d3d22cc0`, the exact-head HAPPY CI run `49993540251` completed successfully (lint, TypeScript, security/contract tests, and production build). The canonical local Supabase/PostgreSQL 17 replay run `49993540408` also completed successfully, including the existing migration-chain and security-extension replay. These checks validate the current branch changes and existing canonical replay scope; they do **not** include FILE grant migration 0033, because migration 0033 has not been authored or added to the chain.
 
 The legacy FILE script now begins with an explicit LEGACY-ONLY warning, and the PostgreSQL security workflow labels its step `Run LEGACY FILE grant regression checks (not canonical migration 0033)`. This is a naming/scope correction, not new canonical FILE lifecycle coverage. The exact commits are `4fe906cd70be5bd38ea083e5692f959cdeb3affc` (script) and `e8196529ab458ac15d604fad9ebbe443d3d22cc0` (workflow). No production deployment, hosted Supabase write, worker activation, or PR merge occurred.
+
+## 11. Exact-head replay and current FILE gate — 2026-12-17
+
+On PR #55 head `659417faa0563d0e81b481a7308f4e4a0783a19a`, all three exact-commit workflows completed successfully:
+
+- HAPPY CI `49995089641`: SUCCESS.
+- PostgreSQL security integration `49995089748`: SUCCESS.
+- Canonical Supabase migration replay `49995089698`: SUCCESS. Its job replayed the committed chain from an empty isolated local Supabase/PostgreSQL 17 database, verified migration manifest/checksum coverage, checked the dedicated worker LOGIN and tenant persistence RPCs, exercised real local Supabase Auth JWT tenant isolation, mission graph and founder-approval RPCs, and validated the draft Model B recovery SQL.
+
+The committed chain contains 32 ordered migrations and ends with `0032_worker_principal_verifier_acl_hardening.sql`. The replay workflow's FILE-related legacy integration remains separate from this canonical migration replay; a green legacy FILE fixture is not evidence for a canonical FILE grant lifecycle.
+
+**No migration 0033 exists on this PR head.** The canonical FILE grant lifecycle remains unimplemented: no canonical grant table, second FILE-specific create/approve/reject/revoke/consume RPC set, canonical append-only FILE grant events, or canonical PG17/JWT lifecycle fixture has been added. Existing lookup/approver/consume runtime adapters still reference RPC contracts that are not supplied by the current canonical migration chain. The FILE authorizer remains unwired and the tenant workspace provider, API route/worker dispatch integration, and separate FILE READ authorizer remain absent.
+
+The next implementation must add the migration and its dedicated canonical integration fixture together, then extend runtime adapters only after the RPC contract exists. Do not represent the current 32-migration replay as FILE lifecycle coverage, do not enable FILE operations, and do not apply any migration to hosted Supabase from this branch. PR #55 remains draft/unmerged; production, hosted Supabase, AWS and deployment state remain untouched.
