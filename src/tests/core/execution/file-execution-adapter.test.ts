@@ -288,6 +288,10 @@ async function main(): Promise<void> {
           ],
         },
       },
+      {
+        id: "file-create-missing-content-test",
+        input: { operation: "CREATE", path: "one.txt" },
+      },
     ];
 
     for (const candidate of ambiguousInputs) {
