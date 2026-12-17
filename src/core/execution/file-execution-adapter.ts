@@ -91,6 +91,12 @@ function normalizeOperation(
   if (typeof value.path !== "string" || !value.path.trim()) {
     return null;
   }
+  if (
+    hasField("expectedPreviousContentHash") &&
+    !(value.expectedPreviousContentHash as string).trim()
+  ) {
+    return null;
+  }
 
   return {
     action,
