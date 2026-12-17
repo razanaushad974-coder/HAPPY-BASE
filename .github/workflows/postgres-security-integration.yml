@@ -7,6 +7,7 @@ on:
       - security/file-mutation-authorizer
       - happy/server-verified-pipeline-approval
       - feat/model-b-recovery-capability-foundation
+      - feat/file-execution-request-scoped-composition
     paths:
       - "scripts/security/postgres-grant-integration.sh"
       - "scripts/security/postgres-file-grant-transaction-integration.sh"
@@ -14,6 +15,10 @@ on:
       - "scripts/security/postgres-worker-principal-registry-integration.sh"
       - "scripts/security/postgres-execution-invocation-ledger-integration.sh"
       - "supabase/drafts/**"
+      - "supabase/migrations/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "docs/security/supabase-staging-migration-chain.md"
+      - "docs/security/supabase-staging-migration-checksums.sha256"
       - "supabase/tests/**"
       - "docs/security/file-mutation-digest-v2.md"
       - ".github/workflows/postgres-security-integration.yml"
