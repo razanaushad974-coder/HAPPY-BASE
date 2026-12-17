@@ -149,6 +149,44 @@ async function main(): Promise<void> {
       "Remote worker responses for a different operation/path must be rejected.",
     );
 
+    const misreportedChangedFilesAdapter = new FileExecutionAdapter({
+      async executeOperation() {
+        return {
+          action: "READ",
+          status: "COMPLETED",
+          path: "remote/README.md",
+          content: "verified content",
+          changedFiles: ["remote/unrelated.txt"],
+          errors: [],
+        };
+      },
+    }, undefined, {
+      async authorizeRead() { return true; },
+    });
+    const misreportedChangedFiles = await misreportedChangedFilesAdapter.execute({
+      id: "file-remote-changed-files-mismatch-test",
+      taskId: "task-remote",
+      missionId: "mission-remote",
+      capability: "FILE",
+      action: "READ",
+      input: { operation: "READ", path: "remote/README.md" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      misreportedChangedFiles.status === "FAILED",
+      "Remote executor returned changed-file evidence unrelated to the requested operation.",
+    );
+
     let unsafeRemoteCalls = 0;
     const unsafePathAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
