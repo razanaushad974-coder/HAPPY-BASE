@@ -187,3 +187,10 @@ The current PostgreSQL security workflow is useful regression coverage, but its 
 
 Until this separate canonical harness exists and passes on the exact migration-0033 head, mark FILE mutation as **NOT CONNECTED / FAIL CLOSED**. Do not promote the legacy fixture's green status into a release claim.
 
+
+
+## 11. Exact-head validation and legacy-fixture labelling — 2026-12-17
+
+On PR #55 commit `e8196529ab458ac15d604fad9ebbe443d3d22cc0`, the exact-head HAPPY CI run `49993540251` completed successfully (lint, TypeScript, security/contract tests, and production build). The canonical local Supabase/PostgreSQL 17 replay run `49993540408` also completed successfully, including the existing migration-chain and security-extension replay. These checks validate the current branch changes and existing canonical replay scope; they do **not** include FILE grant migration 0033, because migration 0033 has not been authored or added to the chain.
+
+The legacy FILE script now begins with an explicit LEGACY-ONLY warning, and the PostgreSQL security workflow labels its step `Run LEGACY FILE grant regression checks (not canonical migration 0033)`. This is a naming/scope correction, not new canonical FILE lifecycle coverage. The exact commits are `4fe906cd70be5bd38ea083e5692f959cdeb3affc` (script) and `e8196529ab458ac15d604fad9ebbe443d3d22cc0` (workflow). No production deployment, hosted Supabase write, worker activation, or PR merge occurred.
