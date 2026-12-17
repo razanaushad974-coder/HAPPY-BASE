@@ -166,3 +166,24 @@ A direct source audit of PR #54 head `35726489eb04aa52d75b488daf1d12913cb9902d` 
 - The existing legacy consume candidate also creates a second, incompatible `private.execution_requests` table and grants broad `service_role` table access. It must remain excluded.
 
 **Implementation sequence:** create migration 0033 against the existing canonical execution-request envelope; add the distinct `operation_digest` binding and strict persisted JSONB parser; add a dedicated `NOLOGIN NOBYPASSRLS` RPC owner with exact RLS policies and column grants; implement create/decide/revoke/lookup/approver/consume RPCs with one lock order and append-only events; then add PostgreSQL 17 and real Supabase Auth JWT tests. Only after these pass should the request-scoped runtime interfaces be extended with grant creation/decision operations. Keep the current adapter fail-closed and do not enable FILE READ.
+
+## 10. Integration-harness scope audit — 2026-12-17
+
+The current PostgreSQL security workflow is useful regression coverage, but its FILE transaction suite is **not** a canonical migration-0033 test:
+
+- `.github/workflows/postgres-security-integration.yml` invokes `scripts/security/postgres-file-grant-transaction-integration.sh` and watches `supabase/drafts/**` / `supabase/tests/**`.
+- That script drops and recreates `private` and `auth`, then applies `supabase/drafts/20261119_file_mutation_atomic_consume_candidate.sql` followed by `supabase/drafts/20261121_authenticated_file_mutation_grant_lookup_rpc_candidate.sql`.
+- Consequently, its current passing result proves the legacy isolated fixture's lookup/consume behavior only. It does not prove migration 0033 works against the canonical `private.execution_requests` envelope, canonical tenant identities, or the NOLOGIN/NOBYPASSRLS owner boundary.
+- The script's seed path directly inserts grants and changes them to APPROVED as a superuser. It does not exercise authenticated grant creation, a separate FILE-specific approve/reject RPC, or the canonical approval actor policy.
+
+**Required test-harness correction before calling FILE lifecycle complete:**
+
+1. Keep the legacy integration test only as explicitly labelled legacy regression coverage, or remove it once canonical coverage replaces it. Never treat its green status as canonical evidence.
+2. Add a separate disposable PostgreSQL 17 canonical fixture that applies the exact canonical identity, request-base, execution-envelope, tenant persistence and owner-privilege objects in dependency order, then applies the proposed migration-0033 candidate.
+3. The new fixture must create a real request envelope through the authenticated request RPC, complete generic founder approval through the existing decision RPC, and then exercise FILE grant creation and its independent FILE decision under distinct authenticated JWT subjects.
+4. Test NOLOGIN/NOBYPASSRLS owner attributes, function ownership, exact table/column grants, RLS policies, default PUBLIC EXECUTE revocation, and absence of membership by `anon`, `authenticated`, `service_role`, `authenticator`, and worker LOGIN roles.
+5. Verify parser parity and V2 operation digest from the persisted request row; include malformed JSONB, null/empty/multilingual fields, unsafe paths, mismatched request/action/target/tenant/principal bindings, expiry, membership revocation and role downgrade races, append-only event rollback, concurrent idempotent create, approve-vs-reject race, revoke-vs-consume race, and exactly one consume winner.
+6. Add authenticated PostgREST/JWT integration where the CI environment supports a local Supabase stack. A manually set PostgreSQL claim is useful for transaction tests but is not, by itself, proof of JWT signature verification or PostgREST authorization behavior.
+
+Until this separate canonical harness exists and passes on the exact migration-0033 head, mark FILE mutation as **NOT CONNECTED / FAIL CLOSED**. Do not promote the legacy fixture's green status into a release claim.
+
