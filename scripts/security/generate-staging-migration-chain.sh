@@ -49,7 +49,37 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     exit 0
   fi
 
-  if [[ -f supabase/config.toml && "$existing_count" == "31" \
+  if [[ -f supabase/config.toml && "$existing_count" == "32" \
+        && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
+        && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
+        && -s supabase/drafts/20261217_file_mutation_grant_lifecycle_candidate.sql \
+        && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0033_file_mutation_grant_lifecycle.sql' -print -quit)" ]]; then
+    # Verify the complete 32-file canonical chain before appending FILE lifecycle.
+    # This path intentionally does nothing until the separately reviewed 0033
+    # SQL candidate exists; it never synthesizes or copies the legacy FILE draft.
+    verify_migration_checksums 32 || exit 6
+    supabase migration new "0033_file_mutation_grant_lifecycle"
+    migration_file="$(find supabase/migrations -maxdepth 1 -type f -name '*_0033_file_mutation_grant_lifecycle.sql' -print -quit)"
+    [[ -n "$migration_file" ]] || { echo "Supabase CLI did not create migration 0033." >&2; exit 4; }
+    cp supabase/drafts/20261217_file_mutation_grant_lifecycle_candidate.sql "$migration_file"
+    generated="$(basename "$migration_file")"
+    manifest_tmp="$(mktemp)"
+    awk -v generated="$generated" '
+      /^## Explicit exclusions/ && !added {
+        print "| 33 | `" generated "` | `20261217_file_mutation_grant_lifecycle_candidate.sql` |"
+        added=1
+      }
+      { print }
+      END { if (!added) exit 1 }
+    ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
+    mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
+    sed -i 's/32-migration ordered source chain/33-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Added CLI-generated FILE lifecycle migration 0033 after verifying the exact 32-migration baseline."
+    exit 0
+  fi
+
+if [[ -f supabase/config.toml && "$existing_count" == "31" \
         && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
         && -s supabase/migrations/20261209120000_0028_execution_request_membership_recheck.sql \
         && -s supabase/migrations/20261210100000_0029_restrict_generic_system_record_creation.sql \
