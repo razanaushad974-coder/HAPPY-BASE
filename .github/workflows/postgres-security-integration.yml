@@ -68,7 +68,7 @@ jobs:
         run: bash scripts/security/postgres-grant-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
-      - name: Run transactional FILE grant RPC integration checks
+      - name: Run LEGACY FILE grant regression checks (not canonical migration 0033)
         run: bash scripts/security/postgres-file-grant-transaction-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
