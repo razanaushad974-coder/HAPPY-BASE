@@ -557,7 +557,7 @@ begin
        or exists (
          select 1
            from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
-          where (criteria.value->>'required')::boolean is true
+          where criteria.value->'required' = 'true'::jsonb
             and (
               (v_verification.data->'failedCriteria') ? (criteria.value->>'id')
               or (v_verification.data->'partialCriteria') ? (criteria.value->>'id')
