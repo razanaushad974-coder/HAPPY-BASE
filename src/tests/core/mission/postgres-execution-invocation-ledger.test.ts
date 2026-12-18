@@ -83,6 +83,27 @@ async function main(): Promise<void> {
     "completed database observation was not recovered");
   assert(calls.every((call) => call.sql.startsWith("select ")),
     "ledger exposed a non-fixed SQL operation");
+  const foreignLookupSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "IN_PROGRESS",
+            provider_request_id: "happy-execution:foreign-key",
+            observation: null,
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const foreignLookupLedger = new PostgresExecutionInvocationLedger(foreignLookupSessions, scope);
+  const foreignLookup = await foreignLookupLedger.lookup({
+    idempotencyKey: "requested-key",
+    providerRequestId: "happy-execution:requested-key",
+  });
+  assert(foreignLookup.status === "CONFLICT",
+    "lookup adapter returned IN_PROGRESS for a foreign provider request ID");
 
   const failureObservation = {
     kind: "DEFINITIVE_FAILURE",
