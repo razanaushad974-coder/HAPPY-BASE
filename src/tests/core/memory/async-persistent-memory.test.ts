@@ -96,7 +96,30 @@ async function main(): Promise<void> {
     }
   }
 
-  let rejectedInvalidEnum = false;
+
+  for (const invalidQuery of [
+    null,
+    [],
+    { userId: "" },
+    { workspaceId: " " },
+    { type: "UNKNOWN" },
+    { scope: "UNKNOWN" },
+    { limit: -1 },
+    { limit: 1.5 },
+    { limit: Number.NaN },
+    { limit: 1001 },
+  ] as unknown[]) {
+    let rejectedInvalidQuery = false;
+    try {
+      await owner.search(invalidQuery as never);
+    } catch (error) {
+      rejectedInvalidQuery = error instanceof Error && error.message.startsWith("Memory query");
+    }
+    if (!rejectedInvalidQuery) {
+      throw new Error("Async memory search accepted a malformed query or unsafe limit.");
+    }
+  }
+\n  let rejectedInvalidEnum = false;
   try {
     await owner.remember({
       type: "NOT_A_MEMORY_TYPE" as never,
