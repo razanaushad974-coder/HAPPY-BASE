@@ -127,7 +127,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM unnest(coalesce(v_keys,ARRAY[]::text[])) k
                WHERE k NOT IN ('changes','fileChanges')) THEN RETURN NULL; END IF;
     v_operation := CASE WHEN p_input ? 'changes' THEN p_input->'changes' ELSE p_input->'fileChanges' END;
-    IF jsonb_typeof(v_operation)<>'array' OR jsonb_array_length(v_operation)<>1 THEN RETURN NULL; END IF;
+    IF jsonb_typeof(v_operation)<>'array' THEN RETURN NULL; END IF;
+    IF jsonb_array_length(v_operation)<>1 THEN RETURN NULL; END IF;
     v_operation := v_operation->0;
   ELSE
     v_operation := p_input;
@@ -139,6 +140,8 @@ BEGIN
              WHERE k NOT IN ('operation','action','path','destinationPath','content','expectedPreviousContentHash')) THEN
     RETURN NULL;
   END IF;
+  IF v_operation ? 'operation' AND jsonb_typeof(v_operation->'operation')<>'string' THEN RETURN NULL; END IF;
+  IF v_operation ? 'action' AND jsonb_typeof(v_operation->'action')<>'string' THEN RETURN NULL; END IF;
   IF v_operation ? 'operation' AND v_operation ? 'action'
      AND v_operation->>'operation' IS DISTINCT FROM v_operation->>'action' THEN RETURN NULL; END IF;
   IF coalesce(v_operation->>'operation',v_operation->>'action') NOT IN
@@ -150,6 +153,7 @@ BEGIN
      OR (v_operation ? 'expectedPreviousContentHash' AND jsonb_typeof(v_operation->'expectedPreviousContentHash')<>'string') THEN
     RETURN NULL;
   END IF;
+  IF v_operation ? 'expectedPreviousContentHash' AND length(btrim(v_operation->>'expectedPreviousContentHash'))=0 THEN RETURN NULL; END IF;
   IF (v_operation->>'path') ~ '[[:cntrl:]]'
      OR left(v_operation->>'path',1) IN ('/','\')
      OR (v_operation->>'path') ~ '^[A-Za-z]:'
@@ -582,7 +586,7 @@ DECLARE
   v_workspace private.workspaces%rowtype;
   v_now timestamptz:=clock_timestamp();
 BEGIN
-  IF v_actor IS NULL OR p_grant_id IS NULL
+  IF v_actor IS NULL OR p_grant_id IS NULL OR p_decision IS NULL
      OR p_decision NOT IN ('APPROVED','REJECTED')
      OR p_reason IS NULL OR length(btrim(p_reason))=0 OR length(p_reason)>1000 THEN RETURN false; END IF;
   SELECT g.* INTO v_hint FROM private.file_mutation_approval_grants g WHERE g.grant_id=p_grant_id;
@@ -600,20 +604,33 @@ BEGIN
      OR v_request.executor_user_id<>v_hint.executor_user_id
      OR NOT public.happy_has_active_tenant_scope(v_hint.organization_id,v_hint.workspace_id) THEN RETURN false; END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM private.organization_memberships om
-    JOIN private.workspace_memberships wm
-      ON wm.organization_id=om.organization_id AND wm.workspace_id=v_hint.workspace_id
-     AND wm.user_id=om.user_id AND wm.status='ACTIVE'
+  -- Keep the same identity lock order as consume: organization membership rows,
+  -- then workspace membership rows, each ordered by user UUID.
+  PERFORM 1 FROM private.organization_memberships om
+   WHERE om.organization_id=v_hint.organization_id
+     AND om.user_id IN (v_hint.executor_user_id,v_actor)
+   ORDER BY om.user_id FOR SHARE;
+  PERFORM 1 FROM private.workspace_memberships wm
+   WHERE wm.organization_id=v_hint.organization_id AND wm.workspace_id=v_hint.workspace_id
+     AND wm.user_id IN (v_hint.executor_user_id,v_actor)
+   ORDER BY wm.user_id FOR SHARE;
+  IF NOT EXISTS (SELECT 1 FROM private.organization_memberships om
+    WHERE om.organization_id=v_hint.organization_id AND om.user_id=v_hint.executor_user_id AND om.status='ACTIVE')
+     OR NOT EXISTS (SELECT 1 FROM private.workspace_memberships wm
+    WHERE wm.organization_id=v_hint.organization_id AND wm.workspace_id=v_hint.workspace_id
+      AND wm.user_id=v_hint.executor_user_id AND wm.status='ACTIVE')
+     OR NOT EXISTS (SELECT 1 FROM private.organization_memberships om
     WHERE om.organization_id=v_hint.organization_id AND om.user_id=v_actor
-      AND om.status='ACTIVE' AND om.role='FOUNDER'
-  ) THEN RETURN false; END IF;
+      AND om.status='ACTIVE' AND om.role='FOUNDER')
+     OR NOT EXISTS (SELECT 1 FROM private.workspace_memberships wm
+    WHERE wm.organization_id=v_hint.organization_id AND wm.workspace_id=v_hint.workspace_id
+      AND wm.user_id=v_actor AND wm.status='ACTIVE') THEN RETURN false; END IF;
 
   SELECT g.* INTO v_grant FROM private.file_mutation_approval_grants g
    WHERE g.grant_id=p_grant_id FOR UPDATE;
   IF NOT FOUND OR v_grant.status<>'PENDING' OR v_grant.expires_at<=v_now
      OR v_grant.request_id<>v_request.request_id
-     OR v_grant.executor_user_id<>v_actor AND v_grant.executor_user_id<>v_request.executor_user_id
+     OR v_grant.executor_user_id<>v_request.executor_user_id
      OR v_grant.requester_user_id=v_actor THEN RETURN false; END IF;
 
   UPDATE private.file_mutation_approval_grants
@@ -753,7 +770,149 @@ BEGIN
   IF v_executor IS NULL OR p_grant_id IS NULL OR p_organization_id IS NULL
      OR p_workspace_id IS NULL OR p_request_id IS NULL OR p_task_id IS NULL
      OR p_mission_id IS NULL OR p_target_entity_id IS NULL OR p_operation IS NULL
-     OR p_source_path IS NULL OR p_operation_digest !~ '^[0-9a-f]{64}$' THEN RETURN false; END IF;
+     OR p_source_path IS NULL OR p_operation_digest IS NULL
+     OR p_operation_digest !~ '^[0-9a-f]{64}
+  SELECT g.* INTO v_hint FROM private.file_mutation_approval_grants g
+   WHERE g.grant_id=p_grant_id AND g.organization_id=p_organization_id AND g.workspace_id=p_workspace_id;
+  IF NOT FOUND OR v_hint.executor_user_id<>v_executor OR v_hint.approver_user_id IS NULL THEN RETURN false; END IF;
+
+  SELECT o.* INTO v_org FROM private.organizations o WHERE o.organization_id=p_organization_id FOR SHARE;
+  IF NOT FOUND OR v_org.status<>'ACTIVE' THEN RETURN false; END IF;
+  SELECT w.* INTO v_workspace FROM private.workspaces w
+   WHERE w.organization_id=p_organization_id AND w.workspace_id=p_workspace_id FOR SHARE;
+  IF NOT FOUND OR v_workspace.status<>'ACTIVE' THEN RETURN false; END IF;
+  SELECT r.* INTO v_request FROM private.execution_requests r
+   WHERE r.request_id=p_request_id FOR SHARE;
+  IF NOT FOUND OR v_request.status<>'READY' OR v_request.approval_status<>'APPROVED'
+     OR v_request.capability<>'FILE' OR v_request.executor_user_id<>v_executor
+     OR v_request.requester_user_id<>v_executor
+     OR v_request.organization_id<>p_organization_id OR v_request.workspace_id<>p_workspace_id
+     OR v_request.task_id<>p_task_id OR v_request.mission_id<>p_mission_id
+     OR NOT public.happy_has_active_tenant_scope(p_organization_id,p_workspace_id) THEN RETURN false; END IF;
+
+  -- Lock executor and approver memberships in deterministic UUID order.
+  PERFORM 1 FROM private.organization_memberships om
+   WHERE om.organization_id=p_organization_id AND om.user_id IN (v_executor,v_hint.approver_user_id)
+   ORDER BY om.user_id FOR SHARE;
+  PERFORM 1 FROM private.workspace_memberships wm
+   WHERE wm.organization_id=p_organization_id AND wm.workspace_id=p_workspace_id
+     AND wm.user_id IN (v_executor,v_hint.approver_user_id)
+   ORDER BY wm.user_id FOR SHARE;
+
+  IF NOT EXISTS (SELECT 1 FROM private.organization_memberships om
+    WHERE om.organization_id=p_organization_id AND om.user_id=v_executor AND om.status='ACTIVE')
+     OR NOT EXISTS (SELECT 1 FROM private.workspace_memberships wm
+    WHERE wm.organization_id=p_organization_id AND wm.workspace_id=p_workspace_id
+      AND wm.user_id=v_executor AND wm.status='ACTIVE') THEN RETURN false; END IF;
+
+  SELECT om.role INTO v_approver_org_role
+  FROM private.organization_memberships om
+  JOIN private.workspace_memberships wm ON wm.organization_id=om.organization_id
+    AND wm.workspace_id=p_workspace_id AND wm.user_id=om.user_id AND wm.status='ACTIVE'
+  WHERE om.organization_id=p_organization_id AND om.user_id=v_hint.approver_user_id
+    AND om.status='ACTIVE';
+  IF v_approver_org_role IS DISTINCT FROM 'FOUNDER' THEN RETURN false; END IF;
+
+  v_operation:=private.happy_file_mutation_operation_input(v_request.input);
+  IF v_operation IS NULL
+     OR coalesce(v_operation->>'operation',v_operation->>'action') IS DISTINCT FROM p_operation
+     OR v_operation->>'path' IS DISTINCT FROM p_source_path
+     OR v_operation->>'destinationPath' IS DISTINCT FROM p_destination_path
+     OR v_request.target_reference->>'entityType' IS DISTINCT FROM 'FILE'
+     OR v_request.target_reference->>'entityId' IS DISTINCT FROM p_target_entity_id THEN RETURN false; END IF;
+
+  v_digest:=private.happy_file_mutation_operation_digest_v2(
+    v_request.request_id,v_request.action,v_request.task_id,v_request.mission_id,
+    v_request.capability,p_operation,p_source_path,p_destination_path,
+    v_operation->>'content',v_operation->>'expectedPreviousContentHash',
+    v_request.target_reference->>'entityType',v_request.target_reference->>'entityId'
+  );
+  IF v_digest IS DISTINCT FROM p_operation_digest THEN RETURN false; END IF;
+
+  SELECT g.* INTO v_grant FROM private.file_mutation_approval_grants g
+   WHERE g.grant_id=p_grant_id FOR UPDATE;
+  IF NOT FOUND OR v_grant.status<>'APPROVED' OR v_grant.consumed_at IS NOT NULL
+     OR v_grant.expires_at<=v_now OR v_grant.decided_at IS NULL
+     OR v_grant.request_id<>p_request_id OR v_grant.task_id<>p_task_id
+     OR v_grant.mission_id<>p_mission_id OR v_grant.requester_user_id<>v_request.requester_user_id
+     OR v_grant.executor_user_id<>v_executor OR v_grant.approver_user_id<>v_hint.approver_user_id
+     OR v_grant.target_entity_type<>'FILE' OR v_grant.target_entity_id<>p_target_entity_id
+     OR v_grant.operation<>p_operation OR v_grant.source_path<>p_source_path
+     OR v_grant.destination_path IS DISTINCT FROM p_destination_path
+     OR v_grant.operation_digest IS DISTINCT FROM v_digest
+     OR v_grant.required_role<>'FOUNDER' THEN RETURN false; END IF;
+
+  UPDATE private.file_mutation_approval_grants
+     SET status='CONSUMED',consumed_at=v_now,updated_at=v_now
+   WHERE grant_id=p_grant_id AND status='APPROVED' AND consumed_at IS NULL AND expires_at>v_now;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO private.file_mutation_approval_events(grant_id,actor_user_id,event_type,reason,occurred_at)
+  VALUES (p_grant_id,v_executor,'CONSUMED','One-shot FILE mutation authorization consumed',v_now);
+  RETURN true;
+END;
+$consume$;
+
+-- All lifecycle RPCs share the one narrowly privileged NOLOGIN owner.
+GRANT CREATE ON SCHEMA private,public TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.decide_authenticated_file_mutation_approval_grant(uuid,text,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.revoke_authenticated_file_mutation_approval_grant(uuid,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+REVOKE CREATE ON SCHEMA private,public FROM happy_file_grant_lifecycle_rpc_owner;
+
+REVOKE ALL ON FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.decide_authenticated_file_mutation_approval_grant(uuid,text,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.decide_authenticated_file_mutation_approval_grant(uuid,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.revoke_authenticated_file_mutation_approval_grant(uuid,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.revoke_authenticated_file_mutation_approval_grant(uuid,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) TO authenticated;
+
+DO $assert$
+DECLARE v_bad text;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname='happy_file_grant_lifecycle_rpc_owner'
+      AND NOT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolcreatedb
+      AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+  ) THEN RAISE EXCEPTION 'FILE lifecycle owner role is not NOLOGIN/NOBYPASSRLS'; END IF;
+
+  IF has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_grants','DELETE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','UPDATE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','DELETE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','UPDATE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','DELETE') THEN
+    RAISE EXCEPTION 'FILE lifecycle owner has unexpected destructive privileges';
+  END IF;
+
+  SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO v_bad
+  FROM pg_catalog.pg_proc p WHERE p.oid='public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)'::regprocedure;
+  IF v_bad<>'happy_file_grant_lifecycle_rpc_owner' THEN RAISE EXCEPTION 'Consume RPC owner mismatch'; END IF;
+
+  IF NOT has_function_privilege('authenticated','public.create_authenticated_file_mutation_approval_grant(text,integer)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.decide_authenticated_file_mutation_approval_grant(uuid,text,text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.revoke_authenticated_file_mutation_approval_grant(uuid,text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Authenticated FILE lifecycle RPC grants are incomplete';
+  END IF;
+  IF has_function_privilege('anon','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('service_role','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'FILE consume RPC is exposed to forbidden API roles';
+  END IF;
+END
+$assert$;
+
+COMMIT;
+ THEN RETURN false; END IF;
   SELECT g.* INTO v_hint FROM private.file_mutation_approval_grants g
    WHERE g.grant_id=p_grant_id AND g.organization_id=p_organization_id AND g.workspace_id=p_workspace_id;
   IF NOT FOUND OR v_hint.executor_user_id<>v_executor OR v_hint.approver_user_id IS NULL THEN RETURN false; END IF;
