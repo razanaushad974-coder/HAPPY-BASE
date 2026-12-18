@@ -578,7 +578,7 @@ BEGIN
     v_action,v_path,v_destination,v_digest,'FOUNDER','PENDING',
     v_now+make_interval(secs=>p_ttl_seconds)
   )
-  ON CONFLICT (request_id) DO NOTHING
+  ON CONFLICT ON CONSTRAINT file_mutation_approval_grants_request_id_key DO NOTHING
   RETURNING * INTO v_grant;
   v_created:=FOUND;
 
