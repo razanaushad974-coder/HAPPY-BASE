@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/file-execution-request-scoped-composition
       - security/file-mutation-authorizer
       - happy/server-verified-pipeline-approval
       - security/durable-file-mutation-grants
