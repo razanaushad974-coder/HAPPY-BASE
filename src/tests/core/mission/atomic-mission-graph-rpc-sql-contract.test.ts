@@ -53,6 +53,7 @@ assert.match(sql, /p_expected_mission_version/i);
 assert.match(sql, /p_expected_task_version/i);
 assert.match(sql, /VERSION_CONFLICT/i);
 assert.match(sql, /verificationRequired[\s\S]*PASSED_VERIFICATION_REQUIRED/i);
+assert.match(sql, /UNEXPECTED_VERIFICATION_REQUEST_BINDING/i);
 assert.match(sql, /VERIFICATION_EVIDENCE_BINDING_MISMATCH/i);
 assert.match(sql, /v_request\.data->>'id' is distinct from p_verification_request_id/i);
 assert.match(sql, /criteria\.value->>'description'[\s\S]*criteria\.value->>'expected'[\s\S]*criteria\.value->'required'/i);
