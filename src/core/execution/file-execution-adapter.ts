@@ -266,6 +266,8 @@ export class FileExecutionAdapter
   implements ExecutionAdapter
 {
   public readonly capability = "FILE" as const;
+  /** Serialize operations per request-scoped adapter so approval leases cannot race. */
+  private executionQueue: Promise<void> = Promise.resolve();
 
   constructor(
     /**
@@ -300,7 +302,18 @@ export class FileExecutionAdapter
     );
   }
 
-  async execute(
+  execute(
+    request: ExecutionRequest,
+  ): Promise<ExecutionResult> {
+    const run = this.executionQueue.then(
+      () => this.executeExclusive(request),
+      () => this.executeExclusive(request),
+    );
+    this.executionQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async executeExclusive(
     request: ExecutionRequest,
   ): Promise<ExecutionResult> {
     const startedAt =
