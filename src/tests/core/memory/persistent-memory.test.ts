@@ -179,6 +179,20 @@ async function main(): Promise<void> {
         assert(rejectedInvalidQuery, "Persistent memory search accepted a malformed query or unsafe limit.");
     }
 
+    let accessorQueryExecuted = false;
+    const accessorQuery = Object.defineProperty({}, "type", {
+        enumerable: true,
+        get() { accessorQueryExecuted = true; return "FACT"; },
+    });
+    let rejectedAccessorQuery = false;
+    try { await tenantA.search(accessorQuery as never); }
+    catch (error) {
+        rejectedAccessorQuery = error instanceof Error &&
+            error.message === "Memory query cannot contain accessor properties.";
+    }
+    assert(rejectedAccessorQuery && !accessorQueryExecuted,
+        "Persistent memory query invoked or accepted a caller-supplied getter.");
+
     // ==================================================
     // UPDATE
     // ==================================================
@@ -217,6 +231,20 @@ async function main(): Promise<void> {
         }
         assert(rejectedInvalidPatch, "Persistent memory update accepted a malformed patch object.");
     }
+
+    let accessorPatchExecuted = false;
+    const accessorPatch = Object.defineProperty({}, "value", {
+        enumerable: true,
+        get() { accessorPatchExecuted = true; return "hostile"; },
+    });
+    let rejectedAccessorPatch = false;
+    try { await tenantA.update(created.id, accessorPatch as never); }
+    catch (error) {
+        rejectedAccessorPatch = error instanceof Error &&
+            error.message === "Memory update patch cannot contain accessor properties.";
+    }
+    assert(rejectedAccessorPatch && !accessorPatchExecuted,
+        "Persistent memory update invoked or accepted a caller-supplied getter.");
 
     const hostilePatch = {
         value: "Tenant identity remains fixed",
