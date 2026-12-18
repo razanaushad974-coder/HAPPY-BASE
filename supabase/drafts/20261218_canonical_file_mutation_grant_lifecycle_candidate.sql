@@ -271,8 +271,20 @@ DROP POLICY IF EXISTS happy_file_grant_owner_request_select ON private.execution
 CREATE POLICY happy_file_grant_owner_request_select ON private.execution_requests
 FOR SELECT TO happy_file_grant_lifecycle_rpc_owner
 USING (
-  executor_user_id=private.happy_current_authenticated_user_id()
-  AND public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  AND (
+    executor_user_id=private.happy_current_authenticated_user_id()
+    OR EXISTS (
+      SELECT 1 FROM private.organization_memberships om
+      JOIN private.workspace_memberships wm
+        ON wm.organization_id=om.organization_id
+       AND wm.workspace_id=execution_requests.workspace_id
+       AND wm.user_id=om.user_id AND wm.status='ACTIVE'
+      WHERE om.organization_id=execution_requests.organization_id
+        AND om.user_id=private.happy_current_authenticated_user_id()
+        AND om.status='ACTIVE' AND om.role='FOUNDER'
+    )
+  )
 );
 
 DROP POLICY IF EXISTS happy_file_grant_owner_grant_select ON private.file_mutation_approval_grants;
