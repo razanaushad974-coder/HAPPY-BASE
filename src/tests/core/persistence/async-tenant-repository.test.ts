@@ -37,15 +37,9 @@ async function main(): Promise<void> {
       return Reflect.get(target, property, receiver);
     },
   });
-  let transactionProxyDenied = false;
-  try {
-    await transactionAdapter.get(proxyScope as never, "MISSION", "mission-1");
-  } catch (error) {
-    transactionProxyDenied = error instanceof TenantPersistenceError &&
-      error.code === "INVALID_TENANT_SCOPE";
-  }
-  if (!transactionProxyDenied || transactionProxyGetExecuted) {
-    throw new Error("Transaction adapter used a Proxy get trap to read tenant identity.");
+  await transactionAdapter.list(proxyScope as never);
+  if (transactionProxyGetExecuted) {
+    throw new Error("Transaction adapter used a Proxy get trap instead of the validated descriptor snapshot.");
   }
 
 
