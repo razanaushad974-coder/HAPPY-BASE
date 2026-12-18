@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     operation: "MODIFY",
     sourcePath: "docs/plan.md",
     destinationPath: null,
-    inputDigest: "a".repeat(64),
+    operationDigest: "a".repeat(64),
   };
 
   const store = new SupabaseNamedExecutorGrantStore(client);
@@ -193,7 +193,7 @@ async function main(): Promise<void> {
     consumeCall.args.p_operation === "MODIFY" &&
     consumeCall.args.p_source_path === "docs/plan.md" &&
     consumeCall.args.p_destination_path === null &&
-    consumeCall.args.p_input_digest === "a".repeat(64),
+    consumeCall.args.p_operation_digest === "a".repeat(64),
     "Consume RPC did not receive the complete immutable grant binding.");
   assert(!("p_executor_user_id" in consumeCall.args) &&
     !("p_requester_user_id" in consumeCall.args) &&
@@ -250,7 +250,7 @@ async function main(): Promise<void> {
     operation: "MODIFY",
     source_path: "docs/plan.md",
     destination_path: null,
-    input_digest: "a".repeat(64),
+    operation_digest: "a".repeat(64),
     required_role: "ADMIN",
     status: "APPROVED",
     expires_at: "2026-12-01T00:00:00.000Z",
@@ -277,7 +277,7 @@ async function main(): Promise<void> {
       operation: "MODIFY",
       sourcePath: "docs/plan.md",
       destinationPath: null,
-      inputDigest: "a".repeat(64),
+      operationDigest: "a".repeat(64),
     },
   );
   assert(approvedGrant?.grantId === "grant-1" &&
@@ -298,7 +298,7 @@ async function main(): Promise<void> {
     lookupCall.args.p_operation === "MODIFY" &&
     lookupCall.args.p_source_path === "docs/plan.md" &&
     lookupCall.args.p_destination_path === null &&
-    lookupCall.args.p_input_digest === "a".repeat(64),
+    lookupCall.args.p_operation_digest === "a".repeat(64),
     "Grant lookup RPC did not receive the full immutable binding.");
   assert(!("p_executor_user_id" in lookupCall.args) &&
     !("p_approver_user_id" in lookupCall.args),
@@ -323,7 +323,7 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Grant lookup must reject a row bound to a different executor.");
 
@@ -338,7 +338,7 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Ambiguous multiple grant matches must fail closed.");
 
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Grant lookup RPC errors must fail closed.");
 
