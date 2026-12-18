@@ -389,3 +389,13 @@ This validates the draft lifecycle SQL and current application contracts in disp
 Outstanding release gates: persistent tenant workspace provider; complete request-scoped grant-to-worker composition; actual storage adapter execution and durable evidence; path-scoped FILE READ authorization; and a full request→founder approval→grant→worker→storage→verification/evidence test. FILE READ and WRITE remain fail-closed until those gates are completed and separately approved.
 
 No hosted Supabase migration/write, AWS provisioning, worker activation, production deployment, or PR merge was performed.
+
+
+
+## 14. AI-only staging worker claim boundary — 2026-12-18
+
+The ECS entrypoint composes `createAiOnlyExecutionEngine()`, which registers only the AI adapter. A source audit found that the worker capability-allowlist SQL candidate still admitted the broader set of execution capabilities. Although the engine rejected non-AI requests after dispatch, the database claim boundary should reject them before they reach the worker.
+
+The draft candidate `supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql` now requires `p_execution_capability = 'AI'` in its shared capability predicate. Both mission-task claims and dispatch-outbox claims call that predicate, so the database-side candidate gate is now aligned with the AI-only engine. The SQL contract test asserts the fixed AI-only predicate and rejects broad capability arrays.
+
+This is still a **draft-only candidate**. It has not been promoted into the canonical migration chain or applied to hosted Supabase. The staging worker must remain limited to AI until each additional capability has its own approved provider, authorization policy, tenant isolation, execution adapter, evidence/reconciliation path, and exact-head integration tests. Worker CONTROL/VERIFY/PERSIST broker capabilities are separate from execution capability and are not expanded by this change.
