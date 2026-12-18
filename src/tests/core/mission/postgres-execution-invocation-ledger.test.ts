@@ -160,6 +160,74 @@ async function main(): Promise<void> {
   assert(mismatchedObservationRejected,
     "ledger accepted a completed observation bound to another provider request");
 
+
+  const mismatchedClaimSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "COMPLETED",
+            claim_token: null,
+            provider_request_id: "happy-execution:requested-key",
+            observation: {
+              ...failureObservation,
+              providerRequestId: "happy-execution:foreign-key",
+            },
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const mismatchedClaimLedger = new PostgresExecutionInvocationLedger(mismatchedClaimSessions, scope);
+  let mismatchedClaimRejected = false;
+  try {
+    await mismatchedClaimLedger.claim({
+      outboxId: "outbox-requested",
+      idempotencyKey: "requested-key",
+      payloadDigest: "sha256:" + "c".repeat(64),
+      requestId: "request-requested",
+      providerRequestId: "happy-execution:requested-key",
+    });
+  } catch (error) {
+    mismatchedClaimRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH";
+  }
+  assert(mismatchedClaimRejected,
+    "claim replay accepted a completed observation bound to another provider request");
+
+  const invalidAcknowledgementSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          throw new Error("INVALID_ACKNOWLEDGEMENT_REACHED_DATABASE");
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const invalidAcknowledgementLedger = new PostgresExecutionInvocationLedger(invalidAcknowledgementSessions, scope);
+  let emptyAcknowledgementIdRejected = false;
+  try {
+    await invalidAcknowledgementLedger.complete({
+      outboxId: "outbox-empty-id",
+      idempotencyKey: "empty-id",
+      payloadDigest: "sha256:" + "d".repeat(64),
+      claimToken: "claim-token-empty-id",
+      observation: {
+        kind: "ACKNOWLEDGED",
+        provider: "happy-execution-engine:v1",
+        providerRequestId: "   ",
+        response: {},
+      },
+    });
+  } catch (error) {
+    emptyAcknowledgementIdRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_OBSERVATION";
+  }
+  assert(emptyAcknowledgementIdRejected,
+    "adapter accepted an ACKNOWLEDGED observation with an empty provider request id");
+
   console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
 }
 
