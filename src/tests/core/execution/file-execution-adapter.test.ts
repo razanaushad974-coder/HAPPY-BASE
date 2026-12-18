@@ -300,6 +300,13 @@ async function main(): Promise<void> {
         },
       },
       {
+        id: "file-unknown-wrapper-metadata-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          workspaceId: "caller-selected-workspace",
+        },
+      },
+      {
         id: "file-direct-plus-array-envelope-test",
         input: {
           operation: "CREATE",
