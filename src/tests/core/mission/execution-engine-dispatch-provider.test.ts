@@ -232,6 +232,35 @@ async function main(): Promise<void> {
   assert(rejected && invalidEnvelopeCalls === 0,
     "unapproved execution envelope reached the execution engine");
 
+  // A result from another request/capability (or malformed evidence)
+  // cannot be persisted as this invocation's successful outcome.
+  const misboundResultLedger = new TestLedger();
+  let misboundResultExecutions = 0;
+  const misboundResultProvider = new ExecutionEngineDispatchProvider({
+    async execute(input) {
+      misboundResultExecutions += 1;
+      return {
+        id: "foreign-engine-result",
+        requestId: "different-request-id",
+        capability: input.capability,
+        status: "COMPLETED",
+        output: { secret: "must not be trusted" },
+        evidenceIds: ["evidence-foreign"],
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+      };
+    },
+  } as unknown as ExecutionEngine, misboundResultLedger);
+  const misboundResultRejected = await misboundResultProvider.dispatch(
+    request, { idempotencyKey: "misbound-result-key", outboxId: "misbound-result-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+  assert(misboundResultRejected && misboundResultExecutions === 1,
+    "a foreign execution result was acknowledged for this request");
+  const misboundResultReconciliation = await misboundResultProvider.lookupByIdempotencyKey("misbound-result-key");
+  assert(misboundResultReconciliation.status === "PROCESSING",
+    "misbound engine result was persisted as a terminal outcome");
+
   // A crash after the side effect but before ledger completion leaves the
   // durable key IN_PROGRESS. A later worker must not execute it again.
   const crashLedger = new TestLedger();
