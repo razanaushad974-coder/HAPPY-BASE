@@ -91,6 +91,15 @@ async function main(): Promise<void> {
     environment: row.environment,
   }) !== null) throw new Error("Unknown capabilities in a registry row were accepted.");
 
+  if (await new PostgresWorkerPrincipalRegistry(new FakeSessions([{
+    ...row,
+    audience: "   ",
+  }])).findByIssuerSubjectEnvironment({
+    issuer: row.issuer,
+    subject: row.subject,
+    environment: row.environment,
+  }) !== null) throw new Error("Blank audience in a registry row was accepted.");
+
   if (await new PostgresWorkerPrincipalRegistry(new FakeSessions([], true)).findByIssuerSubjectEnvironment({
     issuer: row.issuer,
     subject: row.subject,
