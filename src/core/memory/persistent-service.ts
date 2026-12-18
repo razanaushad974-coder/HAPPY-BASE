@@ -135,6 +135,10 @@ export class PersistentMemoryService {
             (query.workspaceId !== undefined && query.workspaceId !== this.workspaceId)
         ) return [];
 
+        // Keep local and async memory semantics aligned: a zero-result request
+        // must not touch the persistence adapter or read the complete store.
+        if (query.limit === 0) return [];
+
         const records = await this.repository().list();
         for (const record of records) this.assertMemoryScope(record.data, record.id);
         const text = query.text?.trim().toLowerCase();
