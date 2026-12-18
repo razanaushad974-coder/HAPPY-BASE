@@ -160,6 +160,7 @@ let provisionCalls = 0;
 let releaseCalls = 0;
 let failProvisioning = false;
 let throwProvisioning = false;
+let throwWorkspaceExecution = false;
 const provisioner: TenantWorkspaceProvisioner = {
   async provision(context) {
     provisionCalls += 1;
@@ -178,6 +179,7 @@ const provisioner: TenantWorkspaceProvisioner = {
       executor: {
         async executeOperation(operation) {
           executionOrder.push("workspace:execute");
+          if (throwWorkspaceExecution) throw new Error("test workspace execution failure");
           return {
             action: operation.action,
             status: "COMPLETED",
@@ -265,6 +267,23 @@ async function main() {
     "successful one-shot FILE execution must release its temporary workspace lease");
   assert.ok(executionOrder.indexOf("workspace:release") > executionOrder.indexOf("workspace:execute"),
     "workspace lease must be released after the authorized file operation");
+
+  // A storage execution exception after the one-shot grant is consumed must
+  // still release the temporary workspace mount/lease.
+  const workspaceExecutionFailure = createClient();
+  const releaseCallsBeforeWorkspaceFailure = releaseCalls;
+  const workspaceFailureComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    workspaceExecutionFailure.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(workspaceFailureComposition.status, "READY");
+  throwWorkspaceExecution = true;
+  const workspaceFailureResult = await workspaceFailureComposition.adapter.execute(request);
+  throwWorkspaceExecution = false;
+  assert.equal(workspaceFailureResult.status, "FAILED");
+  assert.equal(releaseCalls, releaseCallsBeforeWorkspaceFailure + 1,
+    "workspace execution failure must still release its temporary lease");
   assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
