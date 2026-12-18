@@ -149,11 +149,12 @@ async function main(): Promise<void> {
   let toJsonExecuted = false;
   const customToJsonPayload = {
     key: "safe",
+    metadata: { tags: ["one", "two"] },
     toJSON() { toJsonExecuted = true; return { forged: true }; },
   };
   const safePayload = await adapter.create(scope, "MEMORY", "custom-to-json", customToJsonPayload);
   assert.equal(toJsonExecuted, false, "Supabase payload serialization must not invoke custom toJSON");
-  assert.deepEqual(safePayload.data, { key: "safe" }, "custom serialization hooks must not control persisted payload");
+  assert.deepEqual(safePayload.data, { key: "safe", metadata: { tags: ["one", "two"] } }, "custom serialization hooks must not control persisted payload");
 
   const cyclicPayload: { self?: unknown } = {};
   cyclicPayload.self = cyclicPayload;
