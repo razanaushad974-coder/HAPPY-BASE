@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
@@ -38,6 +40,22 @@ class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter impl
 }
 
 async function main(): Promise<void> {
+  const missionSource = readFileSync(
+    join(process.cwd(), "src/core/mission/orchestrator.ts"),
+    "utf8",
+  );
+  for (const contract of [
+    'verificationRequest.id !== verificationRequestId',
+    'verificationRequest.entityType !== "VERIFICATION_REQUEST"',
+    'verification.entityType !== "VERIFICATION"',
+    'record.entityType !== "EVIDENCE"',
+    'record.data.id !== verification.data.evidenceIds[index]',
+  ]) {
+    if (!missionSource.includes(contract)) {
+      throw new Error(`Durable verification integrity guard missing: ${contract}`);
+    }
+  }
+
   const reasoning = new ReasoningOrchestrator();
   const orchestrator = new MissionOrchestrator();
   const persistence = new InMemoryTenantPersistenceAdapter();
