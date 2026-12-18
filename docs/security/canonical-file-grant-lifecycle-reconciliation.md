@@ -426,7 +426,10 @@ hosted migration, provider provisioning, worker activation, or FILE dispatch.
 The provisioner contract now includes an idempotent `release(context)` operation.
 Its scope is deliberately limited to releasing a temporary mount/lease created
 by `provision`; implementations must not delete the tenant's durable volume or
-user data.
+user data. If `provision` returns a cross-tenant or otherwise invalid binding,
+the resolver now invokes this release hook before failing closed. Providers must
+also roll back partial allocations on a thrown `provision` call or guarantee a
+bounded lease TTL as crash/failure fallback.
 
 After the exact grant and approver authority are verified, the request-scoped
 composition prepares the workspace and then attempts the atomic one-shot grant
@@ -439,6 +442,7 @@ fallback for process crashes and unreachable providers.
 The composition regression tests cover both a losing-consumer result and an
 ambiguous consume transport exception. In either case no file operation starts;
 the temporary lease is released and the execution result remains
-`WAITING_APPROVAL`. This is source-level coverage only until exact-head CI
+`WAITING_APPROVAL`. Invalid/cross-tenant provision results are also released
+before they can be accepted. This is source-level coverage only until exact-head CI
 completes. It does not implement the persistent-volume provider, delete user
 data, promote the draft SQL, or enable FILE READ/WRITE.
