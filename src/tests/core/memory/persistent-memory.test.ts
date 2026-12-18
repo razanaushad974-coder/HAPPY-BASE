@@ -144,6 +144,9 @@ async function main(): Promise<void> {
         { limit: 1.5 },
         { limit: Number.NaN },
         { limit: 1001 },
+        new Date(),
+        Object.assign(Object.create({ type: "FACT" }), { key: "inherited-query" }),
+        { unsupported: true },
     ] as unknown[]) {
         let rejectedInvalidQuery = false;
         try {
