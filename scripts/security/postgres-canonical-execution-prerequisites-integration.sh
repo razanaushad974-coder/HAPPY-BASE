@@ -222,6 +222,51 @@ expect t "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
 revoked_status="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SELECT status FROM private.file_mutation_approval_grants WHERE grant_id='$pending_grant';")"
 expect REVOKED "$revoked_status" 'FILE grant revocation persisted'
 
+
+# Concurrent one-shot consume: two independent authenticated PostgreSQL
+# sessions race the same approved grant. Exactly one may win.
+seed_task "$REQUESTER" canonical-file-race-mission canonical-file-race-task
+race_request="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT status||':'||approval_status
+ FROM public.create_authenticated_execution_request(
+ 'canonical-file-race-request','canonical-file-race-task','canonical-file-race-mission',
+ '$ORG','$WS','FILE','DELETE',
+ '{\\"operation\\":\\"DELETE\\",\\"path\\":\\"docs/race.txt\\"}'::jsonb,
+ '{\\"token\\":\\"docs/race.txt\\",\\"entityType\\":\\"FILE\\",\\"entityId\\":\\"file-entity-race\\",\\"confidence\\":\\"HIGH\\",\\"source\\":\\"ACTIVE_CONTEXT\\"}'::jsonb,
+ 'canonical-file-race-idem'); COMMIT;")"
+expect 'WAITING_APPROVAL:PENDING' "$race_request" 'concurrent consume test request pending'
+expect t "$(decide_request "$FOUNDER" canonical-file-race-request APPROVED)" 'founder approves concurrent consume request'
+race_grant_row="$(file_create_grant "$REQUESTER" canonical-file-race-request)"
+IFS='|' read -r race_grant race_status race_digest <<< "$race_grant_row"
+expect PENDING "$race_status" 'concurrent consume grant starts pending'
+expect t "$(file_decide "$FOUNDER" "$race_grant" APPROVED)" 'founder approves concurrent consume grant'
+race_out_a="$(mktemp)"
+race_out_b="$(mktemp)"
+psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.consume_file_mutation_approval_grant(
+ '$race_grant','$ORG','$WS','canonical-file-race-request','canonical-file-race-task',
+ 'canonical-file-race-mission','file-entity-race','DELETE','docs/race.txt',NULL,'$race_digest');
+ COMMIT;" >"$race_out_a" 2>&1 &
+race_pid_a=$!
+psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.consume_file_mutation_approval_grant(
+ '$race_grant','$ORG','$WS','canonical-file-race-request','canonical-file-race-task',
+ 'canonical-file-race-mission','file-entity-race','DELETE','docs/race.txt',NULL,'$race_digest');
+ COMMIT;" >"$race_out_b" 2>&1 &
+race_pid_b=$!
+wait "$race_pid_a"
+wait "$race_pid_b"
+race_true_count="$(grep -hxc 't' "$race_out_a" "$race_out_b" | awk '{s+=$1} END {print s+0}')"
+rm -f "$race_out_a" "$race_out_b"
+expect 1 "$race_true_count" 'concurrent FILE grant consume has exactly one winner'
+race_final_status="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SELECT status FROM private.file_mutation_approval_grants WHERE grant_id='$race_grant';")"
+expect CONSUMED "$race_final_status" 'concurrent consume leaves grant consumed'
+race_event_count="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM private.file_mutation_approval_events WHERE grant_id='$race_grant' AND event_type='CONSUMED';")"
+expect 1 "$race_event_count" 'concurrent consume appends exactly one event'
+
 expect 'WAITING_APPROVAL:PENDING:canonical-req-3' "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
 expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
