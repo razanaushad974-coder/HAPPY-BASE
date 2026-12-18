@@ -183,6 +183,8 @@ expect t "$(decide_request "$FOUNDER" canonical-file-request APPROVED)" 'founder
 grant_row="$(file_create_grant "$REQUESTER" canonical-file-request)"
 IFS='|' read -r file_grant_id file_grant_status file_operation_digest <<< "$grant_row"
 expect PENDING "$file_grant_status" 'FILE grant starts pending'
+grant_retry_row="$(file_create_grant "$REQUESTER" canonical-file-request)"
+expect "$grant_row" "$grant_retry_row" 'FILE grant create retry returns same persisted grant'
 if [[ ! "$file_operation_digest" =~ ^[0-9a-f]{64}$ ]]; then echo "FAIL: FILE operation digest malformed" >&2; exit 1; fi
 expect f "$(file_decide "$REQUESTER" "$file_grant_id" APPROVED)" 'FILE requester cannot self-approve'
 expect t "$(file_decide "$FOUNDER" "$file_grant_id" APPROVED)" 'distinct founder approves FILE grant'
