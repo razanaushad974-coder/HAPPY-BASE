@@ -44,6 +44,11 @@ member_id="$(create_auth_user "mission-member-$suffix@example.test" "$tmp_dir/me
 
 approved_mission="approval-approved-$suffix"
 approved_task="approval-approved-task-$suffix"
+verification_mission="approval-verification-$suffix"
+verification_task="approval-verification-task-$suffix"
+verification_request="verification-request-$suffix"
+verification_result="verification-result-generated-$suffix"
+verification_evidence="verification-evidence-$suffix"
 rejected_mission="approval-rejected-$suffix"
 rejected_task="approval-rejected-task-$suffix"
 self_mission="approval-self-$suffix"
@@ -97,10 +102,11 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261220_generic_tenant_
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261221_atomic_mission_approval_rpc_candidate.sql
 
 create_waiting_mission() {
-  local actor_id="$1" mission_id="$2" task_id="$3"
+  local actor_id="$1" mission_id="$2" task_id="$3" verification_required="${4:-false}"
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
     -v org_id="$org_id" -v workspace_id="$workspace_id" -v actor_id="$actor_id" \
-    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" <<'SQL'
+    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" \\
+    -v verification_required="$verification_required" <<'SQL'
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', :'actor_id', true);
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);
@@ -121,7 +127,7 @@ SELECT public.happy_create_mission_graph(
     'title','Approval-gated task','description','Disposable local test',
     'status','PENDING','dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb,
     'order',1,'retryCount',0,'maxRetries',3,'requiresApproval',true,
-    'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+    'verificationRequired',:'verification_required'::boolean,'createdAt',:'created_at','updatedAt',:'created_at'
   ))
 );
 COMMIT;
