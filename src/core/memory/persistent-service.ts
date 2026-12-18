@@ -16,6 +16,15 @@ import {
     createHappyStateStore,
 } from "../state/factory";
 
+const MEMORY_TYPES = [
+    "FACT", "PREFERENCE", "EPISODIC", "PROJECT",
+    "MISSION", "TASK", "DECISION", "INSTRUCTION",
+] as const;
+const MEMORY_SCOPES = [
+    "USER", "WORKSPACE", "PROJECT", "MISSION", "TASK", "SESSION",
+] as const;
+const MEMORY_CONFIDENCE = ["HIGH", "MEDIUM", "LOW"] as const;
+
 export class PersistentMemoryService {
     private readonly persistence: PersistenceService;
 
@@ -29,9 +38,7 @@ export class PersistentMemoryService {
         this.persistence =
             sharedPersistence ??
             new PersistenceService(
-                new JsonFileStateAdapter(
-                    persistenceFile,
-                ),
+                new JsonFileStateAdapter(persistenceFile),
             );
     }
 
@@ -44,266 +51,180 @@ export class PersistentMemoryService {
         ).memory<HappyMemory>();
     }
 
-    async remember(
-        input: CreateMemoryInput,
-    ): Promise<HappyMemory> {
-        if (!input.key.trim()) {
-            throw new Error(
-                "Memory key cannot be empty.",
-            );
+    async remember(input: CreateMemoryInput): Promise<HappyMemory> {
+        if (!input || typeof input !== "object") {
+            throw new Error("Memory input is required.");
+        }
+        if (typeof input.key !== "string" || !input.key.trim()) {
+            throw new Error("Memory key cannot be empty.");
+        }
+        if (typeof input.value !== "string" || !input.value.trim()) {
+            throw new Error("Memory value cannot be empty.");
+        }
+        if (typeof input.source !== "string" || !input.source.trim()) {
+            throw new Error("Memory source cannot be empty.");
+        }
+        if (!(MEMORY_TYPES as readonly string[]).includes(input.type)) {
+            throw new Error("Memory type is invalid.");
+        }
+        if (!(MEMORY_SCOPES as readonly string[]).includes(input.scope)) {
+            throw new Error("Memory scope is invalid.");
+        }
+        const confidence = input.confidence ?? "MEDIUM";
+        if (!(MEMORY_CONFIDENCE as readonly string[]).includes(confidence)) {
+            throw new Error("Memory confidence is invalid.");
+        }
+        this.assertOptionalTimestamp(input.expiresAt);
+        for (const [field, value] of [
+            ["projectId", input.projectId],
+            ["missionId", input.missionId],
+            ["taskId", input.taskId],
+        ] as const) {
+            if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+                throw new Error(`Memory ${field} must be a non-empty identifier.`);
+            }
         }
 
-        if (!input.value.trim()) {
-            throw new Error(
-                "Memory value cannot be empty.",
-            );
-        }
-
-        if (!input.source.trim()) {
-            throw new Error(
-                "Memory source cannot be empty.",
-            );
-        }
-
-        const now =
-            new Date().toISOString();
-
+        const now = new Date().toISOString();
         const memory: HappyMemory = {
-            id:
-                `mem_${crypto.randomUUID()}`,
-
-            type:
-                input.type,
-
-            scope:
-                input.scope,
-
-            userId:
-                input.userId ??
-                this.userId,
-
-            workspaceId:
-                input.workspaceId ??
-                this.workspaceId,
-
-            projectId:
-                input.projectId,
-
-            missionId:
-                input.missionId,
-
-            taskId:
-                input.taskId,
-
-            key:
-                input.key.trim(),
-
-            value:
-                input.value.trim(),
-
-            confidence:
-                input.confidence ??
-                "MEDIUM",
-
-            source:
-                input.source.trim(),
-
-            createdAt:
-                now,
-
-            updatedAt:
-                now,
-
-            expiresAt:
-                input.expiresAt,
+            id: `mem_${crypto.randomUUID()}`,
+            type: input.type,
+            scope: input.scope,
+            // The authenticated service scope, not request payload fields,
+            // owns the memory's user/workspace identity.
+            userId: this.userId,
+            workspaceId: this.workspaceId,
+            projectId: input.projectId,
+            missionId: input.missionId,
+            taskId: input.taskId,
+            key: input.key.trim(),
+            value: input.value.trim(),
+            confidence,
+            source: input.source.trim(),
+            createdAt: now,
+            updatedAt: now,
+            expiresAt: input.expiresAt,
         };
 
-        await this.repository().create(
-            memory.id,
-            memory,
-            memory.userId,
-        );
-
+        await this.repository().create(memory.id, memory, this.userId);
         return memory;
     }
 
-    async recall(
-        id: string,
-    ): Promise<HappyMemory | undefined> {
-        const record =
-            await this.repository().get(id);
-
-        return record?.data;
+    async recall(id: string): Promise<HappyMemory | undefined> {
+        const record = await this.repository().get(id);
+        if (!record) return undefined;
+        this.assertMemoryScope(record.data, id);
+        return record.data;
     }
 
-    async search(
-        query: MemoryQuery = {},
-    ): Promise<HappyMemory[]> {
-        const records =
-            await this.repository().list();
+    async search(query: MemoryQuery = {}): Promise<HappyMemory[]> {
+        if (
+            (query.userId !== undefined && query.userId !== this.userId) ||
+            (query.workspaceId !== undefined && query.workspaceId !== this.workspaceId)
+        ) return [];
 
-        const text =
-            query.text
-                ?.trim()
-                .toLowerCase();
+        const records = await this.repository().list();
+        for (const record of records) this.assertMemoryScope(record.data, record.id);
+        const text = query.text?.trim().toLowerCase();
 
-        const results =
-            records
-                .map(
-                    (record) =>
-                        record.data,
-                )
-                .filter(
-                    (memory) => {
-                        if (
-                            query.userId &&
-                            memory.userId !==
-                                query.userId
-                        ) {
-                            return false;
-                        }
+        const results = records
+            .map((record) => record.data)
+            .filter((memory) => {
+                if (memory.expiresAt && Date.parse(memory.expiresAt) <= Date.now()) return false;
+                if (query.projectId && memory.projectId !== query.projectId) return false;
+                if (query.missionId && memory.missionId !== query.missionId) return false;
+                if (query.taskId && memory.taskId !== query.taskId) return false;
+                if (query.type && memory.type !== query.type) return false;
+                if (query.scope && memory.scope !== query.scope) return false;
+                if (query.key && memory.key.toLowerCase() !== query.key.toLowerCase()) return false;
+                if (text && !memory.key.toLowerCase().includes(text) &&
+                    !memory.value.toLowerCase().includes(text)) return false;
+                return true;
+            });
 
-                        if (
-                            query.workspaceId &&
-                            memory.workspaceId !==
-                                query.workspaceId
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.projectId &&
-                            memory.projectId !==
-                                query.projectId
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.missionId &&
-                            memory.missionId !==
-                                query.missionId
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.taskId &&
-                            memory.taskId !==
-                                query.taskId
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.type &&
-                            memory.type !==
-                                query.type
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.scope &&
-                            memory.scope !==
-                                query.scope
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            query.key &&
-                            memory.key
-                                .toLowerCase() !==
-                                query.key
-                                    .toLowerCase()
-                        ) {
-                            return false;
-                        }
-
-                        if (
-                            text &&
-                            !memory.key
-                                .toLowerCase()
-                                .includes(text) &&
-                            !memory.value
-                                .toLowerCase()
-                                .includes(text)
-                        ) {
-                            return false;
-                        }
-
-                        return true;
-                    },
-                );
-
-        results.sort(
-            (a, b) =>
-                new Date(
-                    b.updatedAt,
-                ).getTime() -
-                new Date(
-                    a.updatedAt,
-                ).getTime(),
-        );
-
-        const limit =
-            query.limit ?? 50;
-
-        return results.slice(
-            0,
-            Math.max(
-                0,
-                limit,
-            ),
-        );
+        results.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+        return results.slice(0, Math.max(0, query.limit ?? 50));
     }
 
     async update(
         id: string,
-        patch: Partial<
-            Pick<
-                HappyMemory,
-                | "value"
-                | "confidence"
-                | "expiresAt"
-            >
-        >,
+        patch: Partial<Pick<HappyMemory, "value" | "confidence" | "expiresAt">>,
     ): Promise<HappyMemory> {
-        const existing =
-            await this.recall(id);
-
-        if (!existing) {
-            throw new Error(
-                `Memory not found: ${id}`,
-            );
+        if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+            throw new Error("Memory update patch must be an object.");
         }
+        if (patch.value !== undefined &&
+            (typeof patch.value !== "string" || !patch.value.trim())) {
+            throw new Error("Memory value cannot be empty.");
+        }
+        if (patch.confidence !== undefined &&
+            !(MEMORY_CONFIDENCE as readonly string[]).includes(patch.confidence)) {
+            throw new Error("Memory confidence is invalid.");
+        }
+        if (patch.expiresAt !== undefined) this.assertOptionalTimestamp(patch.expiresAt);
 
+        const existing = await this.recall(id);
+        if (!existing) throw new Error(`Memory not found: ${id}`);
+
+        // Whitelist mutable fields; never spread runtime-supplied identity,
+        // tenant, scope, type, or relationship fields into persisted data.
         const updated: HappyMemory = {
             ...existing,
-            ...patch,
-            updatedAt:
-                new Date().toISOString(),
+            ...(patch.value !== undefined ? { value: patch.value.trim() } : {}),
+            ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
+            ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
+            updatedAt: new Date().toISOString(),
         };
 
-        await this.repository().update(
-            id,
-            updated,
-        );
-
+        await this.repository().update(id, updated);
+        this.assertMemoryScope(updated, id);
         return updated;
     }
 
-    async forget(
-        id: string,
-    ): Promise<boolean> {
-        return this.repository().delete(
-            id,
-        );
+    async forget(id: string): Promise<boolean> {
+        const existing = await this.recall(id);
+        if (!existing) return false;
+        return this.repository().delete(id);
     }
 
     async count(): Promise<number> {
-        return this.repository().count();
+        const records = await this.repository().list();
+        for (const record of records) this.assertMemoryScope(record.data, record.id);
+        return records.length;
+    }
+
+    private assertMemoryScope(memory: HappyMemory, expectedId: string): void {
+        if (
+            !memory || typeof memory !== "object" ||
+            memory.id !== expectedId ||
+            memory.userId !== this.userId ||
+            memory.workspaceId !== this.workspaceId ||
+            !(MEMORY_TYPES as readonly string[]).includes(memory.type) ||
+            !(MEMORY_SCOPES as readonly string[]).includes(memory.scope) ||
+            !(MEMORY_CONFIDENCE as readonly string[]).includes(memory.confidence) ||
+            typeof memory.key !== "string" || !memory.key.trim() ||
+            typeof memory.value !== "string" || !memory.value.trim() ||
+            typeof memory.source !== "string" || !memory.source.trim() ||
+            !Number.isFinite(Date.parse(memory.createdAt)) ||
+            !Number.isFinite(Date.parse(memory.updatedAt)) ||
+            (memory.expiresAt !== undefined &&
+                !Number.isFinite(Date.parse(memory.expiresAt))) ||
+            (memory.projectId !== undefined &&
+                (typeof memory.projectId !== "string" || !memory.projectId.trim())) ||
+            (memory.missionId !== undefined &&
+                (typeof memory.missionId !== "string" || !memory.missionId.trim())) ||
+            (memory.taskId !== undefined &&
+                (typeof memory.taskId !== "string" || !memory.taskId.trim()))
+        ) {
+            throw new Error("PERSISTED_MEMORY_SCOPE_OR_DATA_INVALID");
+        }
+    }
+
+    private assertOptionalTimestamp(value: string | undefined): void {
+        if (value !== undefined &&
+            (typeof value !== "string" || !value.trim() ||
+                !Number.isFinite(Date.parse(value)))) {
+            throw new Error("Memory expiry must be a valid timestamp.");
+        }
     }
 }
-
