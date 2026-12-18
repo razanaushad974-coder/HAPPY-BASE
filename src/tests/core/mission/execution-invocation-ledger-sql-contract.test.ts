@@ -34,7 +34,7 @@ assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
 assert.match(adapter, /completedObservation/);
 assert.match(adapter, /EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH/);
 assert.equal(
-  (adapter.match(/completedObservation\\(row\\.provider_request_id, row\\.observation\\)/g) ?? []).length,
+  (adapter.match(/completedObservation\(row\.provider_request_id, row\.observation\)/g) ?? []).length,
   2,
   "claim replay and lookup must both bind observations to the stored provider request id",
 );
