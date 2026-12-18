@@ -1,5 +1,5 @@
 import {
-  requireCompleteScope,
+  getCompleteScope,
   TenantPersistenceError,
   type AsyncTenantPersistenceAdapter,
   type TenantPersistedRecord,
@@ -37,8 +37,8 @@ const ENTITY_TYPES = new Set<EntityType>([
   "VERIFICATION", "VERIFICATION_REQUEST", "EVIDENCE", "MEMORY", "APPROVAL", "AUDIT_EVENT",
 ]);
 
-function completeScope(scope: TenantScope): asserts scope is CompleteScope {
-  requireCompleteScope(scope);
+function completeScope(scope: TenantScope): CompleteScope {
+  return getCompleteScope(scope);
 }
 
 function validateEntity(entityType: EntityType): void {
@@ -115,8 +115,8 @@ function serialize<T>(id: string, data: T): string {
 export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter, AtomicMissionGraphPersistence {
   constructor(private readonly client: SupabaseTenantPersistenceClient) {}
 
-  async get<T>(scope: CompleteScope, entityType: EntityType, id: string): Promise<TenantPersistedRecord<T> | undefined> {
-    completeScope(scope);
+  async get<T>(scopeInput: TenantScope, entityType: EntityType, id: string): Promise<TenantPersistedRecord<T> | undefined> {
+    const scope = completeScope(scopeInput);
     validateEntity(entityType);
     if (typeof id !== "string" || !id.trim()) throw new TenantPersistenceError("INVALID_RECORD_DATA");
     const { data, error } = await this.client.rpc("happy_get_tenant_record", {
@@ -130,8 +130,8 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     return mapRow<T>(data, scope);
   }
 
-  async list<T>(scope: CompleteScope, query: TenantRecordQuery = {}): Promise<TenantPersistedRecord<T>[]> {
-    completeScope(scope);
+  async list<T>(scopeInput: TenantScope, query: TenantRecordQuery = {}): Promise<TenantPersistedRecord<T>[]> {
+    const scope = completeScope(scopeInput);
     const limit = query.limit ?? 100;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record list limit must be between 1 and 500.");
@@ -148,8 +148,8 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     return data.map((row) => mapRow<T>(row, scope));
   }
 
-  async create<T>(scope: CompleteScope, entityType: EntityType, id: string, data: T): Promise<TenantPersistedRecord<T>> {
-    completeScope(scope);
+  async create<T>(scopeInput: TenantScope, entityType: EntityType, id: string, data: T): Promise<TenantPersistedRecord<T>> {
+    const scope = completeScope(scopeInput);
     validateGenericMutationEntity(entityType);
     const serialized = serialize(id, data);
     const { data: row, error } = await this.client.rpc("happy_create_tenant_record", {
@@ -163,8 +163,8 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     return mapRow<T>(row, scope);
   }
 
-  async update<T>(scope: CompleteScope, entityType: EntityType, id: string, expectedVersion: number, data: T): Promise<TenantPersistedRecord<T>> {
-    completeScope(scope);
+  async update<T>(scopeInput: TenantScope, entityType: EntityType, id: string, expectedVersion: number, data: T): Promise<TenantPersistedRecord<T>> {
+    const scope = completeScope(scopeInput);
     validateGenericMutationEntity(entityType);
     const serialized = serialize(id, data);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new TenantPersistenceError("VERSION_CONFLICT");
@@ -180,8 +180,8 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     return mapRow<T>(row, scope);
   }
 
-  async delete(scope: CompleteScope, entityType: EntityType, id: string, expectedVersion: number): Promise<boolean> {
-    completeScope(scope);
+  async delete(scopeInput: TenantScope, entityType: EntityType, id: string, expectedVersion: number): Promise<boolean> {
+    const scope = completeScope(scopeInput);
     validateGenericMutationEntity(entityType);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new TenantPersistenceError("VERSION_CONFLICT");
     const { data, error } = await this.client.rpc("happy_delete_tenant_record", {
@@ -197,11 +197,11 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
   }
 
   async createMissionGraph(
-    scope: CompleteScope,
+    scopeInput: TenantScope,
     mission: Mission,
     tasks: readonly MissionTask[],
   ): Promise<void> {
-    completeScope(scope);
+    const scope = completeScope(scopeInput);
     if (!mission || typeof mission.id !== "string" || !mission.id.trim() ||
         !Array.isArray(mission.taskIds) || tasks.length < 1 || tasks.length > 1000 ||
         new Set(mission.taskIds).size !== mission.taskIds.length ||
@@ -233,7 +233,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
   }
 
   async transitionMissionTask(
-    scope: CompleteScope,
+    scopeInput: TenantScope,
     input: {
       missionId: string;
       taskId: string;
@@ -244,7 +244,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
       verificationRequestId?: string;
     },
   ): Promise<void> {
-    completeScope(scope);
+    const scope = completeScope(scopeInput);
     if (!input.missionId.trim() || !input.taskId.trim() ||
         !Number.isSafeInteger(input.expectedMissionVersion) || input.expectedMissionVersion < 1 ||
         !Number.isSafeInteger(input.expectedTaskVersion) || input.expectedTaskVersion < 1 ||
@@ -282,7 +282,7 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     }
   }
 
-  async transaction<T>(_scope: CompleteScope, _operation: (transaction: AsyncTenantPersistenceAdapter) => Promise<T>): Promise<T> {
+  async transaction<T>(_scopeInput: TenantScope, _operation: (transaction: AsyncTenantPersistenceAdapter) => Promise<T>): Promise<T> {
     throw new TenantPersistenceError(
       "PERSISTENCE_NOT_CONNECTED",
       "Supabase PostgREST requests cannot provide a shared transaction across multiple calls.",
