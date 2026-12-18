@@ -146,13 +146,13 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   // operation and the mutation authorizer has atomically consumed its grant.
   // This prevents unauthorised requests from allocating or mounting tenant
   // storage merely by constructing an adapter.
+  let provisionedWorkspaceExecutor: WorkspaceFileExecutor | null = null;
   const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
     async executeOperation(operation) {
-      const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
-      if (workspace.status !== "AVAILABLE") {
-        throw new Error("TENANT_WORKSPACE_NOT_AVAILABLE");
+      if (!provisionedWorkspaceExecutor) {
+        throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
       }
-      return workspace.executor.executeOperation(operation);
+      return provisionedWorkspaceExecutor.executeOperation(operation);
     },
   };
 
@@ -175,6 +175,13 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
     grants,
     approvers,
     roles,
+    () => new Date(),
+    async () => {
+      const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
+      if (workspace.status !== "AVAILABLE") return false;
+      provisionedWorkspaceExecutor = workspace.executor;
+      return true;
+    },
   );
 
   // READ is intentionally not authorized by this mutation-grant composition.
