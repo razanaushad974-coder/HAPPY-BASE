@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { hasCompletePassedVerification } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import type { AtomicMissionGraphPersistence } from "../../../core/mission/atomic-mission-graph-persistence";
 import type { Mission, MissionTask } from "../../../core/mission/types";
+import type { VerificationRequest, VerificationResult } from "../../../core/verification/types";
 
 class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter implements AtomicMissionGraphPersistence {
   createGraphCalls = 0;
@@ -56,6 +58,59 @@ async function main(): Promise<void> {
     if (!missionSource.includes(contract)) {
       throw new Error(`Durable verification integrity guard missing: ${contract}`);
     }
+  }
+
+  const verificationRequest: VerificationRequest = {
+    id: "verification-request-contract",
+    missionId: "mission-contract",
+    taskId: "task-contract",
+    description: "Verify required and optional criteria.",
+    criteria: [
+      { id: "required", description: "Required criterion", expected: "PASS", required: true },
+      { id: "optional", description: "Optional criterion", expected: "PASS", required: false },
+    ],
+    preferredMethods: ["TEST"],
+    requiresEvidence: true,
+    createdAt: new Date().toISOString(),
+  };
+  const passedVerification: VerificationResult = {
+    id: "verification-result-contract",
+    requestId: verificationRequest.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: ["required", "optional"],
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: ["evidence-contract"],
+    summary: "All required criteria passed.",
+    verifiedAt: new Date().toISOString(),
+  };
+  if (!hasCompletePassedVerification(verificationRequest, passedVerification)) {
+    throw new Error("Complete high-confidence verification was rejected.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, { ...passedVerification, confidence: "LOW" })) {
+    throw new Error("Low-confidence persisted verification was accepted.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["optional"], partialCriteria: ["required"],
+  })) {
+    throw new Error("Required partial criterion was accepted as PASSED.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required"], failedCriteria: ["optional"],
+  })) {
+    throw new Error("Incomplete outcome partition was accepted.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required", "foreign"],
+  })) {
+    throw new Error("Foreign verification criterion was accepted.");
+  }
+  if (hasCompletePassedVerification({
+    ...verificationRequest,
+    criteria: verificationRequest.criteria.map((criterion) => ({ ...criterion, required: false })),
+  }, passedVerification)) {
+    throw new Error("Verification with no required criteria was accepted.");
   }
 
   const reasoning = new ReasoningOrchestrator();
