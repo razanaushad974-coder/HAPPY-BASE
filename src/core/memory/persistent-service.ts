@@ -52,8 +52,19 @@ export class PersistentMemoryService {
     }
 
     async remember(input: CreateMemoryInput): Promise<HappyMemory> {
-        if (!input || typeof input !== "object") {
-            throw new Error("Memory input is required.");
+        if (!input || typeof input !== "object" || Array.isArray(input) ||
+            (Object.getPrototypeOf(input) !== Object.prototype &&
+                Object.getPrototypeOf(input) !== null)) {
+            throw new Error("Memory input must be a plain object.");
+        }
+        const allowedFields = new Set([
+            "type", "scope", "userId", "workspaceId", "projectId", "missionId",
+            "taskId", "key", "value", "confidence", "source", "expiresAt",
+        ]);
+        for (const field of Object.keys(input)) {
+            if (!allowedFields.has(field)) {
+                throw new Error(`Memory input field is not supported: ${field}.`);
+            }
         }
         if (typeof input.key !== "string" || !input.key.trim()) {
             throw new Error("Memory key cannot be empty.");
