@@ -230,6 +230,70 @@ SQL
   echo "Approved mission state mismatch: $approved_state" >&2; exit 1;
 }
 
+# A subsequent task transition and its immutable audit row commit together.
+transition_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \\
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \\
+  -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id',
+  2, 1,
+  (SELECT jsonb_set(data, '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"READY"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  NULL
+);
+COMMIT;
+SQL
+transition_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \\
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \\
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND mission_id=:'mission_id'
+           AND task_id=:'task_id' AND from_status='PENDING' AND to_status='READY'
+           AND mission_version_before=2 AND mission_version_after=3
+           AND task_version_before=1 AND task_version_after=2);
+SQL
+)"
+[[ "$transition_state" == "3|2|1" ]] || {
+  echo "Task transition/audit atomicity mismatch: $transition_state" >&2; exit 1;
+}
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \\
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" \\
+  -v task_id="$approved_task" <<'SQL' >"$tmp_dir/task-audit-immutable.out" 2>"$tmp_dir/task-audit-immutable.err"; then
+UPDATE private.mission_task_transition_events
+   SET to_status='COMPLETED'
+ WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+   AND mission_id=:'mission_id' AND task_id=:'task_id';
+SQL
+  echo "Mission task transition evidence unexpectedly allowed mutation." >&2
+  exit 1
+fi
+grep -q "MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/task-audit-immutable.err" || {
+  echo "Task transition evidence mutation was rejected for an unexpected reason." >&2
+  cat "$tmp_dir/task-audit-immutable.err" >&2
+  exit 1
+}
+
 # Rejection is atomic: mission and all still-pending tasks become CANCELLED.
 create_waiting_mission "$requester_id" "$rejected_mission" "$rejected_task"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
