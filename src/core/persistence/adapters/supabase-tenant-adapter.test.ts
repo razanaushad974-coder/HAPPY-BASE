@@ -192,6 +192,33 @@ async function main(): Promise<void> {
     p_entity_type: "MEMORY", p_limit: 20,
   });
 
+  let pageLimitGetterExecuted = false;
+  const hostilePageQuery = Object.defineProperty({}, "limit", {
+    enumerable: true,
+    get() { pageLimitGetterExecuted = true; return 1; },
+  });
+  const beforeHostilePageQuery = calls.length;
+  await assert.rejects(() => adapter.listPage(scope, hostilePageQuery as never));
+  assert.equal(pageLimitGetterExecuted, false, "page query validation must not invoke accessors");
+  assert.equal(calls.length, beforeHostilePageQuery, "hostile page query must be rejected before RPC");
+
+  let cursorGetterExecuted = false;
+  const hostileCursor = Object.defineProperty({ entityType: "MEMORY" }, "recordId", {
+    enumerable: true,
+    get() { cursorGetterExecuted = true; return "mem-1"; },
+  });
+  const beforeHostileCursor = calls.length;
+  await assert.rejects(() => adapter.listPage(scope, {
+    entityType: "MEMORY", limit: 1, cursor: hostileCursor as never,
+  }));
+  assert.equal(cursorGetterExecuted, false, "cursor validation must not invoke accessors");
+  assert.equal(calls.length, beforeHostileCursor, "hostile cursor must be rejected before RPC");
+
+  await assert.rejects(() => adapter.listPage(scope, {
+    entityType: "MEMORY", limit: 1, unexpected: true,
+  } as never));
+  assert.equal(calls.length, beforeHostileCursor, "unknown page query keys must be rejected before RPC");
+
   const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
   assert.equal(firstPage.records.length, 1);
   assert.equal(firstPage.hasMore, true);
