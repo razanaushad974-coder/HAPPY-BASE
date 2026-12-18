@@ -211,11 +211,18 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         ...lookup,
         approverUserId: grant.approverUserId,
       };
-      const consumed = await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
-      if (!consumed && this.onConsumeFailure) {
-        await this.onConsumeFailure(context);
+      try {
+        const consumed = await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
+        if (!consumed && this.onConsumeFailure) {
+          await this.onConsumeFailure(context);
+        }
+        return consumed;
+      } catch (error) {
+        // A transport error can leave the consume outcome ambiguous. No file
+        // operation has started yet, so release the temporary lease either way.
+        if (this.onConsumeFailure) await this.onConsumeFailure(context);
+        throw error;
       }
-      return consumed;
     } catch {
       return false;
     }
