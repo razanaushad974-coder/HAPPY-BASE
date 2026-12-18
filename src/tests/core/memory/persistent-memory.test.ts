@@ -67,7 +67,7 @@ async function main(): Promise<void> {
                 "user-a",
 
             workspaceId:
-                "workspace-a",
+                "workspace-forged",
 
             key:
                 "project-name",
@@ -85,6 +85,11 @@ async function main(): Promise<void> {
     assert(
         created.id.startsWith("mem_"),
         "Memory ID was not generated.",
+    );
+
+    assert(
+        created.workspaceId === "workspace-a" && created.userId === "user-a",
+        "Caller-supplied memory identity overrode the authenticated service scope.",
     );
 
     assert(
@@ -146,6 +151,42 @@ async function main(): Promise<void> {
         updated.value ===
             "HAPPY AI Persistent Memory",
         "Persistent memory update failed.",
+    );
+
+    const hostilePatch = {
+        value: "Tenant identity remains fixed",
+        userId: "attacker-user",
+        workspaceId: "attacker-workspace",
+        id: "attacker-memory-id",
+        type: "INSTRUCTION",
+        scope: "WORKSPACE",
+        projectId: "attacker-project",
+    } as unknown as Parameters<typeof tenantA.update>[1];
+    const safelyUpdated = await tenantA.update(created.id, hostilePatch);
+    assert(
+        safelyUpdated.id === created.id &&
+            safelyUpdated.userId === "user-a" &&
+            safelyUpdated.workspaceId === "workspace-a" &&
+            safelyUpdated.type === "FACT" &&
+            safelyUpdated.projectId === undefined,
+        "Memory update accepted caller-supplied identity, tenant, or relationship fields.",
+    );
+
+    const expiredMemory = await tenantA.remember({
+        type: "EPISODIC",
+        scope: "SESSION",
+        key: "expired-fallback-memory",
+        value: "must not appear in search",
+        source: "STEP24_TEST",
+        expiresAt: "2000-01-01T00:00:00.000Z",
+    });
+    assert(
+        (await tenantA.search({ key: "expired-fallback-memory" })).length === 0,
+        "Expired memory appeared in fallback search results.",
+    );
+    assert(
+        await tenantA.forget(expiredMemory.id),
+        "Expired fallback memory could not be explicitly forgotten.",
     );
 
     // ==================================================
