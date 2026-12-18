@@ -436,8 +436,9 @@ prepared executor reference. The mutation does not proceed. A release failure
 also remains fail-closed; provider-side lease expiry/TTL is still required as a
 fallback for process crashes and unreachable providers.
 
-The composition regression test covers the losing-consumer path and asserts
-that release follows preparation while the execution result remains
+The composition regression tests cover both a losing-consumer result and an
+ambiguous consume transport exception. In either case no file operation starts;
+the temporary lease is released and the execution result remains
 `WAITING_APPROVAL`. This is source-level coverage only until exact-head CI
 completes. It does not implement the persistent-volume provider, delete user
 data, promote the draft SQL, or enable FILE READ/WRITE.
