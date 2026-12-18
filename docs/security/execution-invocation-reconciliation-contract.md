@@ -129,3 +129,18 @@ Until the provider adapter, trusted verifier identity, append-only evidence sche
 - do not apply draft SQL to hosted/shared/production Supabase or activate a worker.
 
 This is a fail-closed checkpoint, not a claim that end-to-end recovery is complete.
+
+
+## Ledger outcome binding on replay and reconciliation
+
+A completed invocation ledger row is not trusted merely because its state is
+COMPLETED. The execution-engine dispatch adapter validates that the persisted
+provider identity matches its own immutable provider ID. For acknowledged
+outcomes, the provider request ID must also equal the deterministic request ID
+derived from the original idempotency key. A foreign or mismatched outcome is
+rejected during replay and surfaced as UNKNOWN during status reconciliation.
+
+This protects the boundary against cross-provider/cross-key ledger corruption
+or an incorrectly scoped ledger adapter. It does not replace database-side
+unique constraints, tenant binding, payload-digest comparison, claim fencing,
+or append-only audit evidence.
