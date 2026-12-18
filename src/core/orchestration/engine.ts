@@ -7,7 +7,7 @@ import {
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
 import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
-import { findMemoryConflicts } from "../memory/conflicts";
+import { findMemoryConflicts, findMemoryDuplicates } from "../memory/conflicts";
 import { AsyncEvidenceService } from "../evidence/async-service";
 import { AsyncVerificationService } from "../verification/async-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
@@ -413,6 +413,20 @@ export class HappyOrchestrationEngine {
         const memoryContext = [...memoryContextById.values()].slice(0, 40);
 
         const memoryConflicts = findMemoryConflicts(memoryContext);
+        const memoryDuplicates = findMemoryDuplicates(memoryContext);
+        const memoryDuplicateFacts = memoryDuplicates.map((duplicate) =>
+            JSON.stringify({
+                kind: "DUPLICATE_PERSISTED_MEMORY",
+                key: duplicate.key.slice(0, 160),
+                type: duplicate.type,
+                scope: duplicate.scope,
+                projectId: duplicate.projectId,
+                missionId: duplicate.missionId,
+                taskId: duplicate.taskId,
+                value: duplicate.value,
+                memoryIds: duplicate.memoryIds.slice(0, 8),
+            }),
+        );
         const memoryConflictFacts = memoryConflicts.map((conflict) =>
             JSON.stringify({
                 kind: "UNRESOLVED_PERSISTED_MEMORY_CONFLICT",
@@ -443,6 +457,7 @@ export class HappyOrchestrationEngine {
             }),
             ),
             ...memoryConflictFacts,
+            ...memoryDuplicateFacts,
         ];
 
         const memorySummary =
