@@ -225,29 +225,38 @@ async function main() {
   assert.equal(readClient.calls.includes("consume_file_mutation_approval_grant"), false);
 
   const connected = createClient();
+  const provisionCallsBeforeAuthorizedExecution = provisionCalls;
   const composition = await createRequestScopedSupabaseFileExecutionAdapter(
     connected.client,
     request,
     { workspaceProvisioner: provisioner },
   );
   assert.equal(composition.status, "READY");
+  // Adapter construction must not provision or mount storage before a grant
+  // is verified and atomically consumed by the execution authorizer.
+  assert.equal(provisionCalls, provisionCallsBeforeAuthorizedExecution);
 
   const result = await composition.adapter.execute(request);
   assert.equal(result.status, "COMPLETED");
+  assert.equal(provisionCalls, provisionCallsBeforeAuthorizedExecution + 1);
   assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
 
   const noGrant = createClient({ grantApproved: false });
+  const provisionCallsBeforeDeniedExecution = provisionCalls;
   const noGrantComposition = await createRequestScopedSupabaseFileExecutionAdapter(
     noGrant.client,
     request,
     { workspaceProvisioner: provisioner },
   );
   assert.equal(noGrantComposition.status, "READY");
+  assert.equal(provisionCalls, provisionCallsBeforeDeniedExecution);
   const noGrantResult = await noGrantComposition.adapter.execute(request);
   assert.equal(noGrantResult.status, "WAITING_APPROVAL");
   assert.equal(noGrant.calls.includes("consume_file_mutation_approval_grant"), false);
+  // An unapproved request must never allocate or mount a tenant workspace.
+  assert.equal(provisionCalls, provisionCallsBeforeDeniedExecution);
 
   console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, fails closed for READ without a path-scoped authorizer, and fails closed without a mutation grant.");
 }
