@@ -84,6 +84,51 @@ async function main(): Promise<void> {
   assert(calls.every((call) => call.sql.startsWith("select ")),
     "ledger exposed a non-fixed SQL operation");
 
+  const failureObservation = {
+    kind: "DEFINITIVE_FAILURE",
+    provider: "happy-execution-engine:v1",
+    providerRequestId: "happy-execution:failed-key",
+    code: "BLOCKED",
+    message: "provider rejected the request",
+  } as const;
+  const failureCalls: Array<{ sql: string; values: readonly unknown[] }> = [];
+  const failureSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query(sql: string, values: readonly unknown[] = []) {
+          failureCalls.push({ sql, values });
+          if (sql.includes("complete_execution_invocation")) return { rows: [{ completed: true }] };
+          if (sql.includes("lookup_execution_invocation")) return { rows: [{
+            claim_status: "COMPLETED",
+            provider_request_id: "happy-execution:failed-key",
+            observation: failureObservation,
+          }] };
+          throw new Error("UNEXPECTED_FAILURE_LEDGER_RPC");
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const failureLedger = new PostgresExecutionInvocationLedger(failureSessions, scope);
+  await failureLedger.complete({
+    outboxId: "outbox-failed",
+    idempotencyKey: "failed-key",
+    payloadDigest: "sha256:" + "b".repeat(64),
+    claimToken: "claim-token-failed",
+    observation: failureObservation,
+  });
+  assert((failureCalls[0].values[8] as { providerRequestId?: string }).providerRequestId ===
+    "happy-execution:failed-key",
+    "failure completion dropped its provider request identity");
+  const failedLookup = await failureLedger.lookup({
+    idempotencyKey: "failed-key",
+    providerRequestId: "happy-execution:failed-key",
+  });
+  assert(failedLookup.status === "COMPLETED" &&
+    failedLookup.observation.kind === "DEFINITIVE_FAILURE" &&
+    failedLookup.observation.providerRequestId === "happy-execution:failed-key",
+    "failure lookup did not preserve its provider request identity");
+
   console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
 }
 
