@@ -24,17 +24,49 @@ function required(value: string, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw new TypeError(`Invalid invocation ledger ${field}`);
   return value;
 }
+function ownDataObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set) return null;
+      output[key] = descriptor.value;
+    }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
+function mapAcknowledgedResponse(value: unknown): Record<string, unknown> {
+  const response = ownDataObject(value);
+  if (!response ||
+      typeof response.executionResultId !== "string" || !response.executionResultId.trim() ||
+      typeof response.requestId !== "string" || !response.requestId.trim() ||
+      !Array.isArray(response.evidenceIds) ||
+      response.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+      new Set(response.evidenceIds).size !== response.evidenceIds.length ||
+      !(response.completedAt === null ||
+        (typeof response.completedAt === "string" &&
+         Number.isFinite(Date.parse(response.completedAt))))) {
+    throw new Error("EXECUTION_LEDGER_INVALID_ACKNOWLEDGEMENT_RESPONSE");
+  }
+  return Object.freeze({ ...response, evidenceIds: Object.freeze([...response.evidenceIds]) });
+}
+
 function mapObservation(value: unknown): ProviderDispatchObservation {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("EXECUTION_LEDGER_INVALID_OBSERVATION");
-  }
-  const row = value as Record<string, unknown>;
-  if (row.kind === "ACKNOWLEDGED" && typeof row.provider === "string" &&
-      typeof row.providerRequestId === "string" && row.providerRequestId.trim() && "response" in row) {
+  const row = ownDataObject(value);
+  if (!row) throw new Error("EXECUTION_LEDGER_INVALID_OBSERVATION");
+  if (row.kind === "ACKNOWLEDGED" && typeof row.provider === "string" && row.provider.trim() &&
+      typeof row.providerRequestId === "string" && row.providerRequestId.trim() &&
+      Object.prototype.hasOwnProperty.call(row, "response")) {
     return Object.freeze({ kind: "ACKNOWLEDGED", provider: row.provider,
-      providerRequestId: row.providerRequestId, response: row.response });
+      providerRequestId: row.providerRequestId, response: mapAcknowledgedResponse(row.response) });
   }
-  if (row.kind === "DEFINITIVE_FAILURE" && typeof row.provider === "string" &&
+  if (row.kind === "DEFINITIVE_FAILURE" && typeof row.provider === "string" && row.provider.trim() &&
       typeof row.providerRequestId === "string" && row.providerRequestId.trim() &&
       typeof row.code === "string" && row.code.trim() &&
       typeof row.message === "string") {
