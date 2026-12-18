@@ -26,6 +26,8 @@ const targetReference = {
   confidence: "HIGH" as const,
   source: "ACTIVE_CONTEXT" as const,
 };
+const executionOrder: string[] = [];
+
 const request: ExecutionRequest = {
   id: requestId,
   taskId: "task-0001",
@@ -86,6 +88,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
     },
     async rpc(functionName: string, args: Record<string, unknown>) {
       calls.push(functionName);
+      executionOrder.push(`rpc:${functionName}`);
       if (functionName === "resolve_authenticated_execution_request") {
         return { data: [durableRequestRow(boundRequest)], error: null };
       }
@@ -157,6 +160,7 @@ let failProvisioning = false;
 const provisioner: TenantWorkspaceProvisioner = {
   async provision(context) {
     provisionCalls += 1;
+    executionOrder.push("workspace:provision");
     if (failProvisioning) {
       return { status: "NOT_YET_CONNECTED", reason: "test provider unavailable" };
     }
@@ -229,6 +233,7 @@ async function main() {
   assert.equal(readClient.calls.includes("consume_file_mutation_approval_grant"), false);
 
   const connected = createClient();
+  executionOrder.length = 0;
   const provisionCallsBeforeAuthorizedExecution = provisionCalls;
   const composition = await createRequestScopedSupabaseFileExecutionAdapter(
     connected.client,
@@ -246,6 +251,12 @@ async function main() {
   assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
+  const approverVerifiedAt = executionOrder.indexOf("rpc:resolve_authenticated_file_mutation_approver_membership");
+  const workspacePreparedAt = executionOrder.indexOf("workspace:provision");
+  const grantConsumedAt = executionOrder.indexOf("rpc:consume_file_mutation_approval_grant");
+  assert.ok(approverVerifiedAt >= 0, "approver membership must be verified");
+  assert.ok(workspacePreparedAt > approverVerifiedAt, "workspace must be prepared only after approver membership verification");
+  assert.ok(grantConsumedAt > workspacePreparedAt, "grant must be consumed only after trusted workspace preparation");
 
   // A provider outage after a valid grant is discovered must not consume
   // that grant. The adapter returns to WAITING_APPROVAL and can be retried
