@@ -129,6 +129,45 @@ async function main(): Promise<void> {
   assert(reconciled.status === "SUCCEEDED" && reconciled.providerRequestId === first.providerRequestId,
     "completed execution could not be reconciled by its stable idempotency key");
 
+  // A corrupted or mis-bound ledger row must never be replayed as a valid
+  // result for this provider/idempotency key.
+  const foreignOutcomeLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "another-provider",
+          providerRequestId: "foreign-request",
+          response: { ok: true },
+        },
+      };
+    },
+    async complete() {},
+    async lookup() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "another-provider",
+          providerRequestId: "foreign-request",
+          response: { ok: true },
+        },
+      };
+    },
+  };
+  const foreignOutcomeProvider = new ExecutionEngineDispatchProvider(engine, foreignOutcomeLedger);
+  const foreignReplayRejected = await foreignOutcomeProvider.dispatch(
+    request,
+    { idempotencyKey: "foreign-key", outboxId: "foreign-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignReplayRejected, "foreign provider outcome was replayed as a trusted completion");
+  const foreignReconciliation = await foreignOutcomeProvider.lookupByIdempotencyKey("foreign-key");
+  assert(foreignReconciliation.status === "UNKNOWN" &&
+    foreignReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
+    "foreign provider outcome was exposed as successful reconciliation");
+
   let invalidEnvelopeCalls = 0;
   const invalidProvider = new ExecutionEngineDispatchProvider({
     async execute() {
