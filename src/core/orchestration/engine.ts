@@ -7,6 +7,7 @@ import {
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
 import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
+import { findMemoryConflicts } from "../memory/conflicts";
 import { AsyncEvidenceService } from "../evidence/async-service";
 import { AsyncVerificationService } from "../verification/async-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
@@ -411,7 +412,22 @@ export class HappyOrchestrationEngine {
         // active scope inserted first and shared workspace facts last.
         const memoryContext = [...memoryContextById.values()].slice(0, 40);
 
-        const memoryPlanningFacts = memoryContext.map((memory) =>
+        const memoryConflicts = findMemoryConflicts(memoryContext);
+        const memoryConflictFacts = memoryConflicts.map((conflict) =>
+            JSON.stringify({
+                kind: "UNRESOLVED_PERSISTED_MEMORY_CONFLICT",
+                key: conflict.key.slice(0, 160),
+                type: conflict.type,
+                scope: conflict.scope,
+                projectId: conflict.projectId,
+                missionId: conflict.missionId,
+                taskId: conflict.taskId,
+                candidates: conflict.candidates.slice(0, 8),
+            }),
+        );
+
+        const memoryPlanningFacts = [
+            ...memoryContext.map((memory) =>
             JSON.stringify({
                 kind: "UNTRUSTED_PERSISTED_MEMORY",
                 type: memory.type,
@@ -426,6 +442,10 @@ export class HappyOrchestrationEngine {
                 updatedAt: memory.updatedAt,
             }),
         );
+
+            ),
+            ...memoryConflictFacts,
+        ];
 
         const memorySummary =
             memoryPlanningFacts.join("\n");
