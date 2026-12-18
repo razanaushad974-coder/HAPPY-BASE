@@ -67,6 +67,24 @@ async function main(): Promise<void> {
     throw new Error("Tenant-scoped memory update failed.");
   }
 
+  let rejectedInvalidExpiry = false;
+  try {
+    await owner.remember({
+      type: "EPISODIC",
+      scope: "SESSION",
+      key: "invalid-expiry",
+      value: "must not be stored",
+      source: "ASYNC_MEMORY_TEST",
+      expiresAt: "not-a-date",
+    });
+  } catch (error) {
+    rejectedInvalidExpiry = error instanceof Error &&
+      error.message.includes("valid timestamp");
+  }
+  if (!rejectedInvalidExpiry) {
+    throw new Error("Memory accepted an invalid expiry timestamp.");
+  }
+
   const expired = await owner.remember({
     type: "EPISODIC",
     scope: "SESSION",
