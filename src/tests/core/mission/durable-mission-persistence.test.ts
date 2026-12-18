@@ -50,6 +50,8 @@ async function main(): Promise<void> {
     'verification.entityType !== "VERIFICATION"',
     'record.entityType !== "EVIDENCE"',
     'record.data.id !== verification.data.evidenceIds[index]',
+    'new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length',
+    'verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim())',
   ]) {
     if (!missionSource.includes(contract)) {
       throw new Error(`Durable verification integrity guard missing: ${contract}`);
