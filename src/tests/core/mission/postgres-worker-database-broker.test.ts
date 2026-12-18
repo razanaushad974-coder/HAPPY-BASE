@@ -342,6 +342,32 @@ async function run() {
       tenantScope, missionId: "mission-1", taskId: "task-1",
       ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
     })],
+    ["lease execution request mission binding", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "4",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "foreign-mission", taskId: "task-1",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+    ["lease execution request task binding", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "4",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "mission-1", taskId: "foreign-task",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
   ] as const) {
     let malformedDenied = false;
     try {
