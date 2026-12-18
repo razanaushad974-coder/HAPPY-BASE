@@ -48,6 +48,17 @@ function one<T>(rows: readonly T[]): T {
   return rows[0];
 }
 
+function completedObservation(
+  providerRequestId: string,
+  value: unknown,
+): ProviderDispatchObservation {
+  const observation = mapObservation(value);
+  if (observation.providerRequestId !== providerRequestId) {
+    throw new Error("EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH");
+  }
+  return observation;
+}
+
 /**
  * PostgreSQL implementation of the outbox-bound invocation ledger.
  * It uses only fixed SECURITY DEFINER RPCs over the dedicated worker DB
@@ -91,7 +102,7 @@ export class PostgresExecutionInvocationLedger implements ExecutionInvocationLed
       return { status: "ACQUIRED", claimToken: row.claim_token };
     }
     if (row.claim_status === "COMPLETED") {
-      return { status: "COMPLETED", observation: mapObservation(row.observation) };
+      return { status: "COMPLETED", observation: completedObservation(row.provider_request_id, row.observation) };
     }
     if (row.claim_status === "IN_PROGRESS") {
       return { status: "IN_PROGRESS", providerRequestId: row.provider_request_id };
