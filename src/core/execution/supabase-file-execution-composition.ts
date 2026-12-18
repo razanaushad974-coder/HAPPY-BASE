@@ -183,6 +183,12 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
       provisionedWorkspaceExecutor = workspace.executor;
       return true;
     },
+    async () => {
+      // A competing consume or concurrent revocation can win after preparation.
+      // Release only the temporary provider lease/mount; durable tenant data stays intact.
+      provisionedWorkspaceExecutor = null;
+      await provisioner.release(tenant);
+    },
   );
 
   // READ is intentionally not authorized by this mutation-grant composition.
