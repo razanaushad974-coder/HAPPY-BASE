@@ -73,3 +73,59 @@ export function findMemoryConflicts(
 
   return conflicts;
 }
+
+
+export interface MemoryDuplicate {
+  key: string;
+  type: HappyMemory["type"];
+  scope: HappyMemory["scope"];
+  projectId?: string;
+  missionId?: string;
+  taskId?: string;
+  value: string;
+  memoryIds: string[];
+}
+
+/**
+ * Identifies repeated copies of the same scoped fact. Duplicates are not
+ * treated as independent corroboration and are never deleted automatically.
+ */
+export function findMemoryDuplicates(
+  memories: readonly HappyMemory[],
+  now = Date.now(),
+): MemoryDuplicate[] {
+  const groups = new Map<string, HappyMemory[]>();
+
+  for (const memory of memories) {
+    if (memory.expiresAt && Date.parse(memory.expiresAt) <= now) continue;
+    const identity = JSON.stringify([
+      memory.key.trim().toLocaleLowerCase("en"),
+      memory.type,
+      memory.scope,
+      memory.projectId ?? null,
+      memory.missionId ?? null,
+      memory.taskId ?? null,
+      memory.value.trim(),
+    ]);
+    const group = groups.get(identity) ?? [];
+    group.push(memory);
+    groups.set(identity, group);
+  }
+
+  const duplicates: MemoryDuplicate[] = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const first = group[0];
+    duplicates.push({
+      key: first.key,
+      type: first.type,
+      scope: first.scope,
+      projectId: first.projectId,
+      missionId: first.missionId,
+      taskId: first.taskId,
+      value: first.value.slice(0, 1200),
+      memoryIds: group.map((memory) => memory.id),
+    });
+  }
+  return duplicates;
+}
