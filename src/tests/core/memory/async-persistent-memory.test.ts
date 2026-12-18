@@ -37,6 +37,16 @@ class FullPageReadAdapter extends InMemoryTenantPersistenceAdapter {
       data: { ...(first.data as object), id: `synthetic-memory-${index}` } as T,
     }));
   }
+
+  pageCalls = 0;
+
+  override async listPage<T>(
+    scope: TenantScope & { userId: string },
+    query: import("../../../core/persistence/async-tenant-repository").TenantRecordPageQuery,
+  ) {
+    this.pageCalls += 1;
+    return super.listPage<T>(scope, query);
+  }
 }
 
 class CrossScopeReadAdapter extends InMemoryTenantPersistenceAdapter {
