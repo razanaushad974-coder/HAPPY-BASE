@@ -134,6 +134,31 @@ async function main(): Promise<void> {
   assert.equal(proxyArgs.p_organization_id, "org-1");
   assert.equal(proxyArgs.p_workspace_id, "workspace-1");
 
+  let nestedGetterExecuted = false;
+  const nestedAccessorPayload = {
+    metadata: Object.defineProperty({}, "secret", {
+      enumerable: true,
+      get() { nestedGetterExecuted = true; return "must-not-run"; },
+    }),
+  };
+  const beforeNestedAccessor = calls.length;
+  await assert.rejects(() => adapter.create(scope, "MEMORY", "nested-accessor", nestedAccessorPayload));
+  assert.equal(nestedGetterExecuted, false, "Supabase payload serialization must not invoke nested getters");
+  assert.equal(calls.length, beforeNestedAccessor, "accessor-bearing payload must be rejected before RPC");
+
+  let toJsonExecuted = false;
+  const customToJsonPayload = {
+    key: "safe",
+    toJSON() { toJsonExecuted = true; return { forged: true }; },
+  };
+  const safePayload = await adapter.create(scope, "MEMORY", "custom-to-json", customToJsonPayload);
+  assert.equal(toJsonExecuted, false, "Supabase payload serialization must not invoke custom toJSON");
+  assert.deepEqual(safePayload.data, { key: "safe" }, "custom serialization hooks must not control persisted payload");
+
+  const cyclicPayload: { self?: unknown } = {};
+  cyclicPayload.self = cyclicPayload;
+  await assert.rejects(() => adapter.create(scope, "MEMORY", "cyclic", cyclicPayload));
+
   const memory = { key: "language", value: "Hindi", source: "TEST" };
   const created = await adapter.create(scope, "MEMORY", "mem-1", memory);
   assert.equal(created.version, 1);
