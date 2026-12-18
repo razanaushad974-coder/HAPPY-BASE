@@ -35,9 +35,11 @@ function mapObservation(value: unknown): ProviderDispatchObservation {
       providerRequestId: row.providerRequestId, response: row.response });
   }
   if (row.kind === "DEFINITIVE_FAILURE" && typeof row.provider === "string" &&
-      typeof row.code === "string" && typeof row.message === "string") {
+      typeof row.providerRequestId === "string" && row.providerRequestId.trim() &&
+      typeof row.code === "string" && row.code.trim() &&
+      typeof row.message === "string") {
     return Object.freeze({ kind: "DEFINITIVE_FAILURE", provider: row.provider,
-      code: row.code, message: row.message });
+      providerRequestId: row.providerRequestId, code: row.code, message: row.message });
   }
   throw new Error("EXECUTION_LEDGER_INVALID_OBSERVATION");
 }
