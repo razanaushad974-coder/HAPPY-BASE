@@ -302,6 +302,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   }
 
   async function decideFileGrant(grant: PendingFileGrant, decision: "APPROVED" | "REJECTED") {
+    const tenantRequestVersion = fileGrantInboxRequestRef.current;
     const reason = (fileGrantReasons[grant.grantId] ?? "").trim();
     if (!reason || reason.length > 1000) {
       setFileGrantInboxMessage("Enter a FILE grant decision reason between 1 and 1000 characters.");
@@ -318,6 +319,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         body: JSON.stringify({ decision, reason }),
       });
       const payload = await response.json() as { status?: string };
+      if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
       if (!response.ok || payload.status !== decision) {
         setFileGrantInboxMessage(
           payload.status === "FILE_GRANT_DECISION_DENIED_OR_NOT_PENDING"
@@ -333,6 +335,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         snapshot?.identity?.workspaceId ?? "",
       );
     } catch {
+      if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
       setFileGrantInboxMessage("FILE grant decision service could not be reached. Refresh the inbox before retrying.");
     } finally {
       setFileGrantBusyId("");
@@ -499,7 +502,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                 <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); invalidateFileGrantInbox(); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
               <label className="text-xs font-medium text-slate-300">Workspace ID
-                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); invalidateFileGrantInbox(); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
             </> : null}
             <div className="md:col-span-2 flex flex-wrap items-center gap-3">
