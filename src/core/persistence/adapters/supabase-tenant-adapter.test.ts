@@ -109,7 +109,7 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
       return { data: null, error: { code: "P0002" } };
     },
   } as unknown as SupabaseTenantPersistenceClient;
-  return { adapter: new SupabaseTenantPersistenceAdapter(client), calls, rows };
+  return { adapter: new SupabaseTenantPersistenceAdapter(client, { enableKeysetPagination: true }), calls, rows };
 }
 
 async function main(): Promise<void> {
@@ -194,14 +194,29 @@ async function main(): Promise<void> {
 
   const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
   assert.equal(firstPage.records.length, 1);
-  assert.equal(firstPage.hasMore, false);
-  assert.equal(firstPage.nextCursor, undefined);
-  const pageArgs = calls.find((call) => call.method === "happy_list_tenant_records_page")?.args[0] as Record<string, unknown>;
+  assert.equal(firstPage.hasMore, true);
+  assert.deepEqual(firstPage.nextCursor, { entityType: "MEMORY", recordId: "mem-1" });
+  const secondPage = await adapter.listPage(scope, {
+    entityType: "MEMORY", limit: 1, cursor: firstPage.nextCursor,
+  });
+  assert.equal(secondPage.records.length, 1);
+  assert.equal(secondPage.hasMore, false);
+  const pageCalls = calls.filter((call) => call.method === "happy_list_tenant_records_page");
+  const pageArgs = pageCalls[0].args[0] as Record<string, unknown>;
   assert.deepEqual(pageArgs, {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
     p_entity_type: "MEMORY", p_cursor_entity_type: null,
     p_cursor_record_id: null, p_limit: 2,
   });
+  assert.deepEqual(pageCalls[1].args[0], {
+    p_organization_id: "org-1", p_workspace_id: "workspace-1",
+    p_entity_type: "MEMORY", p_cursor_entity_type: "MEMORY",
+    p_cursor_record_id: "mem-1", p_limit: 2,
+  });
+  const paginationDisabled = new SupabaseTenantPersistenceAdapter(
+    (adapter as unknown as { client: SupabaseTenantPersistenceClient }).client,
+  );
+  assert.equal(paginationDisabled.supportsListPages, false);
 
   const updated = await adapter.update(scope, "MEMORY", "mem-1", 1, { ...memory, value: "Hindi + English" });
   assert.equal(updated.version, 2);
