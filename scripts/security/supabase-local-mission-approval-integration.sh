@@ -277,6 +277,80 @@ SQL
 [[ "$transition_state" == "3|2|1" ]] || {
   echo "Task transition/audit atomicity mismatch: $transition_state" >&2; exit 1;
 }
+# Force audit insertion to fail. The same RPC must roll back both aggregate
+# writes, proving the audit row is transactionally coupled to task state.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE INSERT (
+  organization_id, workspace_id, user_id, actor_user_id,
+  mission_id, task_id, from_status, to_status,
+  mission_version_before, mission_version_after,
+  task_version_before, task_version_after,
+  verification_request_id, occurred_at
+) ON private.mission_task_transition_events FROM happy_mission_graph_rpc_owner;
+SQL
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
+  -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL' \
+  >"$tmp_dir/audit-insert-denied.out" 2>"$tmp_dir/audit-insert-denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id',
+  3, 2,
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"RUNNING"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"RUNNING"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  NULL
+);
+COMMIT;
+SQL
+  echo "Mission transition unexpectedly succeeded without audit INSERT privilege." >&2
+  exit 1
+fi
+grep -qi "permission denied" "$tmp_dir/audit-insert-denied.err" || {
+  echo "Audit INSERT denial returned an unexpected error." >&2
+  cat "$tmp_dir/audit-insert-denied.err" >&2
+  exit 1
+}
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+GRANT INSERT (
+  organization_id, workspace_id, user_id, actor_user_id,
+  mission_id, task_id, from_status, to_status,
+  mission_version_before, mission_version_after,
+  task_version_before, task_version_after,
+  verification_request_id, occurred_at
+) ON private.mission_task_transition_events TO happy_mission_graph_rpc_owner;
+SQL
+rollback_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND mission_id=:'mission_id'
+           AND task_id=:'task_id');
+SQL
+)"
+[[ "$rollback_state" == "3|2|1" ]] || {
+  echo "Audit failure did not roll back mission/task versions: $rollback_state" >&2; exit 1;
+}
+
 if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" \
   -v task_id="$approved_task" <<'SQL' >"$tmp_dir/task-audit-immutable.out" 2>"$tmp_dir/task-audit-immutable.err"; then
