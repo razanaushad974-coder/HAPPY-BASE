@@ -1,5 +1,6 @@
 import { TenantMembershipUnavailableError } from "../../../core/tenant/canonical-tenant-context";
 import {
+  SupabaseAuthenticatedFileMutationGrantLifecycleStore,
   SupabaseAuthenticatedNamedExecutorGrantLookupStore,
   SupabaseCanonicalTenantMembershipStore,
   SupabaseNamedExecutorGrantStore,
@@ -356,6 +357,72 @@ async function main(): Promise<void> {
       destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Grant lookup RPC errors must fail closed.");
+
+  const lifecycleCalls: Array<{ functionName: string; args: Record<string, unknown> }> = [];
+  const lifecycleStore = new SupabaseAuthenticatedFileMutationGrantLifecycleStore({
+    async rpc(functionName, args) {
+      lifecycleCalls.push({ functionName, args: args as unknown as Record<string, unknown> });
+      if (functionName === "create_authenticated_file_mutation_approval_grant") {
+        return {
+          data: [{
+            grant_id: "grant-lifecycle-1",
+            request_id: "request-1",
+            status: "PENDING",
+            expires_at: "2026-12-01T00:15:00.000Z",
+            operation_digest: "b".repeat(64),
+          }],
+          error: null,
+        };
+      }
+      if (functionName === "decide_authenticated_file_mutation_approval_grant") {
+        return { data: true, error: null };
+      }
+      return { data: false, error: null };
+    },
+  });
+  const createdGrant = await lifecycleStore.createOrGetGrant("request-1", 900);
+  assert(createdGrant?.grantId === "grant-lifecycle-1" &&
+    createdGrant.status === "PENDING" &&
+    createdGrant.operationDigest === "b".repeat(64),
+    "FILE grant lifecycle adapter did not validate/map the persisted grant.");
+  const createCall = lifecycleCalls[0];
+  assert(createCall?.functionName === "create_authenticated_file_mutation_approval_grant" &&
+    createCall.args.p_request_id === "request-1" &&
+    createCall.args.p_ttl_seconds === 900 &&
+    !("p_executor_user_id" in createCall.args) &&
+    !("p_requester_user_id" in createCall.args) &&
+    !("p_approver_user_id" in createCall.args),
+    "FILE grant creation must derive all principals from auth.uid()/persisted request.");
+  assert(await lifecycleStore.decideGrant("grant-lifecycle-1", "APPROVED", "Reviewed"),
+    "Authenticated FILE grant decision should return true only for a true RPC result.");
+  const decisionCall = lifecycleCalls[1];
+  assert(decisionCall?.functionName === "decide_authenticated_file_mutation_approval_grant" &&
+    decisionCall.args.p_grant_id === "grant-lifecycle-1" &&
+    decisionCall.args.p_decision === "APPROVED" &&
+    decisionCall.args.p_reason === "Reviewed" &&
+    !("p_approver_user_id" in decisionCall.args),
+    "FILE grant decision must not accept caller-supplied approver identity.");
+  assert(!(await lifecycleStore.revokeGrant("grant-lifecycle-1", "No longer needed")),
+    "A false FILE grant revoke RPC result must fail closed.");
+  const revokeCall = lifecycleCalls[2];
+  assert(revokeCall?.functionName === "revoke_authenticated_file_mutation_approval_grant" &&
+    revokeCall.args.p_grant_id === "grant-lifecycle-1" &&
+    revokeCall.args.p_reason === "No longer needed",
+    "FILE grant revocation RPC binding mismatch.");
+  assert(await lifecycleStore.createOrGetGrant("request-1", 59) === null,
+    "Out-of-range grant TTL must be rejected before RPC.");
+  assert(lifecycleCalls.length === 3,
+    "Invalid grant creation input must not call the database.");
+
+  const failedLifecycleStore = new SupabaseAuthenticatedFileMutationGrantLifecycleStore({
+    async rpc() { return { data: null, error: { message: "permission denied" } }; },
+  });
+  assert(await failedLifecycleStore.createOrGetGrant("request-1") === null,
+    "FILE grant creation RPC errors must fail closed.");
+  assert(!(await failedLifecycleStore.decideGrant("grant-1", "APPROVED", "Reason")),
+    "FILE grant decision RPC errors must fail closed.");
+  assert(!(await failedLifecycleStore.revokeGrant("grant-1", "Reason")),
+    "FILE grant revocation RPC errors must fail closed.");
 
   console.log("Supabase private tenant/grant adapter contract: PASS");
 }
