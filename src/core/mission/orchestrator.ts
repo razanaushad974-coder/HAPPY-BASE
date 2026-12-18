@@ -408,15 +408,31 @@ export class MissionOrchestrator {
       if (!verificationRequestId?.trim()) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "A persisted PASSED verification is required before completing this task.");
       }
-      const [verificationRequest, verification] = await Promise.all([
-        input.persistence.get<VerificationRequest>(scope, "VERIFICATION_REQUEST", verificationRequestId),
-        input.persistence.get<VerificationResult>(scope, "VERIFICATION", verificationRequestId),
-      ]);
+      const verificationRequest = await input.persistence.get<VerificationRequest>(
+        scope, "VERIFICATION_REQUEST", verificationRequestId,
+      );
+      const directVerification = await input.persistence.get<VerificationResult>(
+        scope, "VERIFICATION", verificationRequestId,
+      );
+      const verification = directVerification?.data.requestId === verificationRequestId
+        ? directVerification
+        : (await input.persistence.list<VerificationResult>(scope, { entityType: "VERIFICATION" }))
+            .filter((record) =>
+              record.id === record.data.id &&
+              record.data.requestId === verificationRequestId &&
+              Number.isFinite(Date.parse(record.data.verifiedAt)),
+            )
+            .sort((left, right) =>
+              Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt) ||
+              right.id.localeCompare(left.id),
+            )[0];
       if (!verificationRequest || !verification ||
           verificationRequest.data.id !== verificationRequestId ||
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
           verification.data.requestId !== verificationRequestId ||
+          !verification.data.id?.trim() ||
+          !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
           verification.data.status !== "PASSED" ||
           !Array.isArray(verification.data.evidenceIds) ||
           verification.data.evidenceIds.length === 0) {
@@ -511,14 +527,28 @@ export class MissionOrchestrator {
         const verificationRequest = await transaction.get<VerificationRequest>(
           scope, "VERIFICATION_REQUEST", verificationRequestId,
         );
-        const verification = await transaction.get<VerificationResult>(
+        const directVerification = await transaction.get<VerificationResult>(
           scope, "VERIFICATION", verificationRequestId,
         );
+        const verification = directVerification?.data.requestId === verificationRequestId
+          ? directVerification
+          : (await transaction.list<VerificationResult>(scope, { entityType: "VERIFICATION" }))
+              .filter((record) =>
+                record.id === record.data.id &&
+                record.data.requestId === verificationRequestId &&
+                Number.isFinite(Date.parse(record.data.verifiedAt)),
+              )
+              .sort((left, right) =>
+                Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt) ||
+                right.id.localeCompare(left.id),
+              )[0];
         if (!verificationRequest || !verification ||
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
             verification.data.requestId !== verificationRequestId ||
+            !verification.data.id?.trim() ||
+            !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
             verification.data.status !== "PASSED" ||
             !Array.isArray(verification.data.evidenceIds) ||
             verification.data.evidenceIds.length === 0) {
