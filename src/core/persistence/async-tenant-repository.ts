@@ -127,16 +127,21 @@ export function requireCompleteScope(
  * to another organization, workspace, or user by supplying a different scope.
  */
 export class TenantBoundTransactionAdapter implements AsyncTenantPersistenceAdapter {
+  private readonly scope: TenantScope & { userId: string };
+
   constructor(
-    private readonly scope: TenantScope & { userId: string },
+    scope: TenantScope & { userId: string },
     private readonly adapter: AsyncTenantPersistenceAdapter,
-  ) {}
+  ) {
+    this.scope = getCompleteScope(scope);
+  }
 
   private assertScope(scope: TenantScope & { userId: string }): void {
+    const candidate = getCompleteScope(scope);
     if (
-      scope.organizationId !== this.scope.organizationId ||
-      scope.workspaceId !== this.scope.workspaceId ||
-      scope.userId !== this.scope.userId
+      candidate.organizationId !== this.scope.organizationId ||
+      candidate.workspaceId !== this.scope.workspaceId ||
+      candidate.userId !== this.scope.userId
     ) {
       throw new TenantPersistenceError(
         "INVALID_TENANT_SCOPE",
