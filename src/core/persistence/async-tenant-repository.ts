@@ -66,6 +66,8 @@ export interface AsyncTenantPersistenceAdapter {
   ): Promise<TenantPersistedRecord<T>[]>;
 
   /** Optional keyset paging; absent adapters must fail closed on a full list page. */
+  readonly supportsListPages?: boolean;
+
   listPage?<T>(
     scope: TenantScope & { userId: string },
     query: TenantRecordPageQuery,
@@ -182,6 +184,10 @@ export class TenantBoundTransactionAdapter implements AsyncTenantPersistenceAdap
     return this.adapter.list<T>(this.scope, query);
   }
 
+  get supportsListPages(): boolean {
+    return this.adapter.supportsListPages === true && typeof this.adapter.listPage === "function";
+  }
+
   listPage<T>(scope: TenantScope & { userId: string }, query: TenantRecordPageQuery) {
     this.assertScope(scope);
     if (!this.adapter.listPage) {
@@ -246,7 +252,7 @@ export class AsyncTenantScopedRepository<T> {
   }
 
   get supportsListPages(): boolean {
-    return typeof this.adapter.listPage === "function";
+    return this.adapter.supportsListPages === true && typeof this.adapter.listPage === "function";
   }
 
   listPage(query: Omit<TenantRecordPageQuery, "entityType">): Promise<TenantRecordPage<T>> {
