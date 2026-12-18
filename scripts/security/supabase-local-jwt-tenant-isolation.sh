@@ -558,6 +558,29 @@ UPDATE private.workspace_memberships SET status='REVOKED'
  WHERE user_id=:'user_b'
    AND (organization_id,workspace_id) IN ((:'org_a', :'workspace_a'), (:'org_b', :'workspace_b'));
 SQL
+file_revoked_approver_membership_payload="$(jq -cn --arg id "$file_revoked_approver_grant_id" \
+  --arg org "$org_a" --arg ws "$workspace_a" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws}')"
+rpc file-revoked-approver-membership resolve_authenticated_file_mutation_approver_membership "$token_a" "$file_revoked_approver_membership_payload" success
+jq -e 'length == 0' "$tmp_dir/file-revoked-approver-membership-result.json" >/dev/null || {
+  echo "Revoked founder membership remained visible to FILE grant authorizer." >&2
+  cat "$tmp_dir/file-revoked-approver-membership-result.json" >&2
+  exit 1
+}
+file_revoked_approver_consume_payload="$(jq -cn --arg id "$file_revoked_approver_grant_id" \
+  --arg req "$file_revoked_approver_request_id" --arg digest "$file_revoked_approver_digest" \
+  --arg org "$org_a" --arg ws "$workspace_a" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws,p_request_id:$req,
+    p_task_id:"jwt-founder-task",p_mission_id:"jwt-founder-mission",
+    p_target_entity_id:"jwt-file-entity-revoked-approver",p_operation:"MODIFY",
+    p_source_path:"docs/jwt-existing.txt",p_destination_path:null,p_operation_digest:$digest}')"
+rpc file-revoked-approver-consume-denied consume_file_mutation_approval_grant "$token_a" "$file_revoked_approver_consume_payload" success
+jq -e '. == false' "$tmp_dir/file-revoked-approver-consume-denied-result.json" >/dev/null || {
+  echo "FILE grant remained consumable after approver membership revocation." >&2
+  cat "$tmp_dir/file-revoked-approver-consume-denied-result.json" >&2
+  exit 1
+}
+
 revoked_decision_payload="$(jq -cn --arg req "$revoked_request_id" '{p_request_id:$req,p_decision:"APPROVED",p_reason:"This JWT must not survive membership revocation"}')"
 revoked_decision_status="$(curl -sS -o "$tmp_dir/founder-revoked-decision.json" -w '%{http_code}' \
   -X POST "$API_URL/rest/v1/rpc/decide_authenticated_execution_request" \
