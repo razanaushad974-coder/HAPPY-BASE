@@ -102,6 +102,42 @@ grant insert (
 ) on public.happy_tenant_records to happy_mission_graph_rpc_owner;
 grant update (data, version, updated_at)
   on public.happy_tenant_records to happy_mission_graph_rpc_owner;
+grant insert (
+  organization_id, workspace_id, user_id, actor_user_id,
+  mission_id, task_id, from_status, to_status,
+  mission_version_before, mission_version_after,
+  task_version_before, task_version_after,
+  verification_request_id, occurred_at
+) on private.mission_task_transition_events to happy_mission_graph_rpc_owner;
+
+drop policy if exists happy_mission_task_transition_event_insert
+  on private.mission_task_transition_events;
+create policy happy_mission_task_transition_event_insert
+  on private.mission_task_transition_events
+  for insert to happy_mission_graph_rpc_owner
+  with check (
+    actor_user_id = private.happy_current_authenticated_user_id()
+    and exists (
+      select 1 from public.happy_tenant_records m
+       where m.organization_id = mission_task_transition_events.organization_id
+         and m.workspace_id = mission_task_transition_events.workspace_id
+         and m.user_id = mission_task_transition_events.user_id
+         and m.entity_type = 'MISSION'
+         and m.record_id = mission_task_transition_events.mission_id
+         and m.version = mission_task_transition_events.mission_version_after
+    )
+    and exists (
+      select 1 from public.happy_tenant_records t
+       where t.organization_id = mission_task_transition_events.organization_id
+         and t.workspace_id = mission_task_transition_events.workspace_id
+         and t.user_id = mission_task_transition_events.user_id
+         and t.entity_type = 'TASK'
+         and t.record_id = mission_task_transition_events.task_id
+         and t.data->>'missionId' = mission_task_transition_events.mission_id
+         and t.version = mission_task_transition_events.task_version_after
+         and t.data->>'status' = mission_task_transition_events.to_status
+    )
+  );
 
 -- PostgreSQL requires CREATE on the target schema for ownership transfer.
 -- The privilege is temporary and removed before this transaction commits.
@@ -191,6 +227,13 @@ begin
      or has_column_privilege('happy_mission_graph_rpc_owner',
        'public.happy_tenant_records', 'user_id', 'UPDATE') then
     raise exception 'Mission graph owner UPDATE columns are not exact';
+  end if;
+
+  if has_table_privilege('happy_mission_graph_rpc_owner',
+       'private.mission_task_transition_events', 'UPDATE')
+     or has_table_privilege('happy_mission_graph_rpc_owner',
+       'private.mission_task_transition_events', 'DELETE') then
+    raise exception 'Mission task transition audit is not append-only for RPC owner';
   end if;
 
   if has_table_privilege('happy_mission_graph_rpc_owner',
