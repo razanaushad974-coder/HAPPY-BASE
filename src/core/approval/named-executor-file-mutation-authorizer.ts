@@ -132,6 +132,8 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
      * the grant available for a safe retry.
      */
     private readonly beforeConsume?: (context: NamedExecutorContext) => Promise<boolean>,
+    /** Release prepared, temporary resources if the atomic grant consume loses a race. */
+    private readonly onConsumeFailure?: (context: NamedExecutorContext) => Promise<void>,
   ) {}
 
   async authorize(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): Promise<boolean> {
@@ -209,7 +211,11 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         ...lookup,
         approverUserId: grant.approverUserId,
       };
-      return await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
+      const consumed = await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
+      if (!consumed && this.onConsumeFailure) {
+        await this.onConsumeFailure(context);
+      }
+      return consumed;
     } catch {
       return false;
     }
