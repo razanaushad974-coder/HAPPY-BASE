@@ -450,3 +450,21 @@ regression test asserts authorization is never concurrent on the same
 request-scoped adapter. This is source-level coverage only until exact-head CI
 completes. It does not implement the persistent-volume provider, delete user
 data, promote the draft SQL, or enable FILE READ/WRITE.
+
+
+### 16.1. Failure-atomic provisioning and cleanup failure behavior
+
+The provisioner interface now explicitly requires failure-atomic provisioning:
+if provisioning throws or cannot return a valid lease, the provider must roll
+back partial temporary mounts itself or enforce a bounded lease TTL. Rollback
+must never remove the durable tenant volume or user data. The release operation
+must be idempotent and scoped to the exact verified tenant context.
+
+The authorizer regression suite also covers a losing atomic-consume result
+where the lease-release provider throws. Cleanup is attempted exactly once and
+authorization remains denied. This prevents cleanup-provider failure from
+turning a consume race into an allowed mutation.
+
+These are source-level contracts and tests. They do not establish that a real
+persistent-volume provider exists or that its lease/TTL behavior has been
+verified in a deployed environment.
