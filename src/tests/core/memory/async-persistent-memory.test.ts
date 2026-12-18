@@ -1,5 +1,30 @@
 import { AsyncPersistentMemoryService } from "../../../core/memory/async-persistent-service";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
+import type { TenantScope } from "../../../core/state/types";
+import type { EntityType } from "../../../core/persistence/types";
+import type {
+  TenantPersistedRecord,
+  TenantRecordQuery,
+} from "../../../core/persistence/async-tenant-repository";
+
+class CrossScopeReadAdapter extends InMemoryTenantPersistenceAdapter {
+  override async get<T>(
+    scope: TenantScope & { userId: string },
+    entityType: EntityType,
+    id: string,
+  ): Promise<TenantPersistedRecord<T> | undefined> {
+    const record = await super.get<T>(scope, entityType, id);
+    return record ? { ...record, userId: "foreign-user" } : undefined;
+  }
+
+  override async list<T>(
+    scope: TenantScope & { userId: string },
+    query?: TenantRecordQuery,
+  ): Promise<TenantPersistedRecord<T>[]> {
+    const records = await super.list<T>(scope, query);
+    return records.map((record) => ({ ...record, userId: "foreign-user" }));
+  }
+}
 
 async function main(): Promise<void> {
   const adapter = new InMemoryTenantPersistenceAdapter();
@@ -59,6 +84,39 @@ async function main(): Promise<void> {
 
   if (!(await owner.forget(expired.id)) || await owner.recall(expired.id)) {
     throw new Error("Tenant-scoped memory deletion failed.");
+  }
+
+  const poisonedAdapter = new CrossScopeReadAdapter();
+  const guardedMemory = new AsyncPersistentMemoryService(
+    { organizationId: "org-guard", workspaceId: "workspace-guard", userId: "user-guard" },
+    poisonedAdapter,
+  );
+  const guardedRecord = await guardedMemory.remember({
+    type: "FACT",
+    scope: "USER",
+    key: "guarded-memory",
+    value: "must reject a forged persisted row",
+    source: "ASYNC_MEMORY_TEST",
+  });
+  let rejectedForeignRead = false;
+  try {
+    await guardedMemory.recall(guardedRecord.id);
+  } catch (error) {
+    rejectedForeignRead = error instanceof Error &&
+      error.message.includes("malformed or cross-scope");
+  }
+  if (!rejectedForeignRead) {
+    throw new Error("Memory recall trusted a cross-scope row returned by its adapter.");
+  }
+  let rejectedForeignSearch = false;
+  try {
+    await guardedMemory.search();
+  } catch (error) {
+    rejectedForeignSearch = error instanceof Error &&
+      error.message.includes("malformed or cross-scope");
+  }
+  if (!rejectedForeignSearch) {
+    throw new Error("Memory search trusted a cross-scope row returned by its adapter.");
   }
 
   console.log("Async tenant-scoped persistent memory: PASS");
