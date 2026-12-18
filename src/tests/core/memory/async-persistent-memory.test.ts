@@ -382,9 +382,15 @@ async function main(): Promise<void> {
   }
 
   const fullPageAdapter = new FullPageReadAdapter();
+  const legacyAdapter = new Proxy(fullPageAdapter, {
+    get(target, property, receiver) {
+      if (property === "listPage") return undefined;
+      return Reflect.get(target, property, receiver);
+    },
+  });
   const fullPageMemory = new AsyncPersistentMemoryService(
     { organizationId: "org-page", workspaceId: "workspace-page", userId: "user-page" },
-    fullPageAdapter,
+    legacyAdapter,
   );
   await fullPageMemory.remember({
     type: "FACT",
@@ -412,12 +418,28 @@ async function main(): Promise<void> {
       throw new Error("Persistent memory did not request the adapter's maximum 500-row page.");
     }
   }
-  const readsBeforeZeroLimit = fullPageAdapter.listCalls;
+  const readsBeforeZeroLimit = fullPageAdapter.listCalls + fullPageAdapter.pageCalls;
   if ((await fullPageMemory.search({ limit: 0 })).length !== 0) {
     throw new Error("A zero-limit memory search should not fetch or return rows.");
   }
-  if (fullPageAdapter.listCalls !== readsBeforeZeroLimit) {
+  if (fullPageAdapter.listCalls + fullPageAdapter.pageCalls !== readsBeforeZeroLimit) {
     throw new Error("A zero-limit memory search unexpectedly queried persistent storage.");
+  }
+
+  const pagedAdapter = new InMemoryTenantPersistenceAdapter();
+  const pagedMemory = new AsyncPersistentMemoryService(
+    { organizationId: "org-paged", workspaceId: "workspace-paged", userId: "user-paged" },
+    pagedAdapter,
+  );
+  for (let index = 0; index < 503; index += 1) {
+    await pagedMemory.remember({
+      type: "FACT", scope: "USER", key: `page-${index}`,
+      value: `memory-${index}`, source: "ASYNC_MEMORY_TEST",
+    });
+  }
+  const pagedResults = await pagedMemory.search({ limit: 1000 });
+  if (pagedResults.length !== 503 || await pagedMemory.count() !== 503) {
+    throw new Error("Keyset memory pagination did not return the complete multi-page dataset.");
   }
 
   console.log("Async tenant-scoped persistent memory: PASS");
