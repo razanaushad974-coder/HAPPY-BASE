@@ -195,7 +195,7 @@ On PR #55 commit `e8196529ab458ac15d604fad9ebbe443d3d22cc0`, the exact-head HAPP
 
 The legacy FILE script now begins with an explicit LEGACY-ONLY warning, and the PostgreSQL security workflow labels its step `Run LEGACY FILE grant regression checks (not canonical migration 0033)`. This is a naming/scope correction, not new canonical FILE lifecycle coverage. The exact commits are `4fe906cd70be5bd38ea083e5692f959cdeb3affc` (script) and `e8196529ab458ac15d604fad9ebbe443d3d22cc0` (workflow). No production deployment, hosted Supabase write, worker activation, or PR merge occurred.
 
-## 11. Exact-head replay and current FILE gate — 2026-12-17
+## 11A. Exact-head replay and current FILE gate — 2026-12-17
 
 On PR #55 head `659417faa0563d0e81b481a7308f4e4a0783a19a`, all three exact-commit workflows completed successfully:
 
@@ -224,3 +224,15 @@ Exact-head checks for PR #55 head `3e9bbbe5a3aca2ebbf0e44fc631b9cfc8876bc1f` com
 - Vercel Preview Comments: SUCCESS.
 
 This synchronization carries the latest strict parser, durable request-action matching, operation-shape validation, empty-hash rejection, and exact executor changed-file evidence checks into the reconciliation branch. It does not add migration 0033, canonical FILE grant lifecycle RPCs, or canonical FILE lifecycle tests. The release gate in section 11 remains unchanged: FILE stays NOT CONNECTED / FAIL CLOSED; no merge, hosted Supabase write, worker activation, or production deployment is authorized by this checkpoint.
+
+
+## 13. Exact-head verification refresh — 2026-12-18
+
+A fresh GitHub check-run query confirms the current request-scoped FILE adapter branch and this reconciliation branch are both still open Draft PRs and remain unmerged:
+
+- PR #54 head `0a5dc721bd3e126047f59d48342264bb159ad386`: HAPPY CI runs `50105982417` and `50106000088` SUCCESS; PostgreSQL integration `50106000343` SUCCESS; AWS worker container validation `50106000052` SUCCESS; Vercel Preview Comments SUCCESS.
+- PR #55 head `39d7307aa1e7f15a3035968c6884b3b9e5a84e20`: HAPPY CI `50254966237` SUCCESS; PostgreSQL integration `50254966331` SUCCESS; canonical local Supabase/PostgreSQL 17 replay `50254966139` SUCCESS; Vercel Preview Comments SUCCESS.
+
+The PR #55 replay is an exact-head clean replay of the existing 32-migration chain and its currently configured security extensions. It does not add or validate a canonical FILE grant migration. The FILE lifecycle remains NOT CONNECTED / FAIL CLOSED; no migration 0033 exists on this head. The green legacy FILE transaction fixture is still explicitly legacy-only.
+
+No migration was applied to hosted Supabase, no AWS worker was activated, no deployment was promoted, and neither PR was merged. The next implementation gate remains a canonical migration plus a dedicated PG17 and real local Supabase Auth/PostgREST lifecycle fixture; a documentation update or green existing-chain replay cannot substitute for that evidence.
