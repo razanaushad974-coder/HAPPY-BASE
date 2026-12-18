@@ -12,6 +12,8 @@ export interface MemoryConflict {
   key: string;
   type: HappyMemory["type"];
   scope: HappyMemory["scope"];
+  userId?: string;
+  workspaceId?: string;
   projectId?: string;
   missionId?: string;
   taskId?: string;
@@ -36,6 +38,8 @@ export function findMemoryConflicts(
       memory.key.trim().toLocaleLowerCase("en"),
       memory.type,
       memory.scope,
+      memory.userId ?? null,
+      memory.workspaceId ?? null,
       memory.projectId ?? null,
       memory.missionId ?? null,
       memory.taskId ?? null,
@@ -50,14 +54,20 @@ export function findMemoryConflicts(
     const distinctValues = new Set(group.map((memory) => memory.value.trim()));
     if (distinctValues.size < 2) continue;
 
-    const ordered = [...group].sort(
-      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-    );
+    const ordered = [...group].sort((a, b) => {
+      const aTime = Date.parse(a.updatedAt);
+      const bTime = Date.parse(b.updatedAt);
+      const safeATime = Number.isFinite(aTime) ? aTime : 0;
+      const safeBTime = Number.isFinite(bTime) ? bTime : 0;
+      return safeBTime - safeATime || a.id.localeCompare(b.id);
+    });
     const first = ordered[0];
     conflicts.push({
       key: first.key,
       type: first.type,
       scope: first.scope,
+      userId: first.userId,
+      workspaceId: first.workspaceId,
       projectId: first.projectId,
       missionId: first.missionId,
       taskId: first.taskId,
@@ -102,6 +112,8 @@ export function findMemoryDuplicates(
       memory.key.trim().toLocaleLowerCase("en"),
       memory.type,
       memory.scope,
+      memory.userId ?? null,
+      memory.workspaceId ?? null,
       memory.projectId ?? null,
       memory.missionId ?? null,
       memory.taskId ?? null,
@@ -120,6 +132,8 @@ export function findMemoryDuplicates(
       key: first.key,
       type: first.type,
       scope: first.scope,
+      userId: first.userId,
+      workspaceId: first.workspaceId,
       projectId: first.projectId,
       missionId: first.missionId,
       taskId: first.taskId,
