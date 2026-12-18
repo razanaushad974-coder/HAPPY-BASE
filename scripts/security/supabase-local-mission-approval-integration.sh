@@ -57,6 +57,7 @@ created_at="2026-12-14T00:00:00Z"
 cleanup() {
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
 DELETE FROM private.mission_approval_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
+DELETE FROM private.mission_task_transition_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
 DELETE FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
 DELETE FROM private.workspace_memberships WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
 DELETE FROM private.organization_memberships WHERE organization_id=:'org_id';
