@@ -185,6 +185,7 @@ export class PostgresExecutionInvocationLedger implements ExecutionInvocationLed
     const row = one(rows);
     if (row.claim_status === "NOT_FOUND") return { status: "NOT_FOUND" };
     if (row.claim_status === "CONFLICT") return { status: "CONFLICT" };
+    if (row.provider_request_id !== input.providerRequestId) return { status: "CONFLICT" };
     if (row.claim_status === "IN_PROGRESS") {
       return { status: "IN_PROGRESS", providerRequestId: row.provider_request_id };
     }
