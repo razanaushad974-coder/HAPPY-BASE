@@ -107,7 +107,8 @@ export class AsyncPersistentMemoryService {
       (query.workspaceId && query.workspaceId !== this.repositoryScopeWorkspaceId())
     ) return [];
 
-    const rows = await this.repository.list();
+    if (query.limit === 0) return [];
+    const rows = await this.loadCompleteMemoryRows();
     for (const row of rows) this.assertPersistedRecord(row);
     const text = query.text?.trim().toLowerCase();
     const results = rows
@@ -180,9 +181,26 @@ export class AsyncPersistentMemoryService {
   }
 
   async count(): Promise<number> {
-    const rows = await this.repository.list();
+    const rows = await this.loadCompleteMemoryRows();
     for (const row of rows) this.assertPersistedRecord(row);
     return rows.length;
+  }
+
+  /**
+   * The current Supabase list RPC has a hard maximum of 500 rows and no
+   * continuation cursor. Always request that maximum; if it is reached, fail
+   * closed rather than returning a silently truncated memory view or count.
+   * A cursor-based RPC is required before this service can claim unbounded recall.
+   */
+  private async loadCompleteMemoryRows(): Promise<TenantPersistedRecord<HappyMemory>[]> {
+    const rows = await this.repository.list({ limit: 500 });
+    if (rows.length >= 500) {
+      throw new TenantPersistenceError(
+        "INVALID_RECORD_DATA",
+        "MEMORY_RESULT_SET_MAY_BE_TRUNCATED: pagination is not connected; refusing an incomplete memory result.",
+      );
+    }
+    return rows;
   }
 
   private assertMemoryQuery(query: MemoryQuery): void {
