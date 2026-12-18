@@ -132,6 +132,28 @@ async function main(): Promise<void> {
         "Persistent memory search failed.",
     );
 
+
+    for (const invalidQuery of [
+        null,
+        [],
+        { userId: "" },
+        { workspaceId: " " },
+        { type: "UNKNOWN" },
+        { scope: "UNKNOWN" },
+        { limit: -1 },
+        { limit: 1.5 },
+        { limit: Number.NaN },
+        { limit: 1001 },
+    ] as unknown[]) {
+        let rejectedInvalidQuery = false;
+        try {
+            await tenantA.search(invalidQuery as never);
+        } catch (error) {
+            rejectedInvalidQuery = error instanceof Error && error.message.startsWith("Memory query");
+        }
+        assert(rejectedInvalidQuery, "Persistent memory search accepted a malformed query or unsafe limit.");
+    }
+
     // ==================================================
     // UPDATE
     // ==================================================
