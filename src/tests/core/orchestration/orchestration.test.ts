@@ -48,6 +48,14 @@ async function main(): Promise<void> {
         "Durable task completion must pass the exact persisted verification request ID into the atomic mission transition.",
     );
 
+    assert(
+        orchestrationSource.includes("missionId: request.activeMissionId") &&
+        orchestrationSource.includes("projectId: request.activeProjectId") &&
+        orchestrationSource.includes("!memory.projectId && !memory.missionId && !memory.taskId") &&
+        orchestrationSource.includes("memoryContextById"),
+        "Pipeline memory retrieval must prioritize active mission/project context and exclude unrelated project-bound memories from workspace fallback.",
+    );
+
     const testDirectory =
         join(
             process.cwd(),
