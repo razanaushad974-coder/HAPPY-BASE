@@ -287,6 +287,7 @@ declare
   v_task public.happy_tenant_records%rowtype;
   v_request public.happy_tenant_records%rowtype;
   v_verification public.happy_tenant_records%rowtype;
+  v_verification_record_id text;
   v_evidence_id text;
   v_evidence public.happy_tenant_records%rowtype;
   v_next_task_status text;
@@ -467,19 +468,42 @@ begin
       raise exception 'VERIFICATION_REQUEST_BINDING_MISMATCH' using errcode = '42501';
     end if;
 
+    -- Verification results are persisted under their generated result ID.
+    -- Resolve by the immutable requestId payload binding, not by assuming the
+    -- result row's record_id equals the request ID. Prefer a direct-ID result
+    -- when present, matching the application resolver, then newest verifiedAt.
     select * into v_verification
       from public.happy_tenant_records
      where organization_id = p_organization_id
        and workspace_id = p_workspace_id
        and user_id = v_actor
        and entity_type = 'VERIFICATION'
-       and record_id = p_verification_request_id
-     ;
+       and data->>'requestId' = p_verification_request_id
+       and record_id = data->>'id'
+       and pg_input_is_valid(data->>'verifiedAt', 'timestamptz')
+     order by (record_id = p_verification_request_id) desc,
+              (data->>'verifiedAt')::timestamptz desc,
+              record_id desc
+     limit 1;
     if not found
        or v_verification.data->>'requestId' is distinct from p_verification_request_id
+       or v_verification.data->>'id' is distinct from v_verification.record_id
+       or not pg_input_is_valid(v_verification.data->>'verifiedAt', 'timestamptz')
        or v_verification.data->>'status' is distinct from 'PASSED'
        or jsonb_typeof(v_verification.data->'evidenceIds') is distinct from 'array'
-       or jsonb_array_length(v_verification.data->'evidenceIds') < 1 then
+       or jsonb_array_length(v_verification.data->'evidenceIds') < 1
+       or exists (
+         select 1
+           from jsonb_array_elements(v_verification.data->'evidenceIds') as evidence(value)
+          where jsonb_typeof(evidence.value) is distinct from 'string'
+             or nullif(btrim(evidence.value #>> '{}'), '') is null
+       )
+       or (
+         select count(*) from jsonb_array_elements_text(v_verification.data->'evidenceIds')
+       ) <> (
+         select count(distinct value)
+           from jsonb_array_elements_text(v_verification.data->'evidenceIds') as ids(value)
+       ) then
       raise exception 'PASSED_VERIFICATION_REQUIRED' using errcode = '42501';
     end if;
 
