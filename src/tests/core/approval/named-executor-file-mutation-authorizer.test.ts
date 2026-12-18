@@ -319,6 +319,28 @@ async function main(): Promise<void> {
   assert(!(await preparationException.authorize(request, operation)), "Preparation exception did not fail closed.");
   assert(consumeCount === beforePreparationFailure, "Preparation exception consumed the grant.");
 
+
+  // A failed atomic consume must invoke lease cleanup exactly once. Even if
+  // cleanup itself throws, authorization must remain denied and no mutation
+  // may proceed.
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B", executorUserId: "executor-C" };
+  let cleanupCalls = 0;
+  const consumeRaceStore: NamedExecutorGrantStore = {
+    async getApprovedGrant() { return currentGrant(); },
+    async consumeApprovedGrant() { return false; },
+  };
+  const cleanupFailure = new NamedExecutorFileMutationAuthorizer(
+    { async getContext() { return context; } },
+    consumeRaceStore,
+    { async getActiveActor() { return approver; } },
+    { async hasRequiredRole() { return true; } },
+    () => now,
+    async () => true,
+    async () => { cleanupCalls += 1; throw new Error("lease provider unavailable"); },
+  );
+  assert(!(await cleanupFailure.authorize(request, operation)), "Consume race with cleanup failure must remain denied.");
+  assert(cleanupCalls === 1, "Failed consume must attempt lease cleanup exactly once.");
+
   console.log("PASS: distinct requester/approver/executor, named executor, approver membership/role, tenant isolation, replay and fail-closed store.");
 }
 
