@@ -424,6 +424,14 @@ jq -e '.[0].status == "PENDING" and (.[0].operation_digest | test("^[0-9a-f]{64}
 }
 file_grant_id="$(jq -er '.[0].grant_id' "$tmp_dir/file-grant-create-result.json")"
 file_operation_digest="$(jq -er '.[0].operation_digest' "$tmp_dir/file-grant-create-result.json")"
+rpc file-grant-create-retry create_authenticated_file_mutation_approval_grant "$token_a" "$file_grant_create_payload" success
+jq -e --arg id "$file_grant_id" --arg digest "$file_operation_digest" \
+  '.[0].grant_id == $id and .[0].operation_digest == $digest and .[0].status == "PENDING"' \
+  "$tmp_dir/file-grant-create-retry-result.json" >/dev/null || {
+  echo "FILE grant creation retry did not return the same persisted grant." >&2
+  cat "$tmp_dir/file-grant-create-retry-result.json" >&2
+  exit 1
+}
 file_grant_decision="$(jq -cn --arg id "$file_grant_id" \
   '{p_grant_id:$id,p_decision:"APPROVED",p_reason:"Real JWT founder approval for exact FILE operation"}')"
 
