@@ -25,6 +25,16 @@ async function main(): Promise<void> {
     executionEngine: { execute: async () => { throw new Error("Untrusted engine must never run."); } },
     provider: { dispatch: async () => { throw new Error("Untrusted provider must never run."); } },
   } as never);
+  const disconnectedRecovery = await composed.worker.runOneRecoveredDispatch({
+    workerPrincipalId: "principal-unavailable",
+    organizationId: "organization-unavailable",
+    workspaceId: "workspace-unavailable",
+    userId: "user-unavailable",
+  });
+  if (disconnectedRecovery.status !== "NOT_CONNECTED" ||
+      disconnectedRecovery.missing !== "IDENTITY_PROVIDER") {
+    throw new Error("AWS recovered-dispatch polling did not fail closed without trusted identity.");
+  }
   await composed.close();
   if (runtimeClosed !== 1) {
     throw new Error("AI-only AWS worker composition did not close its runtime exactly once.");
