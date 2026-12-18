@@ -89,6 +89,21 @@ async function main(): Promise<void> {
     }
   }
 
+  let accessorInputExecuted = false;
+  const accessorInput = Object.defineProperty({}, "type", {
+    enumerable: true,
+    get() { accessorInputExecuted = true; return "FACT"; },
+  });
+  let rejectedAccessorInput = false;
+  try { await owner.remember(accessorInput as never); }
+  catch (error) {
+    rejectedAccessorInput = error instanceof Error &&
+      error.message === "Memory input cannot contain accessor properties.";
+  }
+  if (!rejectedAccessorInput || accessorInputExecuted) {
+    throw new Error("Async memory creation invoked or accepted a caller-supplied getter.");
+  }
+
   let accessorQueryExecuted = false;
   const accessorQuery = Object.defineProperty({}, "type", {
     enumerable: true,
@@ -104,6 +119,18 @@ async function main(): Promise<void> {
     throw new Error("Async memory query invoked or accepted a caller-supplied getter.");
   }
 
+  const created = await owner.remember({
+    type: "PREFERENCE",
+    scope: "USER",
+    // Caller-supplied identity must never override the authenticated scope.
+    userId: "user-2",
+    workspaceId: "workspace-other",
+    key: "response-language",
+    value: "Hindi",
+    confidence: "HIGH",
+    source: "ASYNC_MEMORY_TEST",
+  });
+
   let accessorPatchExecuted = false;
   const accessorPatch = Object.defineProperty({}, "value", {
     enumerable: true,
@@ -118,18 +145,6 @@ async function main(): Promise<void> {
   if (!rejectedAccessorPatch || accessorPatchExecuted) {
     throw new Error("Async memory update invoked or accepted a caller-supplied getter.");
   }
-
-  const created = await owner.remember({
-    type: "PREFERENCE",
-    scope: "USER",
-    // Caller-supplied identity must never override the authenticated scope.
-    userId: "user-2",
-    workspaceId: "workspace-other",
-    key: "response-language",
-    value: "Hindi",
-    confidence: "HIGH",
-    source: "ASYNC_MEMORY_TEST",
-  });
 
   if (created.userId !== "user-1" || created.workspaceId !== "workspace-1") {
     throw new Error("Memory identity was not derived from the authenticated tenant scope.");
