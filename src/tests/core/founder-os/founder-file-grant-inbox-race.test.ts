@@ -14,11 +14,14 @@ const tenantSelection = dashboard.slice(
   dashboard.indexOf("</select>", dashboard.indexOf("setSelectedTenant(event.target.value)")),
 );
 assert.match(tenantSelection, /invalidateFileGrantInbox\(\)/);
+assert.match(dashboard, /setWorkspaceId\(event\.target\.value\); setSnapshot\(null\); setApprovalInbox\(null\); invalidateFileGrantInbox\(\)/);
 
 const verify = dashboard.slice(
   dashboard.indexOf("async function verify("),
   dashboard.indexOf("async function ", dashboard.indexOf("async function verify(") + 20),
 );
 assert.match(verify, /invalidateFileGrantInbox\(\)/);
+assert.match(dashboard, /const tenantRequestVersion = fileGrantInboxRequestRef\.current/);
+assert.match(dashboard, /if \(tenantRequestVersion !== fileGrantInboxRequestRef\.current\) return;/);
 
 console.log("Founder FILE inbox stale-response isolation: PASS");
