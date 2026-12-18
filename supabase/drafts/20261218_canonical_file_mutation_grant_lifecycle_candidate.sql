@@ -225,14 +225,17 @@ SELECT encode(extensions.digest(convert_to(
   'UTF8'),'sha256'),'hex');
 $digest$;
 
--- Least-privilege RLS: the NOLOGIN function owner can see only the caller's
--- exact active-scope request and grant. Membership tables are SELECT-only.
+-- Least-privilege RLS: identity rows are readable to this NOLOGIN owner
+-- only inside reviewed SECURITY DEFINER calls. UPDATE(status) is granted only
+-- to permit row locks; WITH CHECK(false) makes actual identity writes impossible.
 DO $identity_policies$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['organizations','workspaces','organization_memberships','workspace_memberships'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS happy_file_grant_owner_select ON private.%I',t);
     EXECUTE format('CREATE POLICY happy_file_grant_owner_select ON private.%I FOR SELECT TO happy_file_grant_lifecycle_rpc_owner USING (true)',t);
+    EXECUTE format('DROP POLICY IF EXISTS happy_file_grant_owner_lock ON private.%I',t);
+    EXECUTE format('CREATE POLICY happy_file_grant_owner_lock ON private.%I FOR UPDATE TO happy_file_grant_lifecycle_rpc_owner USING (true) WITH CHECK (false)',t);
   END LOOP;
 END
 $identity_policies$;
@@ -257,6 +260,15 @@ GRANT SELECT ON
   private.organization_memberships,private.workspace_memberships,
   private.execution_requests
 TO happy_file_grant_lifecycle_rpc_owner;
+GRANT UPDATE(status) ON
+  private.organizations,private.workspaces,
+  private.organization_memberships,private.workspace_memberships
+TO happy_file_grant_lifecycle_rpc_owner;
+
+DROP POLICY IF EXISTS happy_file_grant_owner_request_lock ON private.execution_requests;
+CREATE POLICY happy_file_grant_owner_request_lock ON private.execution_requests
+FOR UPDATE TO happy_file_grant_lifecycle_rpc_owner USING (true) WITH CHECK (false);
+GRANT UPDATE(status) ON private.execution_requests TO happy_file_grant_lifecycle_rpc_owner;
 
 DROP POLICY IF EXISTS happy_file_grant_owner_request_select ON private.execution_requests;
 CREATE POLICY happy_file_grant_owner_request_select ON private.execution_requests
@@ -890,9 +902,11 @@ BEGIN
   IF has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_grants','DELETE')
      OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','UPDATE')
      OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','DELETE')
-     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','UPDATE')
-     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','DELETE') THEN
-    RAISE EXCEPTION 'FILE lifecycle owner has unexpected destructive privileges';
+     OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','input','UPDATE')
+     OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','status','DELETE')
+     OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.organizations','status','DELETE')
+     OR NOT has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','status','UPDATE') THEN
+    RAISE EXCEPTION 'FILE lifecycle owner has unexpected request/identity privileges';
   END IF;
 
   SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO v_bad
