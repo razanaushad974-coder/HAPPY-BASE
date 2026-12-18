@@ -75,7 +75,7 @@ function durableRequestRow(boundRequest: ExecutionRequest = request) {
   };
 }
 
-function createClient(options: { authenticated?: boolean; grantApproved?: boolean; request?: ExecutionRequest } = {}) {
+function createClient(options: { authenticated?: boolean; grantApproved?: boolean; consumeGrant?: boolean; request?: ExecutionRequest } = {}) {
   const calls: string[] = [];
   const boundRequest = options.request ?? request;
   const client = {
@@ -147,7 +147,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
         assert.equal(args.p_grant_id, "66666666-6666-4666-8666-666666666666");
         assert.equal("p_executor_user_id" in args, false);
         assert.equal("p_approver_user_id" in args, false);
-        return { data: true, error: null };
+        return { data: options.consumeGrant === false ? false : true, error: null };
       }
       return { data: null, error: new Error(`unexpected RPC: ${functionName}`) };
     },
@@ -156,6 +156,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
 }
 
 let provisionCalls = 0;
+let releaseCalls = 0;
 let failProvisioning = false;
 let throwProvisioning = false;
 const provisioner: TenantWorkspaceProvisioner = {
@@ -185,6 +186,13 @@ const provisioner: TenantWorkspaceProvisioner = {
         },
       },
     };
+  },
+  async release(context) {
+    releaseCalls += 1;
+    executionOrder.push("workspace:release");
+    assert.equal(context.actor.userId, executorId);
+    assert.equal(context.organizationId, organizationId);
+    assert.equal(context.workspaceId, workspaceId);
   },
 };
 
@@ -259,6 +267,21 @@ async function main() {
   assert.ok(approverVerifiedAt >= 0, "approver membership must be verified");
   assert.ok(workspacePreparedAt > approverVerifiedAt, "workspace must be prepared only after approver membership verification");
   assert.ok(grantConsumedAt > workspacePreparedAt, "grant must be consumed only after trusted workspace preparation");
+
+  // If revocation or a competing request wins the atomic consume race, release
+  // the prepared mount/lease without deleting the tenant's persistent volume.
+  const consumeRace = createClient({ consumeGrant: false });
+  const releaseCallsBeforeRace = releaseCalls;
+  const consumeRaceComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    consumeRace.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(consumeRaceComposition.status, "READY");
+  const consumeRaceResult = await consumeRaceComposition.adapter.execute(request);
+  assert.equal(consumeRaceResult.status, "WAITING_APPROVAL");
+  assert.equal(releaseCalls, releaseCallsBeforeRace + 1);
+  assert.ok(executionOrder.indexOf("workspace:release") > executionOrder.indexOf("workspace:provision"));
 
   // A provider outage after a valid grant is discovered must not consume
   // that grant. The adapter returns to WAITING_APPROVAL and can be retried
