@@ -89,6 +89,8 @@ export interface MemoryDuplicate {
   key: string;
   type: HappyMemory["type"];
   scope: HappyMemory["scope"];
+  userId?: string;
+  workspaceId?: string;
   projectId?: string;
   missionId?: string;
   taskId?: string;
