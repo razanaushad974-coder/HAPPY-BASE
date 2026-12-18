@@ -756,6 +756,75 @@ function readOwnDataRecord(value: unknown): Record<string, unknown> | null {
   }
 }
 
+function copyJsonSafeValue(
+  value: unknown,
+  ancestors: Set<object> = new Set(),
+  depth = 0,
+  budget: { nodes: number } = { nodes: 0 },
+): unknown | typeof INVALID_JSON_SAFE_VALUE {
+  const invalid = INVALID_JSON_SAFE_VALUE;
+  budget.nodes += 1;
+  if (budget.nodes > 10_000 || depth > 32) return invalid;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : invalid;
+  if (!value || typeof value !== "object" || ancestors.has(value)) return invalid;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (Array.isArray(value)) {
+      if (prototype !== Array.prototype || Object.getOwnPropertySymbols(value).length) return invalid;
+      const descriptors = Object.getOwnPropertyDescriptors(value);
+      const lengthDescriptor = descriptors.length;
+      if (!lengthDescriptor || !("value" in lengthDescriptor) ||
+          !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0 ||
+          lengthDescriptor.value > 10_000) return invalid;
+      const length = lengthDescriptor.value as number;
+      const keys = Object.keys(descriptors).filter((key) => key !== "length");
+      if (keys.length !== length) return invalid;
+      ancestors.add(value);
+      const output: unknown[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = descriptors[String(index)];
+        if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set ||
+            !descriptor.enumerable) {
+          ancestors.delete(value);
+          return invalid;
+        }
+        const copied = copyJsonSafeValue(descriptor.value, ancestors, depth + 1, budget);
+        if (copied === invalid) {
+          ancestors.delete(value);
+          return invalid;
+        }
+        output.push(copied);
+      }
+      ancestors.delete(value);
+      return output;
+    }
+    if (prototype !== Object.prototype && prototype !== null ||
+        Object.getOwnPropertySymbols(value).length) return invalid;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    ancestors.add(value);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+        ancestors.delete(value);
+        return invalid;
+      }
+      const copied = copyJsonSafeValue(descriptor.value, ancestors, depth + 1, budget);
+      if (copied === invalid) {
+        ancestors.delete(value);
+        return invalid;
+      }
+      output[key] = copied;
+    }
+    ancestors.delete(value);
+    return output;
+  } catch {
+    return invalid;
+  }
+}
+
+const INVALID_JSON_SAFE_VALUE = Symbol("INVALID_JSON_SAFE_VALUE");
+
 function readOwnDataArray(value: unknown): unknown[] | null {
   if (!Array.isArray(value)) return null;
   try {
@@ -855,8 +924,12 @@ export async function runNextRecoveredDispatch(input: {
       ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
       : { status: "NO_RECOVERABLE_DISPATCH" };
   }
-  const requestRow = readOwnDataRecord(candidateRow.request);
-  if (!requestRow) return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  const requestValue = copyJsonSafeValue(candidateRow.request);
+  if (requestValue === INVALID_JSON_SAFE_VALUE || !requestValue ||
+      typeof requestValue !== "object" || Array.isArray(requestValue)) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  }
+  const requestRow = requestValue as Record<string, unknown>;
   const candidate = {
     ...candidateRow,
     request: requestRow,
