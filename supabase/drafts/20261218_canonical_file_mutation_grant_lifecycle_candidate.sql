@@ -924,6 +924,21 @@ ORDER BY g.created_at ASC,g.grant_id ASC
 LIMIT LEAST(GREATEST(COALESCE(p_limit,50),1),100);
 $pending$;
 
+-- Internal parser/digest and trigger functions are not API or worker RPCs.
+-- Revoke PostgreSQL's default PUBLIC EXECUTE so they cannot expand the worker
+-- dispatch RPC allowlist. Trigger invocation does not require caller EXECUTE;
+-- only the lifecycle SECURITY DEFINER owner needs the parser/digest helpers.
+REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_insert()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_update()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+REVOKE ALL ON FUNCTION private.reject_file_mutation_approval_event_mutation()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+
 -- All lifecycle RPCs share the one narrowly privileged NOLOGIN owner.
 GRANT CREATE ON SCHEMA private,public TO happy_file_grant_lifecycle_rpc_owner;
 ALTER FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) OWNER TO happy_file_grant_lifecycle_rpc_owner;
