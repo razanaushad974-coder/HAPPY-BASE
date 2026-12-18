@@ -319,12 +319,14 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
       p_limit: pageQuery.limit + 1,
     });
     if (error) mapError(error);
-    if (!Array.isArray(data) || data.length > query.limit + 1) {
+    // Use the validated descriptor snapshot, never re-read caller-controlled
+    // properties after normalization (a Proxy may expose a throwing get trap).
+    if (!Array.isArray(data) || data.length > pageQuery.limit + 1) {
       throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_PAGE");
     }
     const selected = data.map((row) => mapRow<T>(row, scope));
-    const hasMore = selected.length > query.limit;
-    const records = selected.slice(0, query.limit);
+    const hasMore = selected.length > pageQuery.limit;
+    const records = selected.slice(0, pageQuery.limit);
     const last = records[records.length - 1];
     return {
       records,
