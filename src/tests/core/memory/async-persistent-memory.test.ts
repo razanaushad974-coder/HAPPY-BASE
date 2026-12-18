@@ -83,6 +83,19 @@ async function main(): Promise<void> {
     throw new Error("Tenant-scoped memory update failed.");
   }
 
+  for (const invalidPatch of [null, undefined, [], "invalid"] as unknown[]) {
+    let rejectedInvalidPatch = false;
+    try {
+      await owner.update(created.id, invalidPatch as never);
+    } catch (error) {
+      rejectedInvalidPatch = error instanceof Error &&
+        error.message === "Memory update patch must be an object.";
+    }
+    if (!rejectedInvalidPatch) {
+      throw new Error("Memory update did not reject a malformed runtime patch before property access.");
+    }
+  }
+
   let rejectedInvalidEnum = false;
   try {
     await owner.remember({
