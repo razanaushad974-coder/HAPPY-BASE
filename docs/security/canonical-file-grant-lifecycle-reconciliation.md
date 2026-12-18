@@ -419,3 +419,25 @@ The pre-consumption provider may still create an isolated workspace before a
 concurrent grant revocation or consume conflict; resource lease/TTL cleanup is a
 separate outstanding lifecycle requirement. This section does not authorize a
 hosted migration, provider provisioning, worker activation, or FILE dispatch.
+
+
+## 16. Prepared workspace lease release on grant-consume race
+
+The provisioner contract now includes an idempotent `release(context)` operation.
+Its scope is deliberately limited to releasing a temporary mount/lease created
+by `provision`; implementations must not delete the tenant's durable volume or
+user data.
+
+After the exact grant and approver authority are verified, the request-scoped
+composition prepares the workspace and then attempts the atomic one-shot grant
+consume. If that consume returns false because a concurrent revocation or
+competing consumer won, the authorizer invokes the release hook and clears its
+prepared executor reference. The mutation does not proceed. A release failure
+also remains fail-closed; provider-side lease expiry/TTL is still required as a
+fallback for process crashes and unreachable providers.
+
+The composition regression test covers the losing-consumer path and asserts
+that release follows preparation while the execution result remains
+`WAITING_APPROVAL`. This is source-level coverage only until exact-head CI
+completes. It does not implement the persistent-volume provider, delete user
+data, promote the draft SQL, or enable FILE READ/WRITE.
