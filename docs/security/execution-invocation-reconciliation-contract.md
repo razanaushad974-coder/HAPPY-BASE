@@ -137,8 +137,10 @@ A completed invocation ledger row is not trusted merely because its state is
 COMPLETED. The execution-engine dispatch adapter validates that the persisted
 provider identity matches its own immutable provider ID. For acknowledged
 outcomes, the provider request ID must also equal the deterministic request ID
-derived from the original idempotency key. A foreign or mismatched outcome is
-rejected during replay and surfaced as UNKNOWN during status reconciliation.
+derived from the original idempotency key. In-progress records are checked
+against that same request ID before they are surfaced as PROCESSING. A foreign
+or mismatched outcome is rejected during replay and surfaced as UNKNOWN during
+status reconciliation.
 
 This protects the boundary against cross-provider/cross-key ledger corruption
 or an incorrectly scoped ledger adapter. It does not replace database-side
