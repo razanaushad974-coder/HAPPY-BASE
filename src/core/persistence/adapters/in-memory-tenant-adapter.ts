@@ -6,6 +6,7 @@ import {
   type AsyncTenantPersistenceAdapter,
   type TenantPersistedRecord,
   type TenantRecordQuery,
+  type TenantRecordPageQuery,
 } from "../async-tenant-repository";
 
 type CompleteScope = TenantScope & { userId: string };
@@ -55,6 +56,43 @@ export class InMemoryTenantPersistenceAdapter implements AsyncTenantPersistenceA
       })
       .map(([, record]) => structuredClone(record as TenantPersistedRecord<T>));
     return query.limit === undefined ? rows : rows.slice(0, Math.max(0, query.limit));
+  }
+
+  async listPage<T>(
+    scope: CompleteScope,
+    query: TenantRecordPageQuery,
+  ) {
+    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 500) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record page size must be between 1 and 500.");
+    }
+    if (query.cursor && (
+      typeof query.cursor.recordId !== "string" || !query.cursor.recordId.trim() ||
+      (query.entityType !== undefined && query.cursor.entityType !== query.entityType)
+    )) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record cursor is invalid.");
+    }
+    const prefix = [scope.organizationId, scope.workspaceId, scope.userId];
+    const rows = [...this.records.entries()]
+      .filter(([recordKey, record]) => {
+        const parts = JSON.parse(recordKey) as unknown[];
+        return parts[0] === prefix[0] && parts[1] === prefix[1] && parts[2] === prefix[2] &&
+          (!query.entityType || record.entityType === query.entityType);
+      })
+      .map(([, record]) => structuredClone(record as TenantPersistedRecord<T>))
+      .sort((a, b) => a.entityType < b.entityType ? -1 :
+        a.entityType > b.entityType ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      .filter((record) => !query.cursor ||
+        record.entityType > query.cursor.entityType ||
+        (record.entityType === query.cursor.entityType && record.id > query.cursor.recordId));
+    const selected = rows.slice(0, query.limit + 1);
+    const hasMore = selected.length > query.limit;
+    const records = selected.slice(0, query.limit);
+    const last = records[records.length - 1];
+    return {
+      records,
+      hasMore,
+      ...(hasMore && last ? { nextCursor: { entityType: last.entityType, recordId: last.id } } : {}),
+    };
   }
 
   async create<T>(
