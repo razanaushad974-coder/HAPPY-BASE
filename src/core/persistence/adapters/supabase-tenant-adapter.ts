@@ -90,20 +90,111 @@ function mapRow<T>(value: unknown, scope: CompleteScope): TenantPersistedRecord<
   };
 }
 
+const OMIT_JSON_VALUE = Symbol("HAPPY_OMIT_JSON_VALUE");
+
+function cloneJsonSafeValue(
+  value: unknown,
+  seen: WeakSet<object>,
+  depth: number,
+  arraySlot = false,
+): unknown | typeof OMIT_JSON_VALUE {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "undefined" || typeof value === "function" || typeof value === "symbol") {
+    return arraySlot ? null : OMIT_JSON_VALUE;
+  }
+  if (typeof value === "bigint" || typeof value !== "object") {
+    throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload contains a non-JSON value.");
+  }
+  if (depth > 64 || seen.has(value)) {
+    throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload is cyclic or too deeply nested.");
+  }
+
+  seen.add(value);
+  try {
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const ownKeys = Reflect.ownKeys(descriptors);
+
+    if (Array.isArray(value)) {
+      const length = descriptors.length;
+      if (!length || !("value" in length) || !Number.isSafeInteger(length.value) ||
+          length.value < 0 || length.value > 256_000) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence array length is invalid.");
+      }
+      const result: unknown[] = new Array(length.value);
+      for (const key of ownKeys) {
+        if (typeof key === "symbol") {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload cannot contain symbol keys.");
+        }
+        if (key === "length") continue;
+        const descriptor = descriptors[key];
+        if (!/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= length.value) {
+          if (descriptor.enumerable) {
+            throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence arrays cannot contain custom enumerable properties.");
+          }
+          continue;
+        }
+        if (!("value" in descriptor)) {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload cannot contain accessor properties.");
+        }
+      }
+      for (let index = 0; index < length.value; index += 1) {
+        const descriptor = descriptors[String(index)];
+        if (!descriptor) {
+          result[index] = null;
+          continue;
+        }
+        const item = cloneJsonSafeValue(descriptor.value, seen, depth + 1, true);
+        result[index] = item === OMIT_JSON_VALUE ? null : item;
+      }
+      return result;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload objects must be plain objects.");
+    }
+    const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const key of ownKeys) {
+      if (typeof key === "symbol") {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload cannot contain symbol keys.");
+      }
+      const descriptor = descriptors[key];
+      if (!("value" in descriptor)) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload cannot contain accessor properties.");
+      }
+      if (!descriptor.enumerable) continue;
+      const item = cloneJsonSafeValue(descriptor.value, seen, depth + 1);
+      if (item !== OMIT_JSON_VALUE) {
+        Object.defineProperty(result, key, {
+          value: item,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+    return result;
+  } catch (error) {
+    if (error instanceof TenantPersistenceError) throw error;
+    throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence payload descriptors could not be inspected safely.");
+  } finally {
+    seen.delete(value);
+  }
+}
+
 function serialize<T>(id: string, data: T): string {
   if (typeof id !== "string" || !id.trim() || !data ||
       typeof data !== "object" || Array.isArray(data)) {
     throw new TenantPersistenceError("INVALID_RECORD_DATA");
   }
-  try {
-    const value = JSON.stringify(data);
-    if (value === undefined || value.length > 256_000) {
-      throw new TenantPersistenceError("INVALID_RECORD_DATA");
-    }
-    return value;
-  } catch {
+  const safe = cloneJsonSafeValue(data, new WeakSet<object>(), 0);
+  if (safe === OMIT_JSON_VALUE) throw new TenantPersistenceError("INVALID_RECORD_DATA");
+  const value = JSON.stringify(safe);
+  if (value === undefined || value.length > 256_000) {
     throw new TenantPersistenceError("INVALID_RECORD_DATA");
   }
+  return value;
 }
 
 /**
