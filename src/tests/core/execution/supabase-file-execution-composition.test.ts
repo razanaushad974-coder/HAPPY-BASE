@@ -177,6 +177,7 @@ const provisioner: TenantWorkspaceProvisioner = {
       storage: "ISOLATED_PERSISTENT_VOLUME",
       executor: {
         async executeOperation(operation) {
+          executionOrder.push("workspace:execute");
           return {
             action: operation.action,
             status: "COMPLETED",
@@ -256,9 +257,14 @@ async function main() {
   // is verified and atomically consumed by the execution authorizer.
   assert.equal(provisionCalls, provisionCallsBeforeAuthorizedExecution);
 
+  const releaseCallsBeforeAuthorizedExecution = releaseCalls;
   const result = await composition.adapter.execute(request);
   assert.equal(result.status, "COMPLETED");
   assert.equal(provisionCalls, provisionCallsBeforeAuthorizedExecution + 1);
+  assert.equal(releaseCalls, releaseCallsBeforeAuthorizedExecution + 1,
+    "successful one-shot FILE execution must release its temporary workspace lease");
+  assert.ok(executionOrder.indexOf("workspace:release") > executionOrder.indexOf("workspace:execute"),
+    "workspace lease must be released after the authorized file operation");
   assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
