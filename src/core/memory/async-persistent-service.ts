@@ -123,8 +123,15 @@ export class AsyncPersistentMemoryService {
       throw new Error("Memory value cannot be empty.");
     }
     if (patch.expiresAt !== undefined) this.assertOptionalTimestamp(patch.expiresAt);
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new Error("Memory update patch must be an object.");
+    }
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
+    // Validate the read before using its data to construct a write. Checking
+    // only the update response would allow a poisoned adapter read to influence
+    // a tenant-scoped write before the response is rejected.
+    this.assertPersistedRecord(existing, id);
 
     if (patch.confidence !== undefined &&
       !["HIGH", "MEDIUM", "LOW"].includes(patch.confidence)) {
@@ -173,6 +180,8 @@ export class AsyncPersistentMemoryService {
       !record ||
       record.entityType !== "MEMORY" ||
       !Number.isSafeInteger(record.version) || record.version < 1 ||
+      !Number.isFinite(Date.parse(record.createdAt)) ||
+      !Number.isFinite(Date.parse(record.updatedAt)) ||
       record.organizationId !== this.scopeOrganizationId ||
       record.workspaceId !== this.scopeWorkspaceId ||
       record.userId !== this.scopeUserId ||
@@ -185,6 +194,9 @@ export class AsyncPersistentMemoryService {
       !["HIGH", "MEDIUM", "LOW"].includes(memory.confidence) ||
       memory.userId !== this.scopeUserId ||
       memory.workspaceId !== this.scopeWorkspaceId ||
+      (memory.projectId !== undefined && (typeof memory.projectId !== "string" || !memory.projectId.trim())) ||
+      (memory.missionId !== undefined && (typeof memory.missionId !== "string" || !memory.missionId.trim())) ||
+      (memory.taskId !== undefined && (typeof memory.taskId !== "string" || !memory.taskId.trim())) ||
       typeof memory.key !== "string" || !memory.key.trim() ||
       typeof memory.value !== "string" || !memory.value.trim() ||
       typeof memory.source !== "string" || !memory.source.trim() ||
