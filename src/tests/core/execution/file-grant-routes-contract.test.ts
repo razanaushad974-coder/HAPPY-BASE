@@ -55,10 +55,11 @@ for (const internalFunction of [
   const escaped = internalFunction;
   assert.match(
     lifecycleSql,
-    new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch[\\s\\S]*?;", "i"),
+    new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role;", "i"),
     `Internal FILE lifecycle helper ${internalFunction} must not become an executable worker RPC.`,
   );
 }
-
+assert.match(lifecycleSql, /FOREACH v_role IN ARRAY ARRAY\[[\s\S]*?\x27happy_worker_dispatch\x27[\s\S]*?\x27happy_worker_scheduler_rpc_owner\x27[\s\S]*?\x27happy_worker_registry_owner\x27[\s\S]*?\]/);
+assert.match(lifecycleSql, /REVOKE ALL ON FUNCTION %s FROM %I/);
 
 console.log("Authenticated FILE grant route contracts: PASS");
