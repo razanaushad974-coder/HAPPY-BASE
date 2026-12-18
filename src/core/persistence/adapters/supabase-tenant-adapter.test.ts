@@ -219,6 +219,18 @@ async function main(): Promise<void> {
   } as never));
   assert.equal(calls.length, beforeHostileCursor, "unknown page query keys must be rejected before RPC");
 
+  let pageQueryGetExecuted = false;
+  const proxyPageQuery = new Proxy({ entityType: "MEMORY", limit: 1 }, {
+    get(target, property, receiver) {
+      pageQueryGetExecuted = true;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const beforeProxyPageQuery = calls.length;
+  const proxyPage = await adapter.listPage(scope, proxyPageQuery);
+  assert.equal(pageQueryGetExecuted, false, "page query must not be re-read through a Proxy get trap");
+  assert.equal(calls.length, beforeProxyPageQuery + 1, "validated Proxy page query should make exactly one page RPC");
+
   const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
   assert.equal(firstPage.records.length, 1);
   assert.equal(firstPage.hasMore, true);
