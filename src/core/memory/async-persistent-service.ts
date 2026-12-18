@@ -145,18 +145,21 @@ export class AsyncPersistentMemoryService {
       (typeof patch.value !== "string" || !patch.value.trim())) {
       throw new Error("Memory value cannot be empty.");
     }
+    if (patch.confidence !== undefined &&
+      !["HIGH", "MEDIUM", "LOW"].includes(patch.confidence)) {
+      throw new Error("Memory confidence is invalid.");
+    }
     if (patch.expiresAt !== undefined) this.assertOptionalTimestamp(patch.expiresAt);
+
+    // Reject malformed patches before touching persistence. Besides reducing
+    // unnecessary reads, this keeps invalid caller input from reaching any
+    // adapter boundary.
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
     // Validate the read before using its data to construct a write. Checking
     // only the update response would allow a poisoned adapter read to influence
     // a tenant-scoped write before the response is rejected.
     this.assertPersistedRecord(existing, id);
-
-    if (patch.confidence !== undefined &&
-      !["HIGH", "MEDIUM", "LOW"].includes(patch.confidence)) {
-      throw new Error("Memory confidence is invalid.");
-    }
 
     // Copy only explicitly supported mutable fields. Runtime callers may pass
     // extra keys despite TypeScript's Pick type; never spread those into a
