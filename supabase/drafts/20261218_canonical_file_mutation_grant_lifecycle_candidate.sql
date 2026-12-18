@@ -1052,8 +1052,6 @@ BEGIN
   IF has_function_privilege('anon','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
      OR has_function_privilege('authenticated','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
      OR has_function_privilege('service_role','private.guard_file_mutation_grant_update()','EXECUTE')
-     OR has_function_privilege('happy_worker_scheduler_rpc_owner','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
-     OR has_function_privilege('happy_worker_registry_owner','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
      OR NOT has_function_privilege('happy_file_grant_lifecycle_rpc_owner','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
      OR NOT has_function_privilege('happy_file_grant_lifecycle_rpc_owner','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE') THEN
     RAISE EXCEPTION 'FILE lifecycle private helper EXECUTE ACL is broader than the lifecycle owner';
