@@ -81,23 +81,33 @@ export interface AsyncTenantPersistenceAdapter {
 export function requireCompleteScope(
   scope: TenantScope,
 ): asserts scope is TenantScope & { userId: string } {
-  // This is a runtime trust boundary: TypeScript callers can be bypassed by
-  // JavaScript, deserialized input, or unsafe casts. Validate the container and
-  // every identifier before invoking string methods or forwarding it to storage.
-  if (
-    !scope ||
-    typeof scope !== "object" ||
-    Array.isArray(scope) ||
-    typeof scope.organizationId !== "string" ||
-    !scope.organizationId.trim() ||
-    typeof scope.workspaceId !== "string" ||
-    !scope.workspaceId.trim() ||
-    typeof scope.userId !== "string" ||
-    !scope.userId.trim()
-  ) {
+  // This is a runtime trust boundary. Read only own data properties so inherited
+  // values and getters cannot supply tenant identity to the persistence layer.
+  let valid = false;
+  try {
+    if (scope && typeof scope === "object" && !Array.isArray(scope)) {
+      const prototype = Object.getPrototypeOf(scope);
+      const organization = Object.getOwnPropertyDescriptor(scope, "organizationId");
+      const workspace = Object.getOwnPropertyDescriptor(scope, "workspaceId");
+      const user = Object.getOwnPropertyDescriptor(scope, "userId");
+      valid =
+        (prototype === Object.prototype || prototype === null) &&
+        !!organization && "value" in organization &&
+        typeof organization.value === "string" && !!organization.value.trim() &&
+        !!workspace && "value" in workspace &&
+        typeof workspace.value === "string" && !!workspace.value.trim() &&
+        !!user && "value" in user &&
+        typeof user.value === "string" && !!user.value.trim();
+    }
+  } catch {
+    // Proxies and hostile property traps are invalid boundary input.
+    valid = false;
+  }
+
+  if (!valid) {
     throw new TenantPersistenceError(
       "INVALID_TENANT_SCOPE",
-      "Organization, workspace, and authenticated user are required.",
+      "Organization, workspace, and authenticated user must be own, nonblank string properties on a plain object.",
     );
   }
 }
