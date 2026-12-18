@@ -1,6 +1,7 @@
 import type { PgQueryable } from "../persistence/adapters/postgres-tenant-adapter";
 import type { WorkerDatabaseSessionProvider } from "./postgres-worker-database-broker";
-import type { WorkerCapability, WorkerPrincipalRegistration, WorkerPrincipalRegistry } from "./worker-database-broker";
+import type { WorkerPrincipalRegistration, WorkerPrincipalRegistry } from "./worker-database-broker";
+import type { WorkerCapability } from "./trusted-worker-identity";
 
 const WORKER_CAPABILITIES = new Set<WorkerCapability>([
   "CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI",
