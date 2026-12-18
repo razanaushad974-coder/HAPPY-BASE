@@ -441,9 +441,6 @@ export class HappyOrchestrationEngine {
                 taskId: memory.taskId,
                 updatedAt: memory.updatedAt,
             }),
-        );
-
-            ),
             ...memoryConflictFacts,
         ];
 
