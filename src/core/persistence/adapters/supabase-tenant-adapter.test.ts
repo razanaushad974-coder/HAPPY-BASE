@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
   assert.equal(firstPage.records.length, 1);
   assert.equal(firstPage.hasMore, true);
-  assert.deepEqual(firstPage.nextCursor, { entityType: "MEMORY", recordId: "mem-1" });
+  assert.deepEqual(firstPage.nextCursor, { entityType: "MEMORY", recordId: "custom-to-json" });
   const secondPage = await adapter.listPage(scope, {
     entityType: "MEMORY", limit: 1, cursor: firstPage.nextCursor,
   });
@@ -211,7 +211,7 @@ async function main(): Promise<void> {
   assert.deepEqual(pageCalls[1].args[0], {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
     p_entity_type: "MEMORY", p_cursor_entity_type: "MEMORY",
-    p_cursor_record_id: "mem-1", p_limit: 2,
+    p_cursor_record_id: "custom-to-json", p_limit: 2,
   });
   const paginationDisabled = new SupabaseTenantPersistenceAdapter(
     (adapter as unknown as { client: SupabaseTenantPersistenceClient }).client,
