@@ -103,6 +103,7 @@ jobs:
         run: |
           eval "$(supabase status --output env)"
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
 
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
