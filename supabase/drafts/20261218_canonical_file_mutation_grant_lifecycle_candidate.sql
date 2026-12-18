@@ -889,6 +889,41 @@ BEGIN
 END;
 $consume$;
 
+-- Founder-only, tenant-scoped pending inbox. It exposes metadata needed to
+-- decide a grant, never operation content or caller-supplied actor identity.
+CREATE OR REPLACE FUNCTION public.list_authenticated_pending_file_mutation_approval_grants(
+  p_organization_id uuid,p_workspace_id uuid,p_limit integer DEFAULT 50
+)
+RETURNS TABLE(
+  grant_id uuid,request_id text,task_id text,mission_id text,
+  requester_user_id uuid,executor_user_id uuid,target_entity_id text,
+  operation text,source_path text,destination_path text,
+  operation_digest text,expires_at timestamptz,created_at timestamptz
+)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+AS $pending$
+SELECT g.grant_id,g.request_id,g.task_id,g.mission_id,g.requester_user_id,
+       g.executor_user_id,g.target_entity_id,g.operation,g.source_path,
+       g.destination_path,g.operation_digest,g.expires_at,g.created_at
+FROM private.file_mutation_approval_grants g
+WHERE private.happy_current_authenticated_user_id() IS NOT NULL
+  AND g.organization_id=p_organization_id AND g.workspace_id=p_workspace_id
+  AND g.status='PENDING' AND g.expires_at>clock_timestamp()
+  AND g.requester_user_id<>private.happy_current_authenticated_user_id()
+  AND public.happy_has_active_tenant_scope(g.organization_id,g.workspace_id)
+  AND EXISTS (
+    SELECT 1 FROM private.organization_memberships om
+    JOIN private.workspace_memberships wm
+      ON wm.organization_id=om.organization_id AND wm.workspace_id=g.workspace_id
+     AND wm.user_id=om.user_id AND wm.status='ACTIVE'
+    WHERE om.organization_id=g.organization_id
+      AND om.user_id=private.happy_current_authenticated_user_id()
+      AND om.status='ACTIVE' AND om.role='FOUNDER'
+  )
+ORDER BY g.created_at ASC,g.grant_id ASC
+LIMIT LEAST(GREATEST(COALESCE(p_limit,50),1),100);
+$pending$;
+
 -- All lifecycle RPCs share the one narrowly privileged NOLOGIN owner.
 GRANT CREATE ON SCHEMA private,public TO happy_file_grant_lifecycle_rpc_owner;
 ALTER FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) OWNER TO happy_file_grant_lifecycle_rpc_owner;
@@ -897,6 +932,7 @@ ALTER FUNCTION public.revoke_authenticated_file_mutation_approval_grant(uuid,tex
 ALTER FUNCTION public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
 ALTER FUNCTION public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid) OWNER TO happy_file_grant_lifecycle_rpc_owner;
 ALTER FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) OWNER TO happy_file_grant_lifecycle_rpc_owner;
+ALTER FUNCTION public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer) OWNER TO happy_file_grant_lifecycle_rpc_owner;
 REVOKE CREATE ON SCHEMA private,public FROM happy_file_grant_lifecycle_rpc_owner;
 
 REVOKE ALL ON FUNCTION public.create_authenticated_file_mutation_approval_grant(text,integer) FROM PUBLIC,anon,service_role;
@@ -911,6 +947,8 @@ REVOKE ALL ON FUNCTION public.resolve_authenticated_file_mutation_approver_membe
 GRANT EXECUTE ON FUNCTION public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid) TO authenticated;
 REVOKE ALL ON FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer) TO authenticated;
 
 DO $assert$
 DECLARE v_bad text;
@@ -940,11 +978,14 @@ BEGIN
      OR NOT has_function_privilege('authenticated','public.revoke_authenticated_file_mutation_approval_grant(uuid,text)','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.resolve_authenticated_file_mutation_approval_grant(uuid,uuid,text,text,text,uuid,text,text,text,text,text)','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.resolve_authenticated_file_mutation_approver_membership(uuid,uuid,uuid)','EXECUTE')
-     OR NOT has_function_privilege('authenticated','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE') THEN
+     OR NOT has_function_privilege('authenticated','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'Authenticated FILE lifecycle RPC grants are incomplete';
   END IF;
   IF has_function_privilege('anon','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE')
-     OR has_function_privilege('service_role','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE') THEN
+     OR has_function_privilege('service_role','public.consume_file_mutation_approval_grant(uuid,uuid,uuid,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('anon','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE')
+     OR has_function_privilege('service_role','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'FILE consume RPC is exposed to forbidden API roles';
   END IF;
 END
