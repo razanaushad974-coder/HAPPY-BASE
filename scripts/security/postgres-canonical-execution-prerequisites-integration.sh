@@ -68,7 +68,9 @@ ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTH
 SQL
 }
 create_request() {
- local user="$1" request="$2" idem="$3" mission="$4" task="$5" input="${6:-{\"path\":\"reports/summary.txt\"}}"
+ local user="$1" request="$2" idem="$3" mission="$4" task="$5"
+ local input
+ if [[ "$#" -ge 6 ]]; then input="$6"; else input='{"path":"reports/summary.txt"}'; fi
  seed_task "$user" "$mission" "$task"
  psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
  BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$user';
