@@ -21,7 +21,7 @@ import {
 
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
-  | { kind: "DEFINITIVE_FAILURE"; provider: string; code: string; message: string };
+  | { kind: "DEFINITIVE_FAILURE"; provider: string; providerRequestId: string; code: string; message: string };
 
 export interface IdempotentDispatchProvider {
   readonly providerId: string;
@@ -682,7 +682,7 @@ export async function dispatchClaimedOutboxItem(
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
       (observation as { provider: string }).provider === provider.providerId &&
-      typeof (observation as { code?: unknown }).code === "string" &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&\n      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&\n      typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
       !!(observation as { message: string }).message.trim()
@@ -690,7 +690,7 @@ export async function dispatchClaimedOutboxItem(
       const failure = observation as Extract<ProviderDispatchObservation, { kind: "DEFINITIVE_FAILURE" }>;
       outcome = {
         status: "FAILED",
-        outcome: { provider: failure.provider, code: failure.code, message: failure.message },
+        outcome: { provider: failure.provider, providerRequestId: failure.providerRequestId, code: failure.code, message: failure.message },
       };
     } else {
       // An unknown or malformed response cannot prove either success or failure.
