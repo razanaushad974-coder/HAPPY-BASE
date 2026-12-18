@@ -18,7 +18,13 @@ async function main(): Promise<void> {
       runtimeClosed += 1;
     },
   } as unknown as AwsEcsPostgresWorkerRuntime;
-  const composed = createAwsEcsPostgresHappyWorker({ runtime });
+  const composed = createAwsEcsPostgresHappyWorker({
+    runtime,
+    // Legacy/untrusted runtime injection must be ignored; the worker's
+    // executable engine is pinned internally to the AI-only adapter set.
+    executionEngine: { execute: async () => { throw new Error("Untrusted engine must never run."); } },
+    provider: { dispatch: async () => { throw new Error("Untrusted provider must never run."); } },
+  } as never);
   await composed.close();
   if (runtimeClosed !== 1) {
     throw new Error("AI-only AWS worker composition did not close its runtime exactly once.");
