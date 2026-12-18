@@ -498,6 +498,34 @@ CREATE TRIGGER happy_file_grant_events_immutable
 BEFORE UPDATE OR DELETE ON private.file_mutation_approval_events
 FOR EACH ROW EXECUTE FUNCTION private.reject_file_mutation_approval_event_mutation();
 
+-- PostgreSQL grants EXECUTE on new functions to PUBLIC by default. Remove that
+-- default surface explicitly: only the lifecycle RPC owner may call the two
+-- pure operation helpers; trigger functions are callable only by their triggers.
+REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
+       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner;
+REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_digest_v2(
+  text,text,text,text,text,text,text,text,text,text,text,text
+) FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
+         happy_worker_scheduler_rpc_owner,happy_worker_registry_owner;
+GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
+  TO happy_file_grant_lifecycle_rpc_owner;
+GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_digest_v2(
+  text,text,text,text,text,text,text,text,text,text,text,text
+) TO happy_file_grant_lifecycle_rpc_owner;
+REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_insert()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
+       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
+       happy_file_grant_lifecycle_rpc_owner;
+REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_update()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
+       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
+       happy_file_grant_lifecycle_rpc_owner;
+REVOKE ALL ON FUNCTION private.reject_file_mutation_approval_event_mutation()
+  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
+       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
+       happy_file_grant_lifecycle_rpc_owner;
+
 -- Create one pending grant from the exact persisted, founder-approved FILE
 -- request. No operation paths, content, target, or principal IDs are accepted
 -- from the RPC caller.
@@ -1002,6 +1030,14 @@ BEGIN
      OR has_function_privilege('anon','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE')
      OR has_function_privilege('service_role','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'FILE consume RPC is exposed to forbidden API roles';
+  END IF;
+  IF has_function_privilege('happy_worker_dispatch','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
+     OR has_function_privilege('happy_worker_dispatch','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('anon','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
+     OR has_function_privilege('authenticated','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('service_role','private.guard_file_mutation_grant_update()','EXECUTE')
+     OR has_function_privilege('happy_worker_dispatch','private.reject_file_mutation_approval_event_mutation()','EXECUTE') THEN
+    RAISE EXCEPTION 'FILE lifecycle private helper EXECUTE ACL is broader than the lifecycle owner';
   END IF;
 END
 $assert$;
