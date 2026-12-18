@@ -118,6 +118,7 @@ export class PersistentMemoryService {
     }
 
     async search(query: MemoryQuery = {}): Promise<HappyMemory[]> {
+        this.assertMemoryQuery(query);
         if (
             (query.userId !== undefined && query.userId !== this.userId) ||
             (query.workspaceId !== undefined && query.workspaceId !== this.workspaceId)
