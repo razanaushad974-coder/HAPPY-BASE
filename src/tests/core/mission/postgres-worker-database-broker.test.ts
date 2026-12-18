@@ -263,6 +263,46 @@ async function run() {
     "PostgreSQL recovery mapper must reject a persisted request bound to another task");
   recoveryPayloadOverride = undefined;
 
+  let postgresPayloadGetterInvoked = false;
+  const hostilePostgresInput = Object.defineProperty({}, "path", {
+    enumerable: true,
+    get() {
+      postgresPayloadGetterInvoked = true;
+      throw new Error("POSTGRES_PAYLOAD_GETTER_INVOKED");
+    },
+  });
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "mission-1", taskId: "task-1",
+    capability: "FILE", action: "READ", input: hostilePostgresInput,
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let hostilePostgresPayloadRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    hostilePostgresPayloadRejected = true;
+  }
+  assert(hostilePostgresPayloadRejected && !postgresPayloadGetterInvoked,
+    "PostgreSQL broker must reject accessor-backed JSON without invoking a getter");
+  const cyclicPostgresInput: Record<string, unknown> = {};
+  cyclicPostgresInput.self = cyclicPostgresInput;
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "mission-1", taskId: "task-1",
+    capability: "FILE", action: "READ", input: cyclicPostgresInput,
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let cyclicPostgresPayloadRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    cyclicPostgresPayloadRejected = true;
+  }
+  assert(cyclicPostgresPayloadRejected,
+    "PostgreSQL broker must reject cyclic JSON payloads before freezing or returning them");
+  recoveryPayloadOverride = undefined;
+
   const recovered = await broker.recoverDispatchAttempt!({
     tenantScope, outboxId: "outbox-1", leaseMilliseconds: 30_000,
   });
