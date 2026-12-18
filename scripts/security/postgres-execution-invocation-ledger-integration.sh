@@ -371,6 +371,18 @@ begin
    'key-1','provider-1'
   );
   if v_status <> 'COMPLETED' then raise exception 'VERIFY lookup did not recover durable completion: %',v_status; end if;
+
+  -- A worker crash after claim is an ambiguous side-effect boundary. VERIFY
+  -- must be able to observe IN_PROGRESS so reconciliation can investigate it,
+  -- but lookup must not reclaim or replay the CONTROL invocation.
+  select claim_status into v_status from private.happy_worker_lookup_execution_invocation(
+   '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   'key-3','provider-3'
+  );
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'VERIFY lookup did not expose crashed ambiguous invocation: %',v_status;
+  end if;
 end
 $lookup$;
 do $cross_tenant$
