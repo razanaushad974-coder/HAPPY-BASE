@@ -739,6 +739,44 @@ export async function dispatchClaimedOutboxItem(
 }
 
 
+function readOwnDataRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set) return null;
+      output[key] = descriptor.value;
+    }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
+function readOwnDataArray(value: unknown): unknown[] | null {
+  if (!Array.isArray(value)) return null;
+  try {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const lengthDescriptor = descriptors.length;
+    if (!lengthDescriptor || !("value" in lengthDescriptor) ||
+        !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0) return null;
+    const length = lengthDescriptor.value as number;
+    const output: unknown[] = [];
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = descriptors[String(index)];
+      if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set) return null;
+      output.push(descriptor.value);
+    }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
 export type DurableRecoveryPollResult =
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
@@ -804,14 +842,25 @@ export async function runNextRecoveredDispatch(input: {
     // so operators can detect infrastructure failure instead of false idleness.
     return { status: "RECOVERY_DISCOVERY_FAILED" };
   }
-  if (!Array.isArray(candidates)) return { status: "RECOVERY_DISCOVERY_FAILED" };
-  const candidate = candidates.find((item) => item && item.status === "RECOVERY_CANDIDATE");
-  if (!candidate) {
-    const reconciliation = candidates.find((item) => item && item.status === "RECONCILIATION_REQUIRED");
+  const candidateRows = readOwnDataArray(candidates);
+  if (!candidateRows) return { status: "RECOVERY_DISCOVERY_FAILED" };
+  const normalizedRows = candidateRows.map(readOwnDataRecord);
+  if (normalizedRows.some((row) => row === null)) {
+    return { status: "RECOVERY_DISCOVERY_FAILED" };
+  }
+  const candidateRow = normalizedRows.find((item) => item?.status === "RECOVERY_CANDIDATE");
+  if (!candidateRow) {
+    const reconciliation = normalizedRows.find((item) => item?.status === "RECONCILIATION_REQUIRED");
     return reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()
       ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
       : { status: "NO_RECOVERABLE_DISPATCH" };
   }
+  const requestRow = readOwnDataRecord(candidateRow.request);
+  if (!requestRow) return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  const candidate = {
+    ...candidateRow,
+    request: requestRow,
+  } as unknown as NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>;
   // Treat broker-returned rows as untrusted runtime data. A malformed row
   // must stop before it can select a recovery RPC or provider side effect.
   if (!candidate || typeof candidate.outboxId !== "string" || !candidate.outboxId.trim() ||
