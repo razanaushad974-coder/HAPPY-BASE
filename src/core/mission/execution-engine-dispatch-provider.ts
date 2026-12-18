@@ -204,9 +204,10 @@ export class ExecutionEngineDispatchProvider
       return typeof observation.providerRequestId === "string" &&
         observation.providerRequestId === expectedProviderRequestId;
     }
-    return observation.kind === "DEFINITIVE_FAILURE" &&
-      typeof observation.code === "string" && !!observation.code.trim() &&
-      typeof observation.message === "string" && !!observation.message.trim();
+    // DEFINITIVE_FAILURE currently has no providerRequestId in its shared
+    // contract. It therefore cannot be proven to belong to this invocation
+    // during replay; reject it rather than trust a same-provider foreign row.
+    return false;
   }
 
   private providerRequestId(idempotencyKey: string): string {
