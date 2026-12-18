@@ -55,6 +55,24 @@ async function main(): Promise<void> {
             stateFile,
         );
 
+    for (const invalidInput of [
+        null,
+        [],
+        new Date(),
+        Object.assign(Object.create({ type: "FACT" }), {
+            scope: "USER", key: "inherited", value: "blocked", source: "TEST",
+        }),
+        { type: "FACT", scope: "USER", key: "unknown", value: "blocked", source: "TEST", unexpected: true },
+    ] as unknown[]) {
+        let rejectedInvalidInput = false;
+        try {
+            await tenantA.remember(invalidInput as never);
+        } catch (error) {
+            rejectedInvalidInput = error instanceof Error && error.message.startsWith("Memory input");
+        }
+        assert(rejectedInvalidInput, "Persistent memory creation accepted malformed or unsupported runtime input.");
+    }
+
     const created =
         await tenantA.remember({
             type:
