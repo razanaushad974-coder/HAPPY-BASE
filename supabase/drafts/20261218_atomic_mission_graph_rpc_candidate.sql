@@ -443,6 +443,14 @@ begin
     end if;
   end if;
 
+  if p_verification_request_id is not null
+     and not (
+       v_next_task_status = 'COMPLETED'
+       and coalesce((v_task.data->>'verificationRequired')::boolean, false)
+     ) then
+    raise exception 'UNEXPECTED_VERIFICATION_REQUEST_BINDING' using errcode = '42501';
+  end if;
+
   if v_next_task_status = 'COMPLETED'
      and coalesce((v_task.data->>'verificationRequired')::boolean, false) then
     if p_verification_request_id is null
