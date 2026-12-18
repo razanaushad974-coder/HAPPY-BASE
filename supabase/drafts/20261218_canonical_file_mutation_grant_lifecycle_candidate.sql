@@ -249,23 +249,14 @@ GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
 GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)
   TO happy_file_grant_lifecycle_rpc_owner;
 
-GRANT SELECT (
-  organization_id,status
-) ON private.organizations TO happy_file_grant_lifecycle_rpc_owner;
-GRANT SELECT (
-  organization_id,workspace_id,status
-) ON private.workspaces TO happy_file_grant_lifecycle_rpc_owner;
-GRANT SELECT (
-  organization_id,user_id,status,role
-) ON private.organization_memberships TO happy_file_grant_lifecycle_rpc_owner;
-GRANT SELECT (
-  organization_id,workspace_id,user_id,status,role
-) ON private.workspace_memberships TO happy_file_grant_lifecycle_rpc_owner;
-GRANT SELECT (
-  request_id,task_id,mission_id,requester_user_id,executor_user_id,
-  organization_id,workspace_id,status,capability,action,input,target_reference,
-  requires_approval,risk,approval_status,required_approval_role
-) ON private.execution_requests TO happy_file_grant_lifecycle_rpc_owner;
+-- Read-only table grants are bounded by the role-specific RLS policies below.
+-- Rowtype locking reads (SELECT ... FOR SHARE) need the complete row descriptor;
+-- the NOLOGIN owner receives no identity/request INSERT, UPDATE, or DELETE.
+GRANT SELECT ON
+  private.organizations,private.workspaces,
+  private.organization_memberships,private.workspace_memberships,
+  private.execution_requests
+TO happy_file_grant_lifecycle_rpc_owner;
 
 DROP POLICY IF EXISTS happy_file_grant_owner_request_select ON private.execution_requests;
 CREATE POLICY happy_file_grant_owner_request_select ON private.execution_requests
