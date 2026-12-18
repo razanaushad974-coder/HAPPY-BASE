@@ -211,6 +211,8 @@ begin
      or has_table_privilege('happy_worker_verify','private.happy_execution_invocations','SELECT')
      or has_function_privilege('happy_worker_verify',
        'private.happy_worker_claim_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,text,text)','EXECUTE')
+     or has_function_privilege('happy_worker_verify',
+       'private.happy_worker_complete_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,uuid,jsonb)','EXECUTE')
      or has_function_privilege('happy_worker_dispatch',
        'private.happy_worker_lookup_execution_invocation(uuid,uuid,uuid,uuid,text,text)','EXECUTE')
      or has_function_privilege('authenticated',
@@ -382,6 +384,39 @@ begin
   );
   if v_status <> 'IN_PROGRESS' then
     raise exception 'VERIFY lookup did not expose crashed ambiguous invocation: %',v_status;
+  end if;
+
+  -- Repeated observation must remain read-only: VERIFY has no claim or
+  -- completion authority and cannot turn an ambiguous invocation terminal.
+  begin
+    perform * from private.happy_worker_claim_execution_invocation(
+     '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+     '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+     '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
+    );
+    raise exception 'VERIFY unexpectedly acquired CONTROL invocation';
+  exception when insufficient_privilege then null;
+  end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+     '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+     '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+     '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),
+     '99999999-0000-4000-8000-000000000099',
+     '{"provider":"fixture","providerRequestId":"provider-3","kind":"ACKNOWLEDGED"}'::jsonb
+    );
+    raise exception 'VERIFY unexpectedly completed CONTROL invocation';
+  exception when insufficient_privilege then null;
+  end;
+
+  select claim_status into v_status from private.happy_worker_lookup_execution_invocation(
+   '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   'key-3','provider-3'
+  );
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'VERIFY lookup mutated ambiguous invocation state: %',v_status;
   end if;
 end
 $lookup$;
