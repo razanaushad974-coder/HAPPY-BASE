@@ -291,6 +291,34 @@ async function main(): Promise<void> {
   );
   assert(!(await failingStore.authorize(request, operation)), "Grant store failure did not fail closed.");
 
+  // Trusted workspace preparation is a pre-consumption gate. It must run
+  // only after the persisted approver has been revalidated and authorized.
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B", executorUserId: "executor-C" };
+  const preparationOrder: string[] = [];
+  const beforePreparationFailure = consumeCount;
+  const preparationDenied = new NamedExecutorFileMutationAuthorizer(
+    { async getContext() { return context; } },
+    store,
+    { async getActiveActor() { preparationOrder.push("approver-membership"); return approver; } },
+    { async hasRequiredRole() { preparationOrder.push("approver-role"); return true; } },
+    () => now,
+    async () => { preparationOrder.push("prepare-workspace"); return false; },
+  );
+  assert(!(await preparationDenied.authorize(request, operation)), "Failed trusted preparation was accepted.");
+  assert(preparationOrder.join(",") === "approver-membership,approver-role,prepare-workspace", "Trusted preparation ran before approver authorization.");
+  assert(consumeCount === beforePreparationFailure, "Failed trusted preparation consumed the grant.");
+
+  const preparationException = new NamedExecutorFileMutationAuthorizer(
+    { async getContext() { return context; } },
+    store,
+    { async getActiveActor() { return approver; } },
+    { async hasRequiredRole() { return true; } },
+    () => now,
+    async () => { throw new Error("workspace provider failed"); },
+  );
+  assert(!(await preparationException.authorize(request, operation)), "Preparation exception did not fail closed.");
+  assert(consumeCount === beforePreparationFailure, "Preparation exception consumed the grant.");
+
   console.log("PASS: distinct requester/approver/executor, named executor, approver membership/role, tenant isolation, replay and fail-closed store.");
 }
 
