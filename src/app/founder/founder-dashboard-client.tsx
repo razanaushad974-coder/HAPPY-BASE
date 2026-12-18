@@ -45,6 +45,22 @@ type MissionApprovalInbox = {
   hasMore: boolean;
 };
 
+type PendingFileGrant = {
+  grantId: string;
+  requestId: string;
+  taskId: string;
+  missionId: string;
+  requesterUserId: string;
+  executorUserId: string;
+  targetEntityId: string;
+  operation: "CREATE" | "MODIFY" | "COPY" | "MOVE" | "RENAME" | "DELETE";
+  sourcePath: string;
+  destinationPath: string | null;
+  operationDigest: string;
+  expiresAt: string;
+  createdAt: string;
+};
+
 type MissionRecoverySnapshot = {
   missionId: string;
   assessments: Array<{
@@ -79,6 +95,10 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [workspaceName, setWorkspaceName] = useState("Founder Workspace");
   const [approvalInbox, setApprovalInbox] = useState<MissionApprovalInbox | null>(null);
   const [approvalInboxMessage, setApprovalInboxMessage] = useState("Verify founder access to load pending mission approvals.");
+  const [fileGrantInbox, setFileGrantInbox] = useState<PendingFileGrant[] | null>(null);
+  const [fileGrantInboxMessage, setFileGrantInboxMessage] = useState("Verify founder access to load pending FILE grants.");
+  const [fileGrantReasons, setFileGrantReasons] = useState<Record<string, string>>({});
+  const [fileGrantBusyId, setFileGrantBusyId] = useState("");
   const [approvalReasons, setApprovalReasons] = useState<Record<string, string>>({});
   const [approvalBusyId, setApprovalBusyId] = useState("");
   const [approvalError, setApprovalError] = useState(false);
@@ -147,6 +167,31 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       })
       .catch(() => { if (active) setTenantDiscovery("Automatic tenant discovery is unavailable. Enter your verified IDs below."); });
     return () => { active = false; };
+  }, []);
+
+  const refreshFileGrantInbox = useCallback(async (organization: string, workspace: string) => {
+    try {
+      const query = new URLSearchParams({ organizationId: organization, workspaceId: workspace });
+      const response = await fetch(`/api/execution/file-grants?${query.toString()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const payload = await response.json() as { status?: string; grants?: PendingFileGrant[] };
+      if (!response.ok || payload.status !== "READY" || !Array.isArray(payload.grants)) {
+        setFileGrantInbox(null);
+        setFileGrantInboxMessage(
+          payload.status === "INVALID_TENANT_SCOPE_OR_LIMIT"
+            ? "The selected tenant scope is invalid."
+            : "Pending FILE grants could not be loaded from the authenticated founder inbox.",
+        );
+        return;
+      }
+      setFileGrantInbox(payload.grants);
+      setFileGrantInboxMessage(`${payload.grants.length} pending FILE grant(s) in this founder workspace.`);
+    } catch {
+      setFileGrantInbox(null);
+      setFileGrantInboxMessage("Could not reach the authenticated FILE grant inbox.");
+    }
   }, []);
 
   const refreshApprovalInbox = useCallback(async (organization: string, workspace: string) => {
@@ -247,6 +292,44 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     }
   }
 
+  async function decideFileGrant(grant: PendingFileGrant, decision: "APPROVED" | "REJECTED") {
+    const reason = (fileGrantReasons[grant.grantId] ?? "").trim();
+    if (!reason || reason.length > 1000) {
+      setFileGrantInboxMessage("Enter a FILE grant decision reason between 1 and 1000 characters.");
+      return;
+    }
+    setFileGrantBusyId(grant.grantId);
+    setFileGrantInboxMessage(`${decision === "APPROVED" ? "Approving" : "Rejecting"} FILE grant through the authenticated database workflow…`);
+    try {
+      const response = await fetch(`/api/execution/file-grants/${encodeURIComponent(grant.grantId)}/decision`, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, reason }),
+      });
+      const payload = await response.json() as { status?: string };
+      if (!response.ok || payload.status !== decision) {
+        setFileGrantInboxMessage(
+          payload.status === "FILE_GRANT_DECISION_DENIED_OR_NOT_PENDING"
+            ? "The database denied this decision. Confirm the grant is pending and your FOUNDER membership is active."
+            : "FILE grant decision could not be recorded. No client-side state was changed.",
+        );
+        return;
+      }
+      setFileGrantReasons((current) => ({ ...current, [grant.grantId]: "" }));
+      setFileGrantInboxMessage(decision === "APPROVED" ? "FILE mutation grant approved. No file operation was dispatched." : "FILE mutation grant rejected. No file operation was dispatched.");
+      await refreshFileGrantInbox(
+        snapshot?.identity?.organizationId ?? "",
+        snapshot?.identity?.workspaceId ?? "",
+      );
+    } catch {
+      setFileGrantInboxMessage("FILE grant decision service could not be reached. Refresh the inbox before retrying.");
+    } finally {
+      setFileGrantBusyId("");
+    }
+  }
+
   async function loadMissionRecovery(missionId: string) {
     const identity = snapshot?.identity;
     if (!identity) return;
@@ -292,6 +375,8 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     event.preventDefault();
     setSnapshot(null);
     setApprovalInbox(null);
+    setFileGrantInbox(null);
+    setFileGrantReasons({});
     setRecoveryByMission({});
     setRecoveryMessage("Recovery status is read-only and is assessed only when requested.");
     setError(false);
@@ -331,6 +416,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       setSnapshot(payload);
       if (payload.identity) {
         void refreshApprovalInbox(payload.identity.organizationId, payload.identity.workspaceId);
+        void refreshFileGrantInbox(payload.identity.organizationId, payload.identity.workspaceId);
       }
       setMessage(payload.metricsStatus === "AUTHORITATIVE_TENANT_READ_MODEL_VERIFIED" ? "Founder role and tenant-scoped persisted read model verified." : "Founder role verified; persisted operational read model is not connected.");
     } catch {
@@ -498,6 +584,69 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
             ) : approvalInbox ? (
               <p className="mt-4 text-sm text-slate-500">No other member missions are waiting for founder approval.</p>
             ) : null}
+          </section>
+        ) : null}
+
+        {snapshot?.identity ? (
+          <section className="mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/[0.025] p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.2em] text-amber-200">FILE MUTATION APPROVALS</p>
+                <h2 className="mt-2 text-lg font-semibold">Pending FILE grants</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshFileGrantInbox(snapshot.identity!.organizationId, snapshot.identity!.workspaceId)}
+                className="h-9 rounded-lg border border-white/10 px-3 text-xs text-slate-200 hover:border-amber-300/40"
+              >Refresh FILE inbox</button>
+            </div>
+            <p role="status" aria-live="polite" className="mt-3 text-xs text-slate-400">{fileGrantInboxMessage}</p>
+            {fileGrantInbox?.length ? (
+              <div className="mt-4 space-y-3">
+                {fileGrantInbox.map((grant) => (
+                  <article key={grant.grantId} className="rounded-xl border border-white/[0.08] bg-black/20 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{grant.operation} · {grant.sourcePath}</p>
+                        {grant.destinationPath ? <p className="mt-1 text-xs text-slate-400">Destination: {grant.destinationPath}</p> : null}
+                        <p className="mt-1 text-[10px] text-slate-500">Target {grant.targetEntityId} · Request {grant.requestId}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">Mission {grant.missionId} · Task {grant.taskId}</p>
+                      </div>
+                      <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1 text-[10px] text-amber-100">PENDING FOUNDER</span>
+                    </div>
+                    <p className="mt-2 break-all font-mono text-[10px] text-slate-500">Requester: {grant.requesterUserId} · Digest: {grant.operationDigest.slice(0, 16)}…</p>
+                    <p className="mt-1 text-[10px] text-slate-500">Expires {new Date(grant.expiresAt).toLocaleString()}</p>
+                    <label className="mt-4 block text-xs font-medium text-slate-300">Decision reason
+                      <textarea
+                        value={fileGrantReasons[grant.grantId] ?? ""}
+                        maxLength={1000}
+                        rows={2}
+                        onChange={(event) => setFileGrantReasons((current) => ({ ...current, [grant.grantId]: event.target.value }))}
+                        placeholder="Explain why this exact FILE operation is approved or rejected…"
+                        className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/50"
+                      />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={fileGrantBusyId !== "" || !(fileGrantReasons[grant.grantId] ?? "").trim()}
+                        onClick={() => void decideFileGrant(grant, "APPROVED")}
+                        className="h-9 rounded-lg bg-emerald-300 px-4 text-xs font-semibold text-slate-950 disabled:opacity-40"
+                      >{fileGrantBusyId === grant.grantId ? "Saving…" : "Approve FILE grant"}</button>
+                      <button
+                        type="button"
+                        disabled={fileGrantBusyId !== "" || !(fileGrantReasons[grant.grantId] ?? "").trim()}
+                        onClick={() => void decideFileGrant(grant, "REJECTED")}
+                        className="h-9 rounded-lg border border-rose-300/30 px-4 text-xs font-semibold text-rose-100 disabled:opacity-40"
+                      >Reject FILE grant</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : fileGrantInbox ? (
+              <p className="mt-4 text-sm text-slate-500">No pending FILE mutation grants require founder review.</p>
+            ) : null}
+            <p className="mt-4 text-[10px] text-slate-500">Approval records authorization only. File reads and writes remain disabled until the persistent workspace and authenticated execution runtime are connected.</p>
           </section>
         ) : null}
 
