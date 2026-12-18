@@ -178,6 +178,24 @@ async function main(): Promise<void> {
         "Persistent memory update failed.",
     );
 
+    for (const invalidPatch of [
+        null,
+        undefined,
+        [],
+        "invalid",
+        new Date(),
+        Object.assign(Object.create({ value: "inherited" }), {}),
+    ] as unknown[]) {
+        let rejectedInvalidPatch = false;
+        try {
+            await tenantA.update(created.id, invalidPatch as never);
+        } catch (error) {
+            rejectedInvalidPatch = error instanceof Error &&
+                error.message === "Memory update patch must be a plain object.";
+        }
+        assert(rejectedInvalidPatch, "Persistent memory update accepted a malformed patch object.");
+    }
+
     const hostilePatch = {
         value: "Tenant identity remains fixed",
         userId: "attacker-user",
