@@ -229,6 +229,7 @@ async function main(): Promise<void> {
   const beforeProxyPageQuery = calls.length;
   const proxyPage = await adapter.listPage(scope, proxyPageQuery);
   assert.equal(pageQueryGetExecuted, false, "page query must not be re-read through a Proxy get trap");
+  assert.equal(proxyPage.hasMore, true, "Proxy query values must be read from the validated snapshot");
   assert.equal(calls.length, beforeProxyPageQuery + 1, "validated Proxy page query should make exactly one page RPC");
 
   const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
