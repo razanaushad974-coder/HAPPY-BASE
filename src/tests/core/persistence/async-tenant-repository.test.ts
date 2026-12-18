@@ -1,5 +1,6 @@
 import {
   AsyncTenantScopedRepository,
+  TenantBoundTransactionAdapter,
   TenantPersistenceError,
 } from "../../../core/persistence/async-tenant-repository";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
@@ -10,6 +11,43 @@ async function main(): Promise<void> {
   const scopeB = { organizationId: "org-a", workspaceId: "ws-a", userId: "user-b" };
   const repoA = new AsyncTenantScopedRepository<{ value: string }>("MISSION", scopeA, adapter);
   const repoB = new AsyncTenantScopedRepository<{ value: string }>("MISSION", scopeB, adapter);
+
+  const transactionAdapter = new TenantBoundTransactionAdapter(scopeA, adapter);
+  let transactionGetterExecuted = false;
+  const getterScope = Object.defineProperties({}, {
+    organizationId: { enumerable: true, get() { transactionGetterExecuted = true; return "org-a"; } },
+    workspaceId: { enumerable: true, value: "ws-a" },
+    userId: { enumerable: true, value: "user-a" },
+  });
+  let transactionGetterDenied = false;
+  try {
+    await transactionAdapter.get(getterScope as never, "MISSION", "mission-1");
+  } catch (error) {
+    transactionGetterDenied = error instanceof TenantPersistenceError &&
+      error.code === "INVALID_TENANT_SCOPE";
+  }
+  if (!transactionGetterDenied || transactionGetterExecuted) {
+    throw new Error("Transaction adapter read a hostile tenant-scope getter.");
+  }
+
+  let transactionProxyGetExecuted = false;
+  const proxyScope = new Proxy({ ...scopeA }, {
+    get(target, property, receiver) {
+      transactionProxyGetExecuted = true;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  let transactionProxyDenied = false;
+  try {
+    await transactionAdapter.get(proxyScope as never, "MISSION", "mission-1");
+  } catch (error) {
+    transactionProxyDenied = error instanceof TenantPersistenceError &&
+      error.code === "INVALID_TENANT_SCOPE";
+  }
+  if (!transactionProxyDenied || transactionProxyGetExecuted) {
+    throw new Error("Transaction adapter used a Proxy get trap to read tenant identity.");
+  }
+
 
   const created = await repoA.create("mission-1", { value: "initial" });
   if (created.version !== 1 || created.userId !== "user-a") {
