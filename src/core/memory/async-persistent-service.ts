@@ -34,9 +34,23 @@ export class AsyncPersistentMemoryService {
   }
 
   async remember(input: CreateMemoryInput): Promise<HappyMemory> {
-    if (!input.key.trim()) throw new Error("Memory key cannot be empty.");
-    if (!input.value.trim()) throw new Error("Memory value cannot be empty.");
-    if (!input.source.trim()) throw new Error("Memory source cannot be empty.");
+    if (!input || typeof input !== "object") throw new Error("Memory input is required.");
+    if (typeof input.key !== "string" || !input.key.trim()) throw new Error("Memory key cannot be empty.");
+    if (typeof input.value !== "string" || !input.value.trim()) throw new Error("Memory value cannot be empty.");
+    if (typeof input.source !== "string" || !input.source.trim()) throw new Error("Memory source cannot be empty.");
+    if (!["FACT", "PREFERENCE", "EPISODIC", "PROJECT", "MISSION", "TASK", "DECISION", "INSTRUCTION"].includes(input.type)) {
+      throw new Error("Memory type is invalid.");
+    }
+    if (!["USER", "WORKSPACE", "PROJECT", "MISSION", "TASK", "SESSION"].includes(input.scope)) {
+      throw new Error("Memory scope is invalid.");
+    }
+    const confidence = input.confidence ?? "MEDIUM";
+    if (!["HIGH", "MEDIUM", "LOW"].includes(confidence)) throw new Error("Memory confidence is invalid.");
+    for (const [field, value] of [["projectId", input.projectId], ["missionId", input.missionId], ["taskId", input.taskId]] as const) {
+      if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+        throw new Error(`Memory ${field} must be a non-empty identifier.`);
+      }
+    }
     this.assertOptionalTimestamp(input.expiresAt);
 
     const now = new Date().toISOString();
@@ -53,7 +67,7 @@ export class AsyncPersistentMemoryService {
       taskId: input.taskId,
       key: input.key.trim(),
       value: input.value.trim(),
-      confidence: input.confidence ?? "MEDIUM",
+      confidence,
       source: input.source.trim(),
       createdAt: now,
       updatedAt: now,
@@ -112,9 +126,19 @@ export class AsyncPersistentMemoryService {
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
 
+    if (patch.confidence !== undefined &&
+      !["HIGH", "MEDIUM", "LOW"].includes(patch.confidence)) {
+      throw new Error("Memory confidence is invalid.");
+    }
+
+    // Copy only explicitly supported mutable fields. Runtime callers may pass
+    // extra keys despite TypeScript's Pick type; never spread those into a
+    // persisted memory record (especially tenant or identity fields).
     const updated: HappyMemory = {
       ...existing.data,
-      ...patch,
+      ...(patch.value !== undefined ? { value: patch.value.trim() } : {}),
+      ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
+      ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
       updatedAt: new Date().toISOString(),
     };
     const persisted = await this.repository.update(id, existing.version, updated);
@@ -156,6 +180,9 @@ export class AsyncPersistentMemoryService {
       (expectedId !== undefined && record.id !== expectedId) ||
       !memory || typeof memory !== "object" ||
       memory.id !== record.id ||
+      !["FACT", "PREFERENCE", "EPISODIC", "PROJECT", "MISSION", "TASK", "DECISION", "INSTRUCTION"].includes(memory.type) ||
+      !["USER", "WORKSPACE", "PROJECT", "MISSION", "TASK", "SESSION"].includes(memory.scope) ||
+      !["HIGH", "MEDIUM", "LOW"].includes(memory.confidence) ||
       memory.userId !== this.scopeUserId ||
       memory.workspaceId !== this.scopeWorkspaceId ||
       typeof memory.key !== "string" || !memory.key.trim() ||
