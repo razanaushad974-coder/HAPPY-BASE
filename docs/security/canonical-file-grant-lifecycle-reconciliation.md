@@ -443,6 +443,10 @@ The composition regression tests cover both a losing-consumer result and an
 ambiguous consume transport exception. In either case no file operation starts;
 the temporary lease is released and the execution result remains
 `WAITING_APPROVAL`. Invalid/cross-tenant provision results are also released
-before they can be accepted. This is source-level coverage only until exact-head CI
+before they can be accepted. The FILE adapter now serializes authorization and
+execution per adapter instance, preventing concurrent duplicate delivery from
+overwriting or releasing another invocation's prepared executor lease. A
+regression test asserts authorization is never concurrent on the same
+request-scoped adapter. This is source-level coverage only until exact-head CI
 completes. It does not implement the persistent-volume provider, delete user
 data, promote the draft SQL, or enable FILE READ/WRITE.
