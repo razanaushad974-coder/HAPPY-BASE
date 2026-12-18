@@ -654,6 +654,8 @@ begin
     using errcode = '55000';
 end;
 $immutable_task_event$;
+revoke all on function private.reject_mission_task_transition_event_mutation()
+  from public, anon, authenticated, service_role;
 
 drop trigger if exists happy_mission_task_transition_event_immutable
   on private.mission_task_transition_events;
