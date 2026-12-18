@@ -4,6 +4,8 @@ import type { TenantScope } from "../state/types";
 import {
   AsyncTenantScopedRepository,
   type AsyncTenantPersistenceAdapter,
+  type TenantPersistedRecord,
+  TenantPersistenceError,
 } from "../persistence/async-tenant-repository";
 import type { HappyMemory, CreateMemoryInput, MemoryQuery } from "./types";
 
@@ -21,6 +23,7 @@ export class AsyncPersistentMemoryService {
     scope: TenantScope,
     adapter: AsyncTenantPersistenceAdapter,
   ) {
+    this.scopeOrganizationId = scope.organizationId;
     this.scopeUserId = scope.userId ?? "";
     this.scopeWorkspaceId = scope.workspaceId;
     this.repository = new AsyncTenantScopedRepository<HappyMemory>(
@@ -56,12 +59,16 @@ export class AsyncPersistentMemoryService {
       expiresAt: input.expiresAt,
     };
 
-    await this.repository.create(memory.id, memory);
+    const persisted = await this.repository.create(memory.id, memory);
+    this.assertPersistedRecord(persisted, memory.id);
     return memory;
   }
 
   async recall(id: string): Promise<HappyMemory | undefined> {
-    return (await this.repository.get(id))?.data;
+    const record = await this.repository.get(id);
+    if (!record) return undefined;
+    this.assertPersistedRecord(record, id);
+    return record.data;
   }
 
   async search(query: MemoryQuery = {}): Promise<HappyMemory[]> {
@@ -72,6 +79,7 @@ export class AsyncPersistentMemoryService {
     ) return [];
 
     const rows = await this.repository.list();
+    for (const row of rows) this.assertPersistedRecord(row);
     const text = query.text?.trim().toLowerCase();
     const results = rows
       .map((row) => row.data)
@@ -106,18 +114,56 @@ export class AsyncPersistentMemoryService {
       ...patch,
       updatedAt: new Date().toISOString(),
     };
-    await this.repository.update(id, existing.version, updated);
+    const persisted = await this.repository.update(id, existing.version, updated);
+    this.assertPersistedRecord(persisted, id);
     return updated;
   }
 
   async forget(id: string): Promise<boolean> {
     const existing = await this.repository.get(id);
     if (!existing) return false;
+    this.assertPersistedRecord(existing, id);
     return this.repository.delete(id, existing.version);
   }
 
   async count(): Promise<number> {
-    return (await this.repository.list()).length;
+    const rows = await this.repository.list();
+    for (const row of rows) this.assertPersistedRecord(row);
+    return rows.length;
+  }
+
+  /**
+   * Storage adapters are an untrusted boundary: tenant predicates are required
+   * at the database, but returned rows are independently checked before their
+   * contents are exposed to memory consumers.
+   */
+  private assertPersistedRecord(
+    record: TenantPersistedRecord<HappyMemory>,
+    expectedId?: string,
+  ): void {
+    const memory = record?.data;
+    if (
+      !record ||
+      record.entityType !== "MEMORY" ||
+      !Number.isSafeInteger(record.version) || record.version < 1 ||
+      record.organizationId !== this.scopeOrganizationId ||
+      record.workspaceId !== this.scopeWorkspaceId ||
+      record.userId !== this.scopeUserId ||
+      typeof record.id !== "string" || !record.id.trim() ||
+      (expectedId !== undefined && record.id !== expectedId) ||
+      !memory || typeof memory !== "object" ||
+      memory.id !== record.id ||
+      memory.userId !== this.scopeUserId ||
+      memory.workspaceId !== this.scopeWorkspaceId ||
+      typeof memory.key !== "string" || !memory.key.trim() ||
+      typeof memory.value !== "string" || !memory.value.trim() ||
+      typeof memory.source !== "string" || !memory.source.trim()
+    ) {
+      throw new TenantPersistenceError(
+        "INVALID_RECORD_DATA",
+        "Persistent memory adapter returned a malformed or cross-scope record.",
+      );
+    }
   }
 
   // These are immutable values captured from the validated repository scope.
@@ -130,6 +176,7 @@ export class AsyncPersistentMemoryService {
     return this.scopeWorkspaceId;
   }
 
+  private readonly scopeOrganizationId: string;
   private readonly scopeUserId: string;
   private readonly scopeWorkspaceId: string;
 }
