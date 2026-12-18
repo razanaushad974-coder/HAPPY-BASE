@@ -267,3 +267,23 @@ The migration generator also had an unreachable 0033 append branch: its generic 
 - The generator correction has not yet been validated by an exact-head CI/replay run at the time this section was written.
 
 Release state is unchanged: PR #54 and PR #55 remain Draft/Open and unmerged; FILE remains NOT CONNECTED / FAIL CLOSED; no hosted Supabase write, AWS worker activation, Vercel deployment, or production change has been performed.
+
+
+## 16. Separate FILE operation digest from execution-envelope input digest — 2026-12-18
+
+The named-executor FILE grant runtime contract previously reused the name `inputDigest` / `input_digest` for the SHA-256 value produced by `createFileMutationOperationDigest`. That value is not the generic execution request's `input_digest`: it is the V2 canonical digest over request identity, action, source/destination paths, content/precondition, and FILE target identity.
+
+The runtime grant contract now names this binding explicitly as `operationDigest` / `operation_digest`:
+- `NamedExecutorGrantLookup` and its persisted grant contract use `operationDigest`.
+- The authenticated lookup and transactional consume client contracts use `p_operation_digest`.
+- The Supabase lookup adapter selects and validates `operation_digest`; the legacy private-table reader contract also uses that name but remains disabled for direct consumption.
+- Tenant-store tests assert the renamed field and RPC argument, including exact binding and fail-closed behavior.
+
+This is a runtime-contract clarification/preparation only. It does not create the canonical grant table or RPCs, and it does not rename the generic execution envelope's existing `input_digest`. Migration 0033 must persist a distinct `operation_digest` column and recompute/verify it against the exact persisted request operation using the V2 UTF-8 byte-length framing. The legacy SQL fixtures remain legacy-only and are not updated or promoted by this change.
+
+Implementation commits:
+- `7bdf3c34600b3def44f597e496ea86c1414f18bc` — named-executor authorizer contract.
+- `20b318479bb4fc108067230b5df986ee6fb396fd` — Supabase grant store contract.
+- `e45839924113746528e92804301909f2d1d91cb9` — tenant-store regression tests.
+
+The PR remains Draft/Open. Run exact-head CI, PostgreSQL integration and clean local Supabase/PostgreSQL 17 replay before treating this contract synchronization as validated. FILE execution remains NOT CONNECTED / FAIL CLOSED until migration 0033, its canonical JWT lifecycle fixture, the persistent tenant workspace provider, and authenticated API/worker wiring are implemented and verified.
