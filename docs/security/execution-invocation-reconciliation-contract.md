@@ -146,3 +146,7 @@ This protects the boundary against cross-provider/cross-key ledger corruption
 or an incorrectly scoped ledger adapter. It does not replace database-side
 unique constraints, tenant binding, payload-digest comparison, claim fencing,
 or append-only audit evidence.
+
+## 10. Runtime replay binding hardening
+
+The current `ProviderDispatchObservation` contract includes `providerRequestId` for acknowledgements but not for `DEFINITIVE_FAILURE` observations. Until the shared observation schema carries a stable request identifier on failures and all producers/tests are migrated, the ExecutionEngine dispatch adapter rejects completed failure observations during replay and returns `UNKNOWN` during status reconciliation. Provider identity plus a failure code/message is not sufficient to bind a terminal failure to one invocation. This is intentionally fail-closed; a future schema change may restore failed-result replay only after exact provider-request binding is validated.
