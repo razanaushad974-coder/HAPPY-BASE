@@ -208,20 +208,53 @@ export class AsyncPersistentMemoryService {
   }
 
   /**
-   * The current Supabase list RPC has a hard maximum of 500 rows and no
-   * continuation cursor. Always request that maximum; if it is reached, fail
-   * closed rather than returning a silently truncated memory view or count.
-   * A cursor-based RPC is required before this service can claim unbounded recall.
+   * Read every memory page without silently accepting a truncated result.
+   * Legacy adapters remain supported only when their capped result is below
+   * the cap. A hard ceiling protects a single search/count from unbounded scans.
    */
   private async loadCompleteMemoryRows(): Promise<TenantPersistedRecord<HappyMemory>[]> {
-    const rows = await this.repository.list({ limit: 500 });
-    if (rows.length >= 500) {
-      throw new TenantPersistenceError(
-        "INVALID_RECORD_DATA",
-        "MEMORY_RESULT_SET_MAY_BE_TRUNCATED: pagination is not connected; refusing an incomplete memory result.",
-      );
+    if (!this.repository.supportsListPages) {
+      const rows = await this.repository.list({ limit: 500 });
+      if (rows.length >= 500) {
+        throw new TenantPersistenceError(
+          "INVALID_RECORD_DATA",
+          "MEMORY_RESULT_SET_MAY_BE_TRUNCATED: adapter pagination is not connected; refusing an incomplete memory result.",
+        );
+      }
+      return rows;
     }
-    return rows;
+
+    const rows: TenantPersistedRecord<HappyMemory>[] = [];
+    const seenIds = new Set<string>();
+    let cursor: { entityType: "MEMORY"; recordId: string } | undefined;
+    let pages = 0;
+    while (true) {
+      if (++pages > 200) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_RESULT_SET_EXCEEDS_SAFE_SCAN_LIMIT: maximum 100000 records per operation.");
+      }
+      const page = await this.repository.listPage({ limit: 500, ...(cursor ? { cursor } : {}) });
+      if (page.records.length > 500 || (page.hasMore && page.records.length !== 500)) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CONTRACT_INVALID: page size and hasMore disagree.");
+      }
+      for (const row of page.records) {
+        if (seenIds.has(row.id)) {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CURSOR_DID_NOT_ADVANCE: duplicate record returned.");
+        }
+        seenIds.add(row.id);
+        rows.push(row);
+      }
+      if (!page.hasMore) {
+        if (page.nextCursor !== undefined) throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CONTRACT_INVALID: terminal page included a cursor.");
+        return rows;
+      }
+      const last = page.records[page.records.length - 1];
+      if (!last || !page.nextCursor || page.nextCursor.entityType !== last.entityType ||
+          page.nextCursor.recordId !== last.id ||
+          (cursor && page.nextCursor.entityType === cursor.entityType && page.nextCursor.recordId <= cursor.recordId)) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CURSOR_DID_NOT_ADVANCE: continuation cursor is invalid.");
+      }
+      cursor = { entityType: "MEMORY", recordId: page.nextCursor.recordId };
+    }
   }
 
   private assertMemoryQuery(query: MemoryQuery): void {
