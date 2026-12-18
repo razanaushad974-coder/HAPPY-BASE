@@ -186,13 +186,13 @@ async function main(): Promise<void> {
     "misbound in-progress request was exposed as processing for this key");
 
 
-  // Failure observations currently omit providerRequestId from the shared
-  // contract. A same-provider failure row therefore cannot be safely bound
-  // to this invocation and must not be replayed as a trusted terminal result.
+  // A same-provider failure row with another provider request ID must not
+  // be replayed as a trusted terminal result.
   const foreignFailureLedger: ExecutionInvocationLedger = {
     async claim() {
       return { status: "COMPLETED", observation: {
         kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:some-other-key",
         code: "BLOCKED", message: "failure from another invocation",
       } };
     },
@@ -293,8 +293,19 @@ async function main(): Promise<void> {
   });
   const failedProvider = new ExecutionEngineDispatchProvider(new ExecutionEngine(failedRegistry), new TestLedger());
   const failed = await failedProvider.dispatch(request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" });
-  assert(failed.kind === "DEFINITIVE_FAILURE" && failureExecutions === 1,
-    "non-completed engine result was not persisted as a definitive failure");
+  assert(failed.kind === "DEFINITIVE_FAILURE" &&
+    failed.providerRequestId === "happy-execution:failed-key" && failureExecutions === 1,
+    "non-completed engine result was not persisted with its stable provider request ID");
+  const failedReplay = await failedProvider.dispatch(
+    request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" },
+  );
+  assert(failedReplay.kind === "DEFINITIVE_FAILURE" &&
+    failedReplay.providerRequestId === failed.providerRequestId && failureExecutions === 1,
+    "bound definitive failure was not safely replayed from the invocation ledger");
+  const failedReconciliation = await failedProvider.lookupByIdempotencyKey("failed-key");
+  assert(failedReconciliation.status === "FAILED" &&
+    failedReconciliation.providerRequestId === failed.providerRequestId,
+    "bound definitive failure was not safely exposed to provider reconciliation");
 
   console.log("Execution Engine dispatch provider contract tests: PASS");
 }
