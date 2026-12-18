@@ -104,6 +104,32 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
 async function main(): Promise<void> {
   const { adapter, calls, rows } = fixture();
   const scope = { organizationId: "org-1", workspaceId: "workspace-1", userId: "user-1" };
+  let scopeGetterExecuted = false;
+  const getterScope = Object.defineProperties({}, {
+    organizationId: { enumerable: true, get() { scopeGetterExecuted = true; return "org-1"; } },
+    workspaceId: { enumerable: true, value: "workspace-1" },
+    userId: { enumerable: true, value: "user-1" },
+  });
+  const beforeHostileScope = calls.length;
+  await assert.rejects(() => adapter.get(getterScope as never, "MEMORY", "no-read"));
+  assert.equal(scopeGetterExecuted, false, "Supabase adapter must not invoke tenant-scope getters");
+  assert.equal(calls.length, beforeHostileScope, "invalid tenant scope must be rejected before any RPC");
+
+  let proxyGetExecuted = false;
+  const proxyScope = new Proxy({
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  }, {
+    get(target, property, receiver) {
+      proxyGetExecuted = true;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  await assert.rejects(() => adapter.get(proxyScope as never, "MEMORY", "no-read"));
+  assert.equal(proxyGetExecuted, false, "Supabase adapter must not invoke Proxy get traps");
+  assert.equal(calls.length, beforeHostileScope, "Proxy tenant scope must be rejected before any RPC");
+
   const memory = { key: "language", value: "Hindi", source: "TEST" };
   const created = await adapter.create(scope, "MEMORY", "mem-1", memory);
   assert.equal(created.version, 1);
