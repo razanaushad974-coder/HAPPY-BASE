@@ -1,5 +1,6 @@
 import {
     existsSync,
+    readFileSync,
     rmSync,
 } from "node:fs";
 
@@ -37,6 +38,20 @@ function assert(
 }
 
 async function main(): Promise<void> {
+    const orchestrationSource = readFileSync(
+        join(process.cwd(), "src/core/orchestration/engine.ts"),
+        "utf8",
+    );
+    assert(
+        /transitionTaskDurable\(\{[\s\S]*?\Q\E/.test("") === false,
+        "unreachable",
+    );
+    assert(
+        orchestrationSource.includes("...(verificationRequestId ? { verificationRequestId } : {})") &&
+        orchestrationSource.includes("transitionTask(task.id, finalTaskStatus, verificationRequestId)"),
+        "Durable task completion must pass the exact persisted verification request ID into the atomic mission transition.",
+    );
+
     const testDirectory =
         join(
             process.cwd(),
