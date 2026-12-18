@@ -185,6 +185,36 @@ async function main(): Promise<void> {
     misboundLookup.reason === "EXECUTION_LEDGER_REQUEST_ID_BINDING_INVALID",
     "misbound in-progress request was exposed as processing for this key");
 
+
+  // Failure observations currently omit providerRequestId from the shared
+  // contract. A same-provider failure row therefore cannot be safely bound
+  // to this invocation and must not be replayed as a trusted terminal result.
+  const foreignFailureLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return { status: "COMPLETED", observation: {
+        kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        code: "BLOCKED", message: "failure from another invocation",
+      } };
+    },
+    async complete() {},
+    async lookup() {
+      return { status: "COMPLETED", observation: {
+        kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        code: "BLOCKED", message: "failure from another invocation",
+      } };
+    },
+  };
+  const foreignFailureProvider = new ExecutionEngineDispatchProvider(engine, foreignFailureLedger);
+  const foreignFailureReplayRejected = await foreignFailureProvider.dispatch(
+    request, { idempotencyKey: "foreign-failure-key", outboxId: "foreign-failure-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignFailureReplayRejected, "unbound same-provider failure was trusted during replay");
+  const foreignFailureReconciliation = await foreignFailureProvider.lookupByIdempotencyKey("foreign-failure-key");
+  assert(foreignFailureReconciliation.status === "UNKNOWN" &&
+    foreignFailureReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
+    "unbound same-provider failure was exposed as a trusted failed outcome");
+
   let invalidEnvelopeCalls = 0;
   const invalidProvider = new ExecutionEngineDispatchProvider({
     async execute() {
