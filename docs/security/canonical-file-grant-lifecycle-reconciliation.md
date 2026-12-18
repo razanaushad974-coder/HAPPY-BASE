@@ -360,8 +360,32 @@ This section supersedes earlier checkpoint statements in sections 17–19 that t
 
 - Founder inbox UI now uses a request-generation guard: changing the selected/manual tenant invalidates in-flight inbox loads, stale responses cannot repopulate a previous tenant's grants, and an in-flight decision response cannot overwrite the newly selected tenant's status. Contract coverage is in `src/tests/core/founder-os/founder-file-grant-inbox-race.test.ts` and is included in `npm run test:security`.
 
-The new candidate and routes materially advance the lifecycle implementation, but do not close its release gates. The PG17 fixture emulates `auth.uid()` using a manually set JWT subject claim; it does not verify a signed JWT through Supabase Auth/PostgREST. The current workflow also has a separate legacy-only FILE regression step; that legacy step is not canonical evidence. Exact-head CI, canonical prerequisite fixture, and clean local Supabase/PostgreSQL 17 replay must finish successfully on the same branch head before the candidate is considered validated.
+The new candidate and routes materially advance the lifecycle implementation, but do not close its release gates. At the time this section was first written, signed Supabase Auth/PostgREST JWT validation was still pending; section 21 records that this gap was subsequently closed on an exact branch head. The separate legacy-only FILE regression step remains legacy evidence and is not substituted for the canonical fixture.
 
-Remaining blockers are real Supabase Auth/PostgREST JWT integration; an independently reviewed migration generator/0033 promotion path after the identity and execution prerequisites are approved; persistent tenant workspace provider; authenticated request-scoped grant composition; worker dispatch and actual file storage execution; a separate path-scoped FILE READ policy; and end-to-end tests proving the full request→founder approval→grant→worker→evidence lifecycle. Keep FILE READ and WRITE fail-closed, do not move this candidate into `supabase/migrations`, and do not apply it to hosted/shared/production Supabase without explicit approval.
+Remaining blockers are an independently reviewed migration generator/0033 promotion path after the identity and execution prerequisites are approved; persistent tenant workspace provider; complete authenticated request-scoped grant composition with the worker; actual file storage execution and evidence persistence; a separate path-scoped FILE READ policy; and end-to-end tests proving the full request→founder approval→grant→worker→evidence lifecycle. Keep FILE READ and WRITE fail-closed, do not move this candidate into `supabase/migrations`, and do not apply it to hosted/shared/production Supabase without explicit approval.
 
 No production deployment, hosted Supabase write, AWS provisioning, worker activation, or PR merge was performed by this checkpoint.
+
+
+## 21. Exact-head lifecycle and local Supabase validation — 2026-12-18
+
+Exact branch head: `d83fc48e3b0f20417988ba4f4b819503a7bb271e`.
+
+All four required repository workflows completed successfully on this same head:
+
+| Workflow | Run | Result |
+|---|---:|---|
+| HAPPY CI — lint, typecheck, security/contract tests, production build | `50276701839` | PASS |
+| PostgreSQL security integration — canonical prerequisite fixture plus legacy-only regression | `50276701284` | PASS |
+| Local Supabase migration/security-extension replay | `50276701327` | PASS |
+| AWS worker container validation (build only; no publish) | `50276701431` | PASS |
+
+The local Supabase run applied the 20261218 FILE grant candidate only to the disposable local database, then passed the complete migration replay, dedicated PostgreSQL worker LOGIN and tenant-persistence checks, real signed Supabase Auth/PostgREST requester/founder JWT lifecycle tests, and the draft-only Model B recovery/worker-allowlist checks. The JWT test output explicitly confirms create/retry/approve/lookup/consume/revoke and live approver-membership revocation. The PG17 canonical fixture also passed create/retry/approve/lookup/revoke/consume and two-session one-winner consume coverage.
+
+The worker allowlist regression found during local replay was corrected: private FILE operation helpers now have explicit EXECUTE only for the FILE lifecycle owner; default PUBLIC execution is revoked, and optional worker-role ACL revocations are guarded for environments where those roles are not yet provisioned. The local Model B worker allowlist check passed after this correction.
+
+This validates the draft lifecycle SQL and current application contracts in disposable test environments; it does **not** authorize promotion into the ordered migration chain or deployment to hosted Supabase. The candidate remains under `supabase/drafts/`; there is still no deployable migration 0033. API grant routes and the founder inbox return `dispatch: NOT_DISPATCHED` and record authorization only.
+
+Outstanding release gates: persistent tenant workspace provider; complete request-scoped grant-to-worker composition; actual storage adapter execution and durable evidence; path-scoped FILE READ authorization; and a full request→founder approval→grant→worker→storage→verification/evidence test. FILE READ and WRITE remain fail-closed until those gates are completed and separately approved.
+
+No hosted Supabase migration/write, AWS provisioning, worker activation, production deployment, or PR merge was performed.
