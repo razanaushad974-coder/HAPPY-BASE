@@ -261,6 +261,47 @@ async function main(): Promise<void> {
   assert(misboundResultReconciliation.status === "PROCESSING",
     "misbound engine result was persisted as a terminal outcome");
 
+  const invalidEngineResults: readonly {
+    readonly key: string;
+    readonly result: (input: ExecutionRequest) => Record<string, unknown>;
+  }[] = [
+    {
+      key: "wrong-capability-result",
+      result: (input) => ({
+        id: "result-wrong-capability",
+        requestId: input.id,
+        capability: "SHELL",
+        status: "COMPLETED",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "malformed-evidence-result",
+      result: (input) => ({
+        id: "result-malformed-evidence",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: ["evidence-valid", 42],
+      }),
+    },
+  ];
+  for (const invalid of invalidEngineResults) {
+    const invalidResultProvider = new ExecutionEngineDispatchProvider({
+      async execute(input) {
+        return invalid.result(input) as unknown as Awaited<ReturnType<ExecutionEngine["execute"]>>;
+      },
+    } as unknown as ExecutionEngine, new TestLedger());
+    const invalidResultRejected = await invalidResultProvider.dispatch(
+      request, { idempotencyKey: invalid.key, outboxId: invalid.key + "-outbox" },
+    ).then(() => false, (error) =>
+      error instanceof Error && error.message === "EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+    assert(invalidResultRejected, `Malformed engine result was accepted: ${invalid.key}`);
+    const invalidResultReconciliation = await invalidResultProvider.lookupByIdempotencyKey(invalid.key);
+    assert(invalidResultReconciliation.status === "PROCESSING",
+      `Malformed engine result was persisted as terminal: ${invalid.key}`);
+  }
+
   // A crash after the side effect but before ledger completion leaves the
   // durable key IN_PROGRESS. A later worker must not execute it again.
   const crashLedger = new TestLedger();
