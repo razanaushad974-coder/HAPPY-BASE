@@ -7,6 +7,24 @@ import type {
   TenantRecordQuery,
 } from "../../../core/persistence/async-tenant-repository";
 
+class FullPageReadAdapter extends InMemoryTenantPersistenceAdapter {
+  returnFullPage = false;
+
+  override async list<T>(
+    scope: TenantScope & { userId: string },
+    query?: TenantRecordQuery,
+  ): Promise<TenantPersistedRecord<T>[]> {
+    const records = await super.list<T>(scope, query);
+    if (!this.returnFullPage || records.length === 0) return records;
+    const first = records[0];
+    return Array.from({ length: 500 }, (_, index) => ({
+      ...first,
+      id: `synthetic-memory-${index}`,
+      data: { ...(first.data as object), id: `synthetic-memory-${index}` } as T,
+    }));
+  }
+}
+
 class CrossScopeReadAdapter extends InMemoryTenantPersistenceAdapter {
   override async get<T>(
     scope: TenantScope & { userId: string },
@@ -242,6 +260,38 @@ async function main(): Promise<void> {
   }
   if (!rejectedForeignSearch) {
     throw new Error("Memory search trusted a cross-scope row returned by its adapter.");
+  }
+
+  const fullPageAdapter = new FullPageReadAdapter();
+  const fullPageMemory = new AsyncPersistentMemoryService(
+    { organizationId: "org-page", workspaceId: "workspace-page", userId: "user-page" },
+    fullPageAdapter,
+  );
+  await fullPageMemory.remember({
+    type: "FACT",
+    scope: "USER",
+    key: "page-boundary",
+    value: "do not silently truncate",
+    source: "ASYNC_MEMORY_TEST",
+  });
+  fullPageAdapter.returnFullPage = true;
+  for (const operation of [
+    () => fullPageMemory.search(),
+    () => fullPageMemory.count(),
+  ]) {
+    let rejectedPotentialTruncation = false;
+    try {
+      await operation();
+    } catch (error) {
+      rejectedPotentialTruncation = error instanceof Error &&
+        error.message.includes("MEMORY_RESULT_SET_MAY_BE_TRUNCATED");
+    }
+    if (!rejectedPotentialTruncation) {
+      throw new Error("Persistent memory silently accepted a potentially truncated 500-row result.");
+    }
+  }
+  if ((await fullPageMemory.search({ limit: 0 })).length !== 0) {
+    throw new Error("A zero-limit memory search should not fetch or return rows.");
   }
 
   console.log("Async tenant-scoped persistent memory: PASS");
