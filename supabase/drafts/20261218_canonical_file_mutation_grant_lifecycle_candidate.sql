@@ -2,8 +2,10 @@
 -- Apply only in a disposable local PostgreSQL/Supabase fixture for review.
 -- DO NOT add to supabase/migrations or apply to hosted/shared/production Supabase.
 --
--- Prerequisites: canonical identity, tenant persistence, execution request
--- envelope, and exact owner/privilege candidates 0001-0013.
+-- Prerequisites: the exact canonical identity, tenant-persistence, and
+-- execution-request objects/privileges present in the current ordered migration
+-- chain, plus separately reviewed owner/privilege contracts. Do not infer
+-- prerequisites from historical draft migration numbering.
 -- Unlike the historical FILE candidates, this file does not redefine identity
 -- or execution_requests, does not grant service_role private-table access,
 -- does not use BYPASSRLS, and binds the V2 operation_digest to persisted input.
