@@ -208,3 +208,19 @@ The committed chain contains 32 ordered migrations and ends with `0032_worker_pr
 **No migration 0033 exists on this PR head.** The canonical FILE grant lifecycle remains unimplemented: no canonical grant table, second FILE-specific create/approve/reject/revoke/consume RPC set, canonical append-only FILE grant events, or canonical PG17/JWT lifecycle fixture has been added. Existing lookup/approver/consume runtime adapters still reference RPC contracts that are not supplied by the current canonical migration chain. The FILE authorizer remains unwired and the tenant workspace provider, API route/worker dispatch integration, and separate FILE READ authorizer remain absent.
 
 The next implementation must add the migration and its dedicated canonical integration fixture together, then extend runtime adapters only after the RPC contract exists. Do not represent the current 32-migration replay as FILE lifecycle coverage, do not enable FILE operations, and do not apply any migration to hosted Supabase from this branch. PR #55 remains draft/unmerged; production, hosted Supabase, AWS and deployment state remain untouched.
+
+## 12. Latest request-scoped adapter synchronization — 2026-12-18
+
+PR #55 now carries the exact FILE execution adapter and regression-test files from PR #54 head `0a5dc721bd3e126047f59d48342264bb159ad386`:
+
+- `src/core/execution/file-execution-adapter.ts` — synchronized in commit `c374983d46599dc3ff3873ea6d3f62162622f21d`; Git blob `fa31f94261516da6bdc7f1e62b253d811bf8f91f`.
+- `src/tests/core/execution/file-execution-adapter.test.ts` — synchronized in commit `3e9bbbe5a3aca2ebbf0e44fc631b9cfc8876bc1f`; Git blob `34c265b733c0ea46e9ee8eb32b1d2220ad4830be`.
+
+Exact-head checks for PR #55 head `3e9bbbe5a3aca2ebbf0e44fc631b9cfc8876bc1f` completed successfully:
+
+- HAPPY CI (lint, typecheck, security contracts, build): run `50226043115`, SUCCESS.
+- PostgreSQL integration: run `50226043041`, SUCCESS. Its FILE-specific legacy regression remains legacy-only, not canonical migration-0033 coverage.
+- Canonical migration replay on local Supabase/PostgreSQL 17: run `50226043103`, SUCCESS. The workflow's optional generated-ledger commit step was skipped; no hosted migration or database was changed.
+- Vercel Preview Comments: SUCCESS.
+
+This synchronization carries the latest strict parser, durable request-action matching, operation-shape validation, empty-hash rejection, and exact executor changed-file evidence checks into the reconciliation branch. It does not add migration 0033, canonical FILE grant lifecycle RPCs, or canonical FILE lifecycle tests. The release gate in section 11 remains unchanged: FILE stays NOT CONNECTED / FAIL CLOSED; no merge, hosted Supabase write, worker activation, or production deployment is authorized by this checkpoint.
