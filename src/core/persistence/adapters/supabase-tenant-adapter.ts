@@ -206,7 +206,14 @@ function serialize<T>(id: string, data: T): string {
  * a single database transaction.
  */
 export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter, AtomicMissionGraphPersistence {
-  constructor(private readonly client: SupabaseTenantPersistenceClient) {}
+  constructor(
+    private readonly client: SupabaseTenantPersistenceClient,
+    private readonly options: { enableKeysetPagination?: boolean } = {},
+  ) {}
+
+  get supportsListPages(): boolean {
+    return this.options.enableKeysetPagination === true;
+  }
 
   async get<T>(scopeInput: TenantScope, entityType: EntityType, id: string): Promise<TenantPersistedRecord<T> | undefined> {
     const scope = completeScope(scopeInput);
@@ -242,6 +249,12 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
   }
 
   async listPage<T>(scopeInput: TenantScope, query: TenantRecordPageQuery): Promise<TenantRecordPage<T>> {
+    if (!this.supportsListPages) {
+      throw new TenantPersistenceError(
+        "PERSISTENCE_NOT_CONNECTED",
+        "Tenant keyset pagination is disabled until its reviewed SQL migration is applied.",
+      );
+    }
     const scope = completeScope(scopeInput);
     if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 500) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record page size must be between 1 and 500.");
