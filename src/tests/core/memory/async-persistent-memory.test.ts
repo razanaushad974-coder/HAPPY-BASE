@@ -59,6 +59,45 @@ class CrossScopeReadAdapter extends InMemoryTenantPersistenceAdapter {
 }
 
 async function main(): Promise<void> {
+  let scopeGetterExecuted = false;
+  const getterBackedScope = Object.defineProperties({}, {
+    organizationId: { enumerable: true, get() { scopeGetterExecuted = true; return "org-hostile"; } },
+    workspaceId: { enumerable: true, value: "workspace-1" },
+    userId: { enumerable: true, value: "user-1" },
+  });
+  let rejectedGetterScope = false;
+  try {
+    new AsyncPersistentMemoryService(getterBackedScope as never, new InMemoryTenantPersistenceAdapter());
+  } catch (error) {
+    rejectedGetterScope = error instanceof Error &&
+      "code" in error && error.code === "INVALID_TENANT_SCOPE";
+  }
+  if (!rejectedGetterScope || scopeGetterExecuted) {
+    throw new Error("Async memory constructor read a tenant-scope getter before validating the scope.");
+  }
+
+  let proxyGetExecuted = false;
+  const proxyScope = new Proxy({
+    organizationId: "org-proxy",
+    workspaceId: "workspace-proxy",
+    userId: "user-proxy",
+  }, {
+    get(target, property, receiver) {
+      proxyGetExecuted = true;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  let rejectedProxyScope = false;
+  try {
+    new AsyncPersistentMemoryService(proxyScope as never, new InMemoryTenantPersistenceAdapter());
+  } catch (error) {
+    rejectedProxyScope = error instanceof Error &&
+      "code" in error && error.code === "INVALID_TENANT_SCOPE";
+  }
+  if (!rejectedProxyScope || proxyGetExecuted) {
+    throw new Error("Async memory constructor used a Proxy get trap to read tenant identity.");
+  }
+
   const adapter = new InMemoryTenantPersistenceAdapter();
   const owner = new AsyncPersistentMemoryService(
     { organizationId: "org-1", workspaceId: "workspace-1", userId: "user-1" },
