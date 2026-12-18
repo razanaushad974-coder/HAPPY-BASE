@@ -17,6 +17,7 @@ on:
       - "scripts/security/postgres-model-b-recovery-rpc-integration.sh"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
       - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
       - "scripts/security/supabase-local-mission-approval-integration.sh"
@@ -97,6 +98,11 @@ jobs:
 
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
+
+      - name: Apply draft canonical FILE grant lifecycle on disposable local Supabase only
+        run: |
+          eval "$(supabase status --output env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql
 
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
