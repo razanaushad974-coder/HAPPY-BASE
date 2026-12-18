@@ -83,13 +83,20 @@ async function main(): Promise<void> {
     throw new Error("Tenant-scoped memory update failed.");
   }
 
-  for (const invalidPatch of [null, undefined, [], "invalid"] as unknown[]) {
+  for (const invalidPatch of [
+    null,
+    undefined,
+    [],
+    "invalid",
+    new Date(),
+    Object.assign(Object.create({ value: "inherited" }), {}),
+  ] as unknown[]) {
     let rejectedInvalidPatch = false;
     try {
       await owner.update(created.id, invalidPatch as never);
     } catch (error) {
       rejectedInvalidPatch = error instanceof Error &&
-        error.message === "Memory update patch must be an object.";
+        error.message === "Memory update patch must be a plain object.";
     }
     if (!rejectedInvalidPatch) {
       throw new Error("Memory update did not reject a malformed runtime patch before property access.");
