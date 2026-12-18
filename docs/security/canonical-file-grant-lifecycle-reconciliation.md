@@ -399,3 +399,23 @@ The ECS entrypoint composes `createAiOnlyExecutionEngine()`, which registers onl
 The draft candidate `supabase/drafts/20261208_worker_execution_capability_allowlist_candidate.sql` now requires `p_execution_capability = 'AI'` in its shared capability predicate. Both mission-task claims and dispatch-outbox claims call that predicate, so the database-side candidate gate is now aligned with the AI-only engine. The SQL contract test asserts the fixed AI-only predicate and rejects broad capability arrays.
 
 This is still a **draft-only candidate**. It has not been promoted into the canonical migration chain or applied to hosted Supabase. The staging worker must remain limited to AI until each additional capability has its own approved provider, authorization policy, tenant isolation, execution adapter, evidence/reconciliation path, and exact-head integration tests. Worker CONTROL/VERIFY/PERSIST broker capabilities are separate from execution capability and are not expanded by this change.
+
+## 15. Trusted workspace preparation failure coverage
+
+The request-scoped FILE composition now has source-level regression coverage for both
+provider failure modes before the one-shot grant consume RPC:
+
+- A provisioner returning `NOT_YET_CONNECTED` leaves the approved grant unconsumed.
+- A provisioner throwing an exception is converted by the authorization boundary
+  into a fail-closed `WAITING_APPROVAL` result; the consume RPC is not called.
+- The authorizer unit contract asserts approver membership and required-role
+  verification happen before trusted workspace preparation.
+- A false preparation result or thrown preparation error never reaches atomic
+  grant consumption.
+
+These are test-source assertions committed on the current draft branch. They are
+not represented as executed CI results until workflows run against the exact head.
+The pre-consumption provider may still create an isolated workspace before a
+concurrent grant revocation or consume conflict; resource lease/TTL cleanup is a
+separate outstanding lifecycle requirement. This section does not authorize a
+hosted migration, provider provisioning, worker activation, or FILE dispatch.
