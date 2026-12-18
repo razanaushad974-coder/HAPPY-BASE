@@ -418,6 +418,17 @@ grep -q "MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/task-audit-i
   cat "$tmp_dir/task-audit-immutable.err" >&2
   exit 1
 }
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL' >"$tmp_dir/task-audit-truncate.out" 2>"$tmp_dir/task-audit-truncate.err"; then
+TRUNCATE private.mission_task_transition_events;
+SQL
+  echo "Mission task transition evidence unexpectedly allowed TRUNCATE." >&2
+  exit 1
+fi
+grep -q "MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/task-audit-truncate.err" || {
+  echo "Task transition evidence TRUNCATE was rejected for an unexpected reason." >&2
+  cat "$tmp_dir/task-audit-truncate.err" >&2
+  exit 1
+}
 
 # Rejection is atomic: mission and all still-pending tasks become CANCELLED.
 create_waiting_mission "$requester_id" "$rejected_mission" "$rejected_task"
