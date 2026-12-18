@@ -10,7 +10,17 @@ import type {
 class FullPageReadAdapter extends InMemoryTenantPersistenceAdapter {
   returnFullPage = false;
   listCalls = 0;
+  getCalls = 0;
   lastRequestedLimit: number | undefined;
+
+  override async get<T>(
+    scope: TenantScope & { userId: string },
+    entityType: EntityType,
+    id: string,
+  ): Promise<TenantPersistedRecord<T> | undefined> {
+    this.getCalls += 1;
+    return super.get<T>(scope, entityType, id);
+  }
 
   override async list<T>(
     scope: TenantScope & { userId: string },
@@ -145,6 +155,33 @@ async function main(): Promise<void> {
     }
   }
 
+
+  const validationAdapter = new FullPageReadAdapter();
+  const validationMemory = new AsyncPersistentMemoryService(
+    { organizationId: "org-validation", workspaceId: "workspace-validation", userId: "user-validation" },
+    validationAdapter,
+  );
+  const validationRecord = await validationMemory.remember({
+    type: "FACT",
+    scope: "USER",
+    key: "invalid-confidence-boundary",
+    value: "must reject before reading",
+    source: "ASYNC_MEMORY_TEST",
+  });
+  const readsBeforeInvalidConfidence = validationAdapter.getCalls;
+  let rejectedInvalidConfidence = false;
+  try {
+    await validationMemory.update(validationRecord.id, {
+      confidence: "UNTRUSTED" as never,
+    });
+  } catch (error) {
+    rejectedInvalidConfidence = error instanceof Error &&
+      error.message === "Memory confidence is invalid.";
+  }
+  if (!rejectedInvalidConfidence ||
+      validationAdapter.getCalls !== readsBeforeInvalidConfidence) {
+    throw new Error("Async memory update did not reject invalid confidence before reading persistence.");
+  }
 
   for (const invalidQuery of [
     null,
