@@ -94,6 +94,9 @@ export class ExecutionEngineDispatchProvider
     });
 
     if (claim.status === "COMPLETED") {
+      if (!this.isBoundObservation(claim.observation, providerRequestId)) {
+        throw new Error("EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+      }
       return claim.observation;
     }
     if (claim.status !== "ACQUIRED") {
@@ -166,6 +169,9 @@ export class ExecutionEngineDispatchProvider
       return { status: "UNKNOWN", reason: "EXECUTION_IDEMPOTENCY_CONFLICT" };
     }
     if (record.status === "COMPLETED") {
+      if (!this.isBoundObservation(record.observation, providerRequestId)) {
+        return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID" };
+      }
       if (record.observation.kind === "ACKNOWLEDGED") {
         return {
           status: "SUCCEEDED",
@@ -181,6 +187,21 @@ export class ExecutionEngineDispatchProvider
       };
     }
     return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_STATE_INVALID" };
+  }
+
+  private isBoundObservation(
+    observation: ProviderDispatchObservation,
+    expectedProviderRequestId: string,
+  ): boolean {
+    if (!observation || typeof observation !== "object" ||
+        observation.provider !== this.providerId) return false;
+    if (observation.kind === "ACKNOWLEDGED") {
+      return typeof observation.providerRequestId === "string" &&
+        observation.providerRequestId === expectedProviderRequestId;
+    }
+    return observation.kind === "DEFINITIVE_FAILURE" &&
+      typeof observation.code === "string" && !!observation.code.trim() &&
+      typeof observation.message === "string" && !!observation.message.trim();
   }
 
   private providerRequestId(idempotencyKey: string): string {
