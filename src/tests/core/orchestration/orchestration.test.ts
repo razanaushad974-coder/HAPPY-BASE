@@ -743,8 +743,10 @@ async function main(): Promise<void> {
     const missionOutcomeMemory = durableMemory.find(
         (record) => record.data.key === `mission-outcome:${durableResult.missionId}`,
     );
+    if (!missionOutcomeMemory) {
+        throw new Error("Verified mission outcome was not written to memory.");
+    }
     assert(
-        missionOutcomeMemory !== undefined &&
         missionOutcomeMemory.data.type === "MISSION" &&
         missionOutcomeMemory.data.scope === "MISSION" &&
         missionOutcomeMemory.data.missionId === durableResult.missionId &&
