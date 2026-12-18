@@ -168,6 +168,23 @@ async function main(): Promise<void> {
     foreignReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
     "foreign provider outcome was exposed as successful reconciliation");
 
+  const misboundInProgressLedger: ExecutionInvocationLedger = {
+    async claim() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
+    async complete() {},
+    async lookup() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
+  };
+  const misboundInProgressProvider = new ExecutionEngineDispatchProvider(engine, misboundInProgressLedger);
+  const misboundDispatchRejected = await misboundInProgressProvider.dispatch(
+    request,
+    { idempotencyKey: "misbound-key", outboxId: "misbound-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_IDEMPOTENCY_CONFLICT");
+  assert(misboundDispatchRejected, "misbound in-progress invocation was treated as this request");
+  const misboundLookup = await misboundInProgressProvider.lookupByIdempotencyKey("misbound-key");
+  assert(misboundLookup.status === "UNKNOWN" &&
+    misboundLookup.reason === "EXECUTION_LEDGER_REQUEST_ID_BINDING_INVALID",
+    "misbound in-progress request was exposed as processing for this key");
+
   let invalidEnvelopeCalls = 0;
   const invalidProvider = new ExecutionEngineDispatchProvider({
     async execute() {
