@@ -78,38 +78,46 @@ export interface AsyncTenantPersistenceAdapter {
   ): Promise<T>;
 }
 
-export function requireCompleteScope(
+export function getCompleteScope(
   scope: TenantScope,
-): asserts scope is TenantScope & { userId: string } {
-  // This is a runtime trust boundary. Read only own data properties so inherited
-  // values and getters cannot supply tenant identity to the persistence layer.
-  let valid = false;
+): TenantScope & { userId: string } {
+  // Snapshot only own data properties. Never read scope through ordinary
+  // property access: getters and Proxy get traps must not supply identity.
   try {
     if (scope && typeof scope === "object" && !Array.isArray(scope)) {
       const prototype = Object.getPrototypeOf(scope);
       const organization = Object.getOwnPropertyDescriptor(scope, "organizationId");
       const workspace = Object.getOwnPropertyDescriptor(scope, "workspaceId");
       const user = Object.getOwnPropertyDescriptor(scope, "userId");
-      valid =
+      if (
         (prototype === Object.prototype || prototype === null) &&
         !!organization && "value" in organization &&
         typeof organization.value === "string" && !!organization.value.trim() &&
         !!workspace && "value" in workspace &&
         typeof workspace.value === "string" && !!workspace.value.trim() &&
         !!user && "value" in user &&
-        typeof user.value === "string" && !!user.value.trim();
+        typeof user.value === "string" && !!user.value.trim()
+      ) {
+        return {
+          organizationId: organization.value,
+          workspaceId: workspace.value,
+          userId: user.value,
+        };
+      }
     }
   } catch {
     // Proxies and hostile property traps are invalid boundary input.
-    valid = false;
   }
+  throw new TenantPersistenceError(
+    "INVALID_TENANT_SCOPE",
+    "Organization, workspace, and authenticated user must be own, nonblank string properties on a plain object.",
+  );
+}
 
-  if (!valid) {
-    throw new TenantPersistenceError(
-      "INVALID_TENANT_SCOPE",
-      "Organization, workspace, and authenticated user must be own, nonblank string properties on a plain object.",
-    );
-  }
+export function requireCompleteScope(
+  scope: TenantScope,
+): asserts scope is TenantScope & { userId: string } {
+  getCompleteScope(scope);
 }
 
 
@@ -187,8 +195,7 @@ export class AsyncTenantScopedRepository<T> {
     scope: TenantScope,
     private readonly adapter: AsyncTenantPersistenceAdapter,
   ) {
-    requireCompleteScope(scope);
-    this.scope = { ...scope, userId: scope.userId };
+    this.scope = getCompleteScope(scope);
   }
 
   create(id: string, data: T): Promise<TenantPersistedRecord<T>> {
