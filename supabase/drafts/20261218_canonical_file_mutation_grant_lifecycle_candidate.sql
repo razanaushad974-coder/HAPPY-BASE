@@ -521,6 +521,7 @@ DECLARE
   v_target_id text;
   v_digest text;
   v_grant private.file_mutation_approval_grants%rowtype;
+  v_created boolean:=false;
   v_now timestamptz:=clock_timestamp();
 BEGIN
   IF v_actor IS NULL OR p_request_id IS NULL OR length(btrim(p_request_id))=0
@@ -576,10 +577,31 @@ BEGIN
     v_request.organization_id,v_request.workspace_id,'FILE',v_target_id,
     v_action,v_path,v_destination,v_digest,'FOUNDER','PENDING',
     v_now+make_interval(secs=>p_ttl_seconds)
-  ) RETURNING * INTO v_grant;
+  )
+  ON CONFLICT (request_id) DO NOTHING
+  RETURNING * INTO v_grant;
+  v_created:=FOUND;
 
-  INSERT INTO private.file_mutation_approval_events(grant_id,actor_user_id,event_type,reason,occurred_at)
-  VALUES (v_grant.grant_id,v_actor,'CREATED','Execution request linked to FILE approval grant',v_now);
+  IF NOT v_created THEN
+    SELECT g.* INTO v_grant
+      FROM private.file_mutation_approval_grants g
+     WHERE g.request_id=v_request.request_id;
+    IF NOT FOUND
+       OR v_grant.operation_digest IS DISTINCT FROM v_digest
+       OR v_grant.executor_user_id IS DISTINCT FROM v_request.executor_user_id
+       OR v_grant.requester_user_id IS DISTINCT FROM v_request.requester_user_id
+       OR v_grant.target_entity_id IS DISTINCT FROM v_target_id
+       OR v_grant.operation IS DISTINCT FROM v_action
+       OR v_grant.source_path IS DISTINCT FROM v_path
+       OR v_grant.destination_path IS DISTINCT FROM v_destination
+       OR v_grant.status NOT IN ('PENDING','APPROVED')
+       OR v_grant.expires_at<=v_now THEN
+      RAISE EXCEPTION 'FILE_GRANT_ALREADY_EXISTS_WITH_DIFFERENT_OR_TERMINAL_BINDING';
+    END IF;
+  ELSE
+    INSERT INTO private.file_mutation_approval_events(grant_id,actor_user_id,event_type,reason,occurred_at)
+    VALUES (v_grant.grant_id,v_actor,'CREATED','Execution request linked to FILE approval grant',v_now);
+  END IF;
   RETURN QUERY SELECT v_grant.grant_id,v_grant.request_id,v_grant.status,v_grant.expires_at,v_grant.operation_digest;
 END;
 $create$;
