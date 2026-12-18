@@ -168,6 +168,35 @@ async function main(): Promise<void> {
     foreignReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
     "foreign provider outcome was exposed as successful reconciliation");
 
+  const foreignRequestResultLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "happy-execution-engine:v1",
+          providerRequestId: "happy-execution:foreign-request-result",
+          response: {
+            executionResultId: "foreign-execution-result",
+            requestId: "different-task-request",
+            evidenceIds: ["foreign-evidence"],
+            completedAt: new Date().toISOString(),
+          },
+        },
+      };
+    },
+    async complete() {},
+    async lookup() { return { status: "NOT_FOUND" }; },
+  };
+  const foreignRequestResultProvider = new ExecutionEngineDispatchProvider(engine, foreignRequestResultLedger);
+  const foreignRequestResultRejected = await foreignRequestResultProvider.dispatch(
+    request,
+    { idempotencyKey: "foreign-request-result", outboxId: "foreign-request-result-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignRequestResultRejected,
+    "completed ledger replay accepted an execution result for a different task request");
+
   const misboundInProgressLedger: ExecutionInvocationLedger = {
     async claim() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
     async complete() {},
