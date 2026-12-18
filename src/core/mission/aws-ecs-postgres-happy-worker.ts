@@ -61,6 +61,15 @@ export function createAwsEcsPostgresHappyWorker(
       return composition.broker.listAuthorizedTenantScopes();
     },
 
+    runOneRecoveredDispatch(scope: WorkerTenantScope) {
+      const dispatch = resolveProvider(scope);
+      return orchestrator.runNextRecoveredWorkerDispatch({
+        tenantScope: scope,
+        leaseMilliseconds,
+        provider: dispatch.provider,
+      });
+    },
+
     runOneReadyTask(scope: WorkerTenantScope) {
       const tenantScope: TenantScope = {
         organizationId: scope.organizationId,
