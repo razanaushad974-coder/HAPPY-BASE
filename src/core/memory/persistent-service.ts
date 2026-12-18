@@ -193,6 +193,37 @@ export class PersistentMemoryService {
         return records.length;
     }
 
+    private assertMemoryQuery(query: MemoryQuery): void {
+        if (!query || typeof query !== "object" || Array.isArray(query)) {
+            throw new Error("Memory query must be an object.");
+        }
+        for (const [field, value] of [
+            ["userId", query.userId],
+            ["workspaceId", query.workspaceId],
+            ["projectId", query.projectId],
+            ["missionId", query.missionId],
+            ["taskId", query.taskId],
+            ["key", query.key],
+        ] as const) {
+            if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+                throw new Error(`Memory query ${field} must be a non-empty string.`);
+            }
+        }
+        if (query.text !== undefined && typeof query.text !== "string") {
+            throw new Error("Memory query text must be a string.");
+        }
+        if (query.type !== undefined && !(MEMORY_TYPES as readonly string[]).includes(query.type)) {
+            throw new Error("Memory query type is invalid.");
+        }
+        if (query.scope !== undefined && !(MEMORY_SCOPES as readonly string[]).includes(query.scope)) {
+            throw new Error("Memory query scope is invalid.");
+        }
+        if (query.limit !== undefined &&
+            (!Number.isSafeInteger(query.limit) || query.limit < 0 || query.limit > 1000)) {
+            throw new Error("Memory query limit must be an integer between 0 and 1000.");
+        }
+    }
+
     private assertMemoryScope(memory: HappyMemory, expectedId: string): void {
         if (
             !memory || typeof memory !== "object" ||
