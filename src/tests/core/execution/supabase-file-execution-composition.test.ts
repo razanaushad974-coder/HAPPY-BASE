@@ -75,7 +75,7 @@ function durableRequestRow(boundRequest: ExecutionRequest = request) {
   };
 }
 
-function createClient(options: { authenticated?: boolean; grantApproved?: boolean; consumeGrant?: boolean; request?: ExecutionRequest } = {}) {
+function createClient(options: { authenticated?: boolean; grantApproved?: boolean; consumeGrant?: boolean; consumeGrantThrows?: boolean; request?: ExecutionRequest } = {}) {
   const calls: string[] = [];
   const boundRequest = options.request ?? request;
   const client = {
@@ -147,6 +147,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
         assert.equal(args.p_grant_id, "66666666-6666-4666-8666-666666666666");
         assert.equal("p_executor_user_id" in args, false);
         assert.equal("p_approver_user_id" in args, false);
+        if (options.consumeGrantThrows) throw new Error("simulated consume transport failure");
         return { data: options.consumeGrant === false ? false : true, error: null };
       }
       return { data: null, error: new Error(`unexpected RPC: ${functionName}`) };
@@ -282,6 +283,20 @@ async function main() {
   assert.equal(consumeRaceResult.status, "WAITING_APPROVAL");
   assert.equal(releaseCalls, releaseCallsBeforeRace + 1);
   assert.ok(executionOrder.indexOf("workspace:release") > executionOrder.indexOf("workspace:provision"));
+
+  // A transport error during atomic consume is ambiguous, but no file
+  // operation has started. Release the temporary lease and fail closed.
+  const consumeTransportFailure = createClient({ consumeGrantThrows: true });
+  const releaseCallsBeforeTransportFailure = releaseCalls;
+  const consumeTransportComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    consumeTransportFailure.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(consumeTransportComposition.status, "READY");
+  const consumeTransportResult = await consumeTransportComposition.adapter.execute(request);
+  assert.equal(consumeTransportResult.status, "WAITING_APPROVAL");
+  assert.equal(releaseCalls, releaseCallsBeforeTransportFailure + 1);
 
   // A provider outage after a valid grant is discovered must not consume
   // that grant. The adapter returns to WAITING_APPROVAL and can be retried
