@@ -1,4 +1,3 @@
-import { createAiOnlyExecutionEngine } from "../execution/ai-only-worker-engine";
 import { createAwsEcsPostgresHappyWorker, runAwsEcsPostgresHappyWorkerProcess } from "./aws-ecs-postgres-happy-worker";
 import { createProductionAwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
 import { loadAwsEcsWorkerEnvironment } from "./aws-ecs-worker-environment";
@@ -9,7 +8,6 @@ async function main(): Promise<void> {
   const runtime = await createProductionAwsEcsPostgresWorkerRuntime(configuration.runtime);
   const worker = createAwsEcsPostgresHappyWorker({
     runtime,
-    executionEngine: createAiOnlyExecutionEngine(),
     leaseMilliseconds: configuration.leaseMilliseconds,
   });
 
