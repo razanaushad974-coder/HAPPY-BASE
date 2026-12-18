@@ -48,6 +48,7 @@
 
 - Superseded legacy tenant-context and execution-request RPC design notes; replacement read-only tenant-context RPC is included as migration 0019.
 - Legacy file-mutation atomic-consume candidate.
+- `20261218_tenant_record_keyset_pagination_candidate.sql` remains design-only and excluded from the 32-migration chain. It defines authenticated tenant-scoped keyset paging with a stable primary-key cursor; it is not called by the runtime adapter until local replay, JWT adversarial tests, and an explicit migration review pass. It does not promise a cross-request MVCC snapshot.
 - Migration 0032 removes direct execution of the trusted worker-principal verifier from the worker LOGIN and API roles; only the scheduler RPC owner retains the helper grant.
 - Migration 0025 applies the worker execution-capability claim allowlist before dispatch-role grants. PERSIST remains excluded from executable task capabilities.
 - Migration 0026 provisions a restricted NOLOGIN dispatch role with a fixed RPC allowlist; LOGIN activation, secret provisioning, principal registration, and tenant grants remain separate operator gates.
