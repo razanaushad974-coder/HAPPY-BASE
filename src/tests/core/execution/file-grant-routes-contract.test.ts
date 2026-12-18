@@ -52,7 +52,7 @@ for (const internalFunction of [
   "guard_file_mutation_grant_update",
   "reject_file_mutation_approval_event_mutation",
 ]) {
-  const escaped = internalFunction.replace(/[.*+?^${}()|[\]\\]/g, "\\assert.doesNotMatch(revoke, /body\.(actor|userId|role)/i);");
+  const escaped = internalFunction;
   assert.match(
     lifecycleSql,
     new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;", "i"),
