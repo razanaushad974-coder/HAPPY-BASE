@@ -226,10 +226,7 @@ begin
      or p_observation is null or jsonb_typeof(p_observation) is distinct from 'object'
      or coalesce(p_observation->>'provider','') = ''
      or coalesce(p_observation->>'kind','') not in ('ACKNOWLEDGED','DEFINITIVE_FAILURE')
-     or (p_observation->>'kind' = 'ACKNOWLEDGED'
-       and coalesce(p_observation->>'providerRequestId','') = '')
-     or (p_observation ? 'providerRequestId'
-       and coalesce(p_observation->>'providerRequestId','') = '') then
+     or coalesce(p_observation->>'providerRequestId','') = '' then
     raise exception 'INVALID_EXECUTION_INVOCATION_COMPLETION' using errcode = '22023';
   end if;
 
