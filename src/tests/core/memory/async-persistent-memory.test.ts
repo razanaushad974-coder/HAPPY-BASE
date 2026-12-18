@@ -9,11 +9,15 @@ import type {
 
 class FullPageReadAdapter extends InMemoryTenantPersistenceAdapter {
   returnFullPage = false;
+  listCalls = 0;
+  lastRequestedLimit: number | undefined;
 
   override async list<T>(
     scope: TenantScope & { userId: string },
     query?: TenantRecordQuery,
   ): Promise<TenantPersistedRecord<T>[]> {
+    this.listCalls += 1;
+    this.lastRequestedLimit = query?.limit;
     const records = await super.list<T>(scope, query);
     if (!this.returnFullPage || records.length === 0) return records;
     const first = records[0];
@@ -289,9 +293,16 @@ async function main(): Promise<void> {
     if (!rejectedPotentialTruncation) {
       throw new Error("Persistent memory silently accepted a potentially truncated 500-row result.");
     }
+    if (fullPageAdapter.lastRequestedLimit !== 500) {
+      throw new Error("Persistent memory did not request the adapter's maximum 500-row page.");
+    }
   }
+  const readsBeforeZeroLimit = fullPageAdapter.listCalls;
   if ((await fullPageMemory.search({ limit: 0 })).length !== 0) {
     throw new Error("A zero-limit memory search should not fetch or return rows.");
+  }
+  if (fullPageAdapter.listCalls !== readsBeforeZeroLimit) {
+    throw new Error("A zero-limit memory search unexpectedly queried persistent storage.");
   }
 
   console.log("Async tenant-scoped persistent memory: PASS");
