@@ -119,7 +119,8 @@ async function main(): Promise<void> {
       throw new Error("Async memory search accepted a malformed query or unsafe limit.");
     }
   }
-\n  let rejectedInvalidEnum = false;
+
+  let rejectedInvalidEnum = false;
   try {
     await owner.remember({
       type: "NOT_A_MEMORY_TYPE" as never,
