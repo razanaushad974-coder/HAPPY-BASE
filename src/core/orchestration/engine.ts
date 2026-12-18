@@ -1211,6 +1211,53 @@ contextSummary:
             persisted: true,
         };
 
+        // Persist a compact mission outcome back into the same scoped memory
+        // service used by command/context resolution. Store references and
+        // verified task states, never raw execution output or secrets.
+        const missionOutcomeKey = `mission-outcome:${currentMission.id}`;
+        const missionOutcomeValue = JSON.stringify({
+            requestId: request.id,
+            missionId: currentMission.id,
+            projectId: request.activeProjectId,
+            planId: plan.id,
+            status: finalStatus,
+            progressPercent: currentMission.progressPercent,
+            completedTaskIds: currentMission.completedTaskIds,
+            blockedTaskIds: currentMission.blockedTaskIds,
+            failedTaskIds: currentMission.failedTaskIds,
+            tasks: currentTasks.map((task) => ({
+                id: task.id,
+                title: task.title,
+                status: task.status,
+                verificationRequired: task.verificationRequired,
+            })),
+            verificationRequestId,
+            evidenceIds: [...new Set(allEvidenceIds)],
+            completedAt: finalResult.trace.completedAt,
+        });
+        const priorMissionOutcome = await persistentMemory.search({
+            key: missionOutcomeKey,
+            missionId: currentMission.id,
+            limit: 1,
+        });
+        if (priorMissionOutcome[0]) {
+            await persistentMemory.update(priorMissionOutcome[0].id, {
+                value: missionOutcomeValue,
+                confidence: finalStatus === "COMPLETED" ? "HIGH" : "MEDIUM",
+            });
+        } else {
+            await persistentMemory.remember({
+                type: "MISSION",
+                scope: "MISSION",
+                projectId: request.activeProjectId,
+                missionId: currentMission.id,
+                key: missionOutcomeKey,
+                value: missionOutcomeValue,
+                confidence: finalStatus === "COMPLETED" ? "HIGH" : "MEDIUM",
+                source: "PIPELINE_MISSION_OUTCOME",
+            });
+        }
+
         await state.audit().create(
             `audit-final-${request.id}`,
             {
