@@ -62,10 +62,40 @@ async function main(): Promise<void> {
     throw new Error("A caller query escaped the repository's authenticated user scope.");
   }
 
+  const hostilePatch = {
+    value: "Still tenant-owned",
+    userId: "attacker-user",
+    workspaceId: "attacker-workspace",
+    id: "attacker-memory-id",
+    type: "INSTRUCTION",
+  } as unknown as Parameters<typeof owner.update>[1];
+  const safelyUpdated = await owner.update(created.id, hostilePatch);
+  if (
+    safelyUpdated.userId !== "user-1" ||
+    safelyUpdated.workspaceId !== "workspace-1" ||
+    safelyUpdated.id !== created.id
+  ) {
+    throw new Error("Memory update accepted caller-supplied identity or tenant fields.");
+  }
+
   const updated = await owner.update(created.id, { value: "Hindi and English" });
   if (updated.value !== "Hindi and English") {
     throw new Error("Tenant-scoped memory update failed.");
   }
+
+  let rejectedInvalidEnum = false;
+  try {
+    await owner.remember({
+      type: "NOT_A_MEMORY_TYPE" as never,
+      scope: "USER",
+      key: "invalid-type",
+      value: "must not be stored",
+      source: "ASYNC_MEMORY_TEST",
+    });
+  } catch (error) {
+    rejectedInvalidEnum = error instanceof Error && error.message.includes("type is invalid");
+  }
+  if (!rejectedInvalidEnum) throw new Error("Memory accepted an unsupported memory type.");
 
   let rejectedInvalidExpiry = false;
   try {
