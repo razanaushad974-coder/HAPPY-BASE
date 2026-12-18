@@ -4,6 +4,8 @@ import {
   type AsyncTenantPersistenceAdapter,
   type TenantPersistedRecord,
   type TenantRecordQuery,
+  type TenantRecordPageQuery,
+  type TenantRecordPage,
 } from "../async-tenant-repository";
 import type { EntityType } from "../types";
 import type { TenantScope } from "../../state/types";
@@ -15,7 +17,7 @@ type DbResult<T = unknown> = { data: T; error: { code?: string; message?: string
 
 export interface SupabaseTenantPersistenceClient {
   rpc(
-    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record" | "happy_create_mission_graph" | "happy_transition_mission_task_atomic",
+    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_list_tenant_records_page" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record" | "happy_create_mission_graph" | "happy_transition_mission_task_atomic",
     args: Record<string, unknown>,
   ): PromiseLike<DbResult<unknown>>;
 }
@@ -237,6 +239,42 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     if (error) mapError(error);
     if (!Array.isArray(data)) throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_LIST");
     return data.map((row) => mapRow<T>(row, scope));
+  }
+
+  async listPage<T>(scopeInput: TenantScope, query: TenantRecordPageQuery): Promise<TenantRecordPage<T>> {
+    const scope = completeScope(scopeInput);
+    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 500) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record page size must be between 1 and 500.");
+    }
+    if (query.entityType) validateEntity(query.entityType);
+    if (query.cursor && (
+      !ENTITY_TYPES.has(query.cursor.entityType) ||
+      typeof query.cursor.recordId !== "string" || !query.cursor.recordId.trim() ||
+      (query.entityType !== undefined && query.cursor.entityType !== query.entityType)
+    )) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record cursor is invalid.");
+    }
+    const { data, error } = await this.client.rpc("happy_list_tenant_records_page", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_entity_type: query.entityType ?? null,
+      p_cursor_entity_type: query.cursor?.entityType ?? null,
+      p_cursor_record_id: query.cursor?.recordId ?? null,
+      p_limit: query.limit + 1,
+    });
+    if (error) mapError(error);
+    if (!Array.isArray(data) || data.length > query.limit + 1) {
+      throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_PAGE");
+    }
+    const selected = data.map((row) => mapRow<T>(row, scope));
+    const hasMore = selected.length > query.limit;
+    const records = selected.slice(0, query.limit);
+    const last = records[records.length - 1];
+    return {
+      records,
+      hasMore,
+      ...(hasMore && last ? { nextCursor: { entityType: last.entityType, recordId: last.id } } : {}),
+    };
   }
 
   async create<T>(scopeInput: TenantScope, entityType: EntityType, id: string, data: T): Promise<TenantPersistedRecord<T>> {
