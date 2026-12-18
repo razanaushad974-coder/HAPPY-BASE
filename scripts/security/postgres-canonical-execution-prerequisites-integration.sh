@@ -123,6 +123,184 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
  echo "FAIL: task/mission mismatch accepted" >&2; exit 1
 fi
 
+# Canonical FILE grant lifecycle: request intent is read from the persisted
+# approved envelope; distinct founder decision; executor lookup and atomic consume.
+seed_task "$REQUESTER" canonical-file-mission canonical-file-task
+file_request="$(psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT status||':'||approval_status
+ FROM public.create_authenticated_execution_request(
+  'canonical-file-request','canonical-file-task','canonical-file-mission','$ORG','$WS',
+  'FILE','CREATE',
+  '{\"operation\":\"CREATE\",\"path\":\"docs/notes.txt\",\"content\":\"hello world\"}'::jsonb,
+  '{\"token\":\"docs/notes.txt\",\"entityType\":\"FILE\",\"entityId\":\"file-entity-1\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
+  'canonical-file-idem');
+ COMMIT;")"
+expect 'WAITING_APPROVAL:PENDING' "$file_request" 'FILE request starts pending'
+expect t "$(decide_request "$FOUNDER" canonical-file-request APPROVED)" 'founder approves FILE request'
+grant_row="$(psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT grant_id::text||':'||status||':'||operation_digest
+ FROM public.create_authenticated_file_mutation_approval_grant('canonical-file-request',900);
+ COMMIT;")"
+IFS=':' read -r file_grant_id file_grant_status file_operation_digest <<< "$grant_row"
+expect PENDING "$file_grant_status" 'FILE grant starts pending'
+if [[ ! "$file_operation_digest" =~ ^[0-9a-f]{64}$ ]]; then echo "FAIL: FILE operation digest malformed" >&2; exit 1; fi
+expect f "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.decide_authenticated_file_mutation_approval_grant('$file_grant_id','APPROVED','Self approval attempt');
+ COMMIT;" | grep -E '^(t|f) "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
+ | tail -n 1)" 'FILE requester cannot self-approve'
+expect t "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$FOUNDER';
+ SELECT public.decide_authenticated_file_mutation_approval_grant('$file_grant_id','APPROVED','Founder approved exact file operation');
+ COMMIT;" | grep -E '^(t|f) "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
+ | tail -n 1)" 'distinct founder approves FILE grant'
+lookup_row="$(psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT grant_id::text||':'||approver_user_id::text||':'||operation_digest||':'||status
+ FROM public.resolve_authenticated_file_mutation_approval_grant(
+  '$ORG','$WS','canonical-file-request','canonical-file-task','canonical-file-mission',
+  '$REQUESTER','file-entity-1','CREATE','docs/notes.txt',NULL,'$file_operation_digest');
+ COMMIT;")"
+expect "$file_grant_id:$FOUNDER:$file_operation_digest:APPROVED" "$lookup_row" 'executor exact FILE grant lookup'
+approver_row="$(psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT approver_user_id::text||':'||organization_role||':'||workspace_role
+ FROM public.resolve_authenticated_file_mutation_approver_membership('$file_grant_id','$ORG','$WS');
+ COMMIT;")"
+expect "$FOUNDER:FOUNDER:OWNER" "$approver_row" 'persisted approver membership lookup'
+changed_lookup="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT count(*) FROM public.resolve_authenticated_file_mutation_approval_grant(
+  '$ORG','$WS','canonical-file-request','canonical-file-task','canonical-file-mission',
+  '$REQUESTER','file-entity-1','CREATE','docs/notes.txt',NULL,repeat('f',64));
+ COMMIT;")"
+expect 0 "$changed_lookup" 'changed digest cannot discover grant'
+expect t "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.consume_file_mutation_approval_grant(
+  '$file_grant_id','$ORG','$WS','canonical-file-request','canonical-file-task','canonical-file-mission',
+  'file-entity-1','CREATE','docs/notes.txt',NULL,'$file_operation_digest');
+ COMMIT;" | grep -E '^(t|f) "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
+ | tail -n 1)" 'exact one-shot FILE grant consume'
+expect f "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.consume_file_mutation_approval_grant(
+  '$file_grant_id','$ORG','$WS','canonical-file-request','canonical-file-task','canonical-file-mission',
+  'file-entity-1','CREATE','docs/notes.txt',NULL,'$file_operation_digest');
+ COMMIT;" | grep -E '^(t|f) "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
+ | tail -n 1)" 'FILE grant replay denied'
+event_count="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM private.file_mutation_approval_events WHERE grant_id='$file_grant_id';")"
+expect 3 "$event_count" 'FILE grant create/approve/consume events'
+
+# Executor may revoke a pending grant before approval.
+seed_task "$REQUESTER" canonical-file-revoke-mission canonical-file-revoke-task
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT * FROM public.create_authenticated_execution_request(
+ 'canonical-file-revoke-request','canonical-file-revoke-task','canonical-file-revoke-mission',
+ '$ORG','$WS','FILE','DELETE','{\"operation\":\"DELETE\",\"path\":\"docs/old.txt\"}'::jsonb,
+ '{\"token\":\"docs/old.txt\",\"entityType\":\"FILE\",\"entityId\":\"file-entity-2\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
+ 'canonical-file-revoke-idem'); COMMIT;"
+expect t "$(decide_request "$FOUNDER" canonical-file-revoke-request APPROVED)" 'founder approves revoke test request'
+pending_grant="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT grant_id FROM public.create_authenticated_file_mutation_approval_grant('canonical-file-revoke-request',900);
+ COMMIT;")"
+expect t "$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT public.revoke_authenticated_file_mutation_approval_grant('$pending_grant','Executor revoked pending grant');
+ COMMIT;" | grep -E '^(t|f) "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
+ | tail -n 1)" 'executor revokes pending FILE grant'
+revoked_status="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SELECT status FROM private.file_mutation_approval_grants WHERE grant_id='$pending_grant';")"
+expect REVOKED "$revoked_status" 'FILE grant revocation persisted'
+
 expect 'WAITING_APPROVAL:PENDING:canonical-req-3' "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
 expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
