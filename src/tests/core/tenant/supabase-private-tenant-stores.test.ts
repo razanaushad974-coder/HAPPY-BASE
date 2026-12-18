@@ -428,7 +428,7 @@ async function main(): Promise<void> {
     pendingGrants[0]?.operation === "MODIFY" &&
     pendingGrants[0]?.destinationPath === null,
     "Founder FILE grant inbox adapter did not validate/map pending metadata.");
-  const listCall = lifecycleCalls[3];
+  const listCall = lifecycleCalls[2];
   assert(listCall?.functionName === "list_authenticated_pending_file_mutation_approval_grants" &&
     listCall.args.p_organization_id === "org-1" &&
     listCall.args.p_workspace_id === "workspace-1" &&
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
     "Pending FILE grant inbox must bind only selected tenant scope and bounded limit.");
   assert(!(await lifecycleStore.revokeGrant("grant-lifecycle-1", "No longer needed")),
     "A false FILE grant revoke RPC result must fail closed.");
-  const revokeCall = lifecycleCalls[2];
+  const revokeCall = lifecycleCalls[3];
   assert(revokeCall?.functionName === "revoke_authenticated_file_mutation_approval_grant" &&
     revokeCall.args.p_grant_id === "grant-lifecycle-1" &&
     revokeCall.args.p_reason === "No longer needed",
