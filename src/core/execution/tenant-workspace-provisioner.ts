@@ -26,12 +26,17 @@ export interface TenantWorkspaceProvisioner {
   /**
    * Called only after request identity and exact organization/workspace
    * membership have been verified. The provider must not accept a path or
-   * tenant identity from request payload.
+   * tenant identity from request payload. Provisioning must be failure-atomic:
+   * if it throws or cannot return a valid lease, it must roll back any partial
+   * temporary mounts itself or guarantee a bounded lease TTL. The durable
+   * tenant volume and user data must never be removed as rollback.
    */
   provision(context: CanonicalTenantContext): Promise<TenantWorkspaceProvisioningResult>;
   /**
    * Idempotently release only the temporary mount/lease created by provision.
-   * Must never delete the tenant's durable volume or user data.
+   * Must never delete the tenant's durable volume or user data. Implementations
+   * must tolerate duplicate release calls and scope release to this exact
+   * verified tenant context.
    */
   release(context: CanonicalTenantContext): Promise<void>;
 }
