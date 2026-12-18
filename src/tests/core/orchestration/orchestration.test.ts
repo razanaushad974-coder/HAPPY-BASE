@@ -737,8 +737,34 @@ async function main(): Promise<void> {
         "Main orchestration pipeline did not persist task lifecycle transitions through the durable adapter.",
     );
     assert(
-        durableCommands.length === 1 && durableMemory.length === 1,
-        "Durable orchestration did not persist its command and memory through the tenant adapter.",
+        durableCommands.length === 1 && durableMemory.length === 2,
+        "Durable orchestration did not persist its command and mission outcome memory through the tenant adapter.",
+    );
+    const missionOutcomeMemory = durableMemory.find(
+        (record) => record.data.key === `mission-outcome:${durableResult.missionId}`,
+    );
+    assert(
+        missionOutcomeMemory !== undefined &&
+        missionOutcomeMemory.data.type === "MISSION" &&
+        missionOutcomeMemory.data.scope === "MISSION" &&
+        missionOutcomeMemory.data.missionId === durableResult.missionId &&
+        missionOutcomeMemory.data.source === "PIPELINE_MISSION_OUTCOME",
+        "Verified mission outcome was not written to memory with the exact mission scope.",
+    );
+    const persistedOutcome = JSON.parse(missionOutcomeMemory.data.value) as {
+        missionId?: string;
+        status?: string;
+        tasks?: Array<{ id: string; status: string }>;
+    };
+    assert(
+        persistedOutcome.missionId === durableResult.missionId &&
+        persistedOutcome.tasks?.length === durableTasks.length &&
+        persistedOutcome.tasks.every((task) =>
+            durableTasks.some((record) =>
+                record.id === task.id && record.data.status === task.status,
+            ),
+        ),
+        "Mission outcome memory does not match the durable task lifecycle records.",
     );
     assert(
         !existsSync(durableStateFile),
