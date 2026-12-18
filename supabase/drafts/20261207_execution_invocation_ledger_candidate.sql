@@ -242,8 +242,7 @@ begin
      and i.idempotency_key = p_idempotency_key
      and i.payload_digest = p_payload_digest
      and i.claim_token = p_claim_token
-     and (p_observation->>'providerRequestId' is null
-       or i.provider_request_id = p_observation->>'providerRequestId')
+     and i.provider_request_id = p_observation->>'providerRequestId'
      and i.status = 'IN_PROGRESS';
 
   if not found then
