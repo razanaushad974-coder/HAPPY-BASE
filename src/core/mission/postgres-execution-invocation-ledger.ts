@@ -157,7 +157,7 @@ export class PostgresExecutionInvocationLedger implements ExecutionInvocationLed
       return { status: "IN_PROGRESS", providerRequestId: row.provider_request_id };
     }
     if (row.claim_status === "COMPLETED") {
-      return { status: "COMPLETED", observation: mapObservation(row.observation) };
+      return { status: "COMPLETED", observation: completedObservation(row.provider_request_id, row.observation) };
     }
     return { status: "CONFLICT" };
   }
