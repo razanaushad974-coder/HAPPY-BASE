@@ -587,12 +587,108 @@ begin
 
   if not found then raise exception 'VERSION_CONFLICT' using errcode = '40001'; end if;
 
+  -- Append immutable audit evidence in this same PostgreSQL transaction.
+  -- Any event constraint/policy failure rolls back both aggregate updates.
+  insert into private.mission_task_transition_events (
+    organization_id, workspace_id, user_id, actor_user_id,
+    mission_id, task_id, from_status, to_status,
+    mission_version_before, mission_version_after,
+    task_version_before, task_version_after,
+    verification_request_id, occurred_at
+  ) values (
+    p_organization_id, p_workspace_id, v_actor, v_actor,
+    p_mission_id, p_task_id, v_current_task_status, v_next_task_status,
+    p_expected_mission_version, p_expected_mission_version + 1,
+    p_expected_task_version, p_expected_task_version + 1,
+    p_verification_request_id, clock_timestamp()
+  );
+
   return jsonb_build_object(
     'mission', jsonb_build_object('version', p_expected_mission_version + 1, 'data', p_next_mission),
     'task', jsonb_build_object('version', p_expected_task_version + 1, 'data', p_next_task)
   );
 end;
 $transition_mission_task$;
+
+-- Immutable audit evidence for every durable mission task status transition.
+-- The event is inserted by the same RPC transaction as task + mission updates.
+create table if not exists private.mission_task_transition_events (
+  event_id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null,
+  workspace_id uuid not null,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  actor_user_id uuid not null references auth.users(id) on delete restrict,
+  mission_id text not null check (length(btrim(mission_id)) > 0),
+  task_id text not null check (length(btrim(task_id)) > 0),
+  from_status text not null,
+  to_status text not null,
+  mission_version_before bigint not null check (mission_version_before >= 1),
+  mission_version_after bigint not null check (mission_version_after = mission_version_before + 1),
+  task_version_before bigint not null check (task_version_before >= 1),
+  task_version_after bigint not null check (task_version_after = task_version_before + 1),
+  verification_request_id text,
+  occurred_at timestamptz not null,
+  constraint happy_mission_task_transition_status_change
+    check (from_status <> to_status),
+  constraint happy_mission_task_transition_workspace_fk
+    foreign key (organization_id, workspace_id)
+    references private.workspaces(organization_id, workspace_id)
+    on delete restrict
+);
+
+create index if not exists mission_task_transition_events_scope_idx
+  on private.mission_task_transition_events
+    (organization_id, workspace_id, user_id, mission_id, occurred_at, event_id);
+
+alter table private.mission_task_transition_events enable row level security;
+revoke all on private.mission_task_transition_events
+  from public, anon, authenticated, service_role;
+
+create or replace function private.reject_mission_task_transition_event_mutation()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $immutable_task_event$
+begin
+  raise exception 'MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY'
+    using errcode = '55000';
+end;
+$immutable_task_event$;
+
+drop trigger if exists happy_mission_task_transition_event_immutable
+  on private.mission_task_transition_events;
+create trigger happy_mission_task_transition_event_immutable
+before update or delete on private.mission_task_transition_events
+for each row execute function private.reject_mission_task_transition_event_mutation();
+
+drop policy if exists happy_mission_task_transition_event_insert
+  on private.mission_task_transition_events;
+create policy happy_mission_task_transition_event_insert
+  on private.mission_task_transition_events
+  for insert to happy_mission_graph_rpc_owner
+  with check (
+    actor_user_id = private.happy_current_authenticated_user_id()
+    and exists (
+      select 1 from public.happy_tenant_records m
+       where m.organization_id = mission_task_transition_events.organization_id
+         and m.workspace_id = mission_task_transition_events.workspace_id
+         and m.user_id = mission_task_transition_events.user_id
+         and m.entity_type = 'MISSION'
+         and m.record_id = mission_task_transition_events.mission_id
+         and m.version = mission_task_transition_events.mission_version_after
+    )
+    and exists (
+      select 1 from public.happy_tenant_records t
+       where t.organization_id = mission_task_transition_events.organization_id
+         and t.workspace_id = mission_task_transition_events.workspace_id
+         and t.user_id = mission_task_transition_events.user_id
+         and t.entity_type = 'TASK'
+         and t.record_id = mission_task_transition_events.task_id
+         and t.data->>'missionId' = mission_task_transition_events.mission_id
+         and t.version = mission_task_transition_events.task_version_after
+         and t.data->>'status' = mission_task_transition_events.to_status
+    )
+  );
 
 -- No grants are issued here. A separate reviewed owner/ACL candidate must
 -- establish exact function ownership and least-privilege EXECUTE grants.
