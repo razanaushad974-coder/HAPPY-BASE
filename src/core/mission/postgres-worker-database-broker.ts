@@ -178,15 +178,19 @@ function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> 
   return copyJson(value, 0) as Readonly<Record<string, unknown>>;
 }
 
-function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
+function mapApprovedExecutionRequest(
+  value: unknown,
+  expectedMissionId: string,
+  expectedTaskId: string,
+): ExecutionRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
   }
   const row = value as Record<string, unknown>;
   const capabilities = ["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"];
   if (typeof row.id !== "string" || !row.id.trim() ||
-      typeof row.missionId !== "string" || !row.missionId.trim() ||
-      typeof row.taskId !== "string" || !row.taskId.trim() ||
+      typeof row.missionId !== "string" || row.missionId !== expectedMissionId ||
+      typeof row.taskId !== "string" || row.taskId !== expectedTaskId ||
       typeof row.capability !== "string" || !capabilities.includes(row.capability) ||
       typeof row.action !== "string" || !row.action.trim() ||
       !row.input || typeof row.input !== "object" || Array.isArray(row.input) ||
@@ -211,14 +215,18 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
   });
 }
 
-function mapLease(row: LeaseRow): WorkerTaskLease {
+function mapLease(
+  row: LeaseRow,
+  expectedMissionId: string,
+  expectedTaskId: string,
+): WorkerTaskLease {
   return Object.freeze({
     leaseId: nonEmpty(row.lease_id, "lease_id"),
     attempt: positiveInteger(integer(row.attempt, "attempt"), "attempt"),
     fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
     expiresAt: iso(row.expires_at, "expires_at"),
     taskVersion: positiveInteger(integer(row.task_version, "task_version"), "task_version"),
-    executionRequest: mapApprovedExecutionRequest(row.execution_request),
+    executionRequest: mapApprovedExecutionRequest(row.execution_request, expectedMissionId, expectedTaskId),
   });
 }
 
@@ -309,7 +317,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         "select * from private.happy_worker_claim_mission_task($1,$2,$3,$4,$5,$6,$7,$8)",
         [...scope, input.missionId, input.taskId, input.ownerId, input.leaseMilliseconds],
       );
-      return mapLease(one(result.rows));
+      return mapLease(one(result.rows), input.missionId, input.taskId);
     });
   }
 
