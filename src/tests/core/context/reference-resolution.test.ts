@@ -36,6 +36,26 @@ function expectResolved(
 }
 
 async function main(): Promise<void> {
+  const memoryContext = buildContext({
+    memorySummary: "historic-note: prior preference",
+  });
+  assert(
+    memoryContext.referencedEntities.length === 1 &&
+      memoryContext.referencedEntities[0].source === "MEMORY" &&
+      memoryContext.referencedEntities[0].confidence === "LOW",
+    "Persisted memory must remain explicitly low-confidence context, not verified active state.",
+  );
+
+  const memoryOnlyReference = resolveContext(
+    { memorySummary: "historic-note: project-happy" },
+    "isko update karo",
+  );
+  assert(
+    memoryOnlyReference.requiresClarification &&
+      memoryOnlyReference.resolvedReferences.length === 0,
+    "Persisted memory alone must not authorize deterministic entity-reference resolution.",
+  );
+
   // ==================================================
   // PROJECT
   // ==================================================
