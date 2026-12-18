@@ -62,22 +62,48 @@ export interface NamedExecutorGrantStore {
   consumeApprovedGrant(scope: Scope, grantId: string, binding: NamedExecutorGrantBinding, consumedAt: string): Promise<boolean>;
 }
 
-function operationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
-  const canonical = JSON.stringify({
-    requestId: request.id,
-    requestAction: request.action,
-    taskId: request.taskId,
-    missionId: request.missionId,
-    capability: request.capability,
-    action: operation.action,
-    sourcePath: operation.path,
-    destinationPath: operation.destinationPath ?? null,
-    content: operation.content ?? null,
-    expectedPreviousContentHash: operation.expectedPreviousContentHash ?? null,
-    targetEntityType: request.targetReference?.entityType ?? null,
-    targetEntityId: request.targetReference?.entityId ?? null,
-  });
-  return createHash("sha256").update(canonical, "utf8").digest("hex");
+/**
+ * Cross-language canonical FILE mutation digest serialization.
+ *
+ * V2 uses a fixed field order and UTF-8 byte lengths, not JSON.stringify or
+ * PostgreSQL jsonb::text (whose whitespace/key ordering differs). SQL must
+ * reproduce these exact records with octet_length(convert_to(value,'UTF8')).
+ * Null is encoded as -1:, while an empty string is encoded as 0:.
+ */
+export function serializeFileMutationOperationDigestV2(
+  request: ExecutionRequest,
+  operation: WorkspaceFileOperationRequest,
+): string {
+  const fields: ReadonlyArray<readonly [string, string | null]> = [
+    ["requestId", request.id],
+    ["requestAction", request.action],
+    ["taskId", request.taskId],
+    ["missionId", request.missionId],
+    ["capability", request.capability],
+    ["action", operation.action],
+    ["sourcePath", operation.path],
+    ["destinationPath", operation.destinationPath ?? null],
+    ["content", operation.content ?? null],
+    ["expectedPreviousContentHash", operation.expectedPreviousContentHash ?? null],
+    ["targetEntityType", request.targetReference?.entityType ?? null],
+    ["targetEntityId", request.targetReference?.entityId ?? null],
+  ];
+
+  return [
+    "HAPPY_FILE_MUTATION_OPERATION_V2",
+    ...fields.map(([key, value]) =>
+      value === null
+        ? `${key}=-1:`
+        : `${key}=${Buffer.byteLength(value, "utf8")}:${value}`,
+    ),
+    "",
+  ].join("\n");
+}
+
+export function createFileMutationOperationDigest(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): string {
+  return createHash("sha256")
+    .update(serializeFileMutationOperationDigestV2(request, operation), "utf8")
+    .digest("hex");
 }
 
 function validActor(actor: AuthenticatedApprovalActor | null, userId: string, scope: Scope): actor is AuthenticatedApprovalActor {
@@ -135,7 +161,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         operation: operation.action,
         sourcePath: operation.path,
         destinationPath: operation.destinationPath ?? null,
-        inputDigest: operationDigest(request, operation),
+        inputDigest: createFileMutationOperationDigest(request, operation),
       };
 
       const grant = await this.grants.getApprovedGrant(scope, lookup);
@@ -154,7 +180,8 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
           grant.destinationPath !== lookup.destinationPath ||
           grant.inputDigest !== lookup.inputDigest ||
           !grant.approverUserId.trim() ||
-          grant.approverUserId === requesterId) return false;
+          grant.approverUserId === requesterId ||
+          grant.approverUserId === executorId) return false;
 
       const now = this.now();
       const expiry = Date.parse(grant.expiresAt);

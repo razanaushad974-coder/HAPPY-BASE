@@ -1,5 +1,7 @@
 import {
   NamedExecutorFileMutationAuthorizer,
+  createFileMutationOperationDigest,
+  serializeFileMutationOperationDigestV2,
   type NamedExecutorContext,
   type NamedExecutorGrant,
   type NamedExecutorGrantBinding,
@@ -26,6 +28,95 @@ async function main(): Promise<void> {
   const operation: WorkspaceFileOperationRequest = {
     action: "CREATE", path: "notes/a.txt", content: "approved",
   };
+
+  // The digest is the durable FILE grant's exact-operation binding. Keep this
+  // helper public so grant creation and execution authorization share one
+  // implementation rather than duplicating subtly different serializers.
+  const canonicalV2 = serializeFileMutationOperationDigestV2(request, operation);
+  assert(
+    canonicalV2 === "HAPPY_FILE_MUTATION_OPERATION_V2\nrequestId=9:request-1\nrequestAction=6:CREATE\ntaskId=6:task-1\nmissionId=9:mission-1\ncapability=4:FILE\naction=6:CREATE\nsourcePath=11:notes/a.txt\ndestinationPath=-1:\ncontent=8:approved\nexpectedPreviousContentHash=-1:\ntargetEntityType=4:FILE\ntargetEntityId=6:file-1\n",
+    "V2 serialization must match the fixed cross-language golden vector.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, operation) === "07d4df3a5c329fd4528db34b0ea0d9cd8a2c9816631479ba6b372b3881159e25",
+    "V2 digest must match the fixed SHA-256 golden vector.",
+  );
+  const multilingualContent = " मसाला🌶️ ";
+  const unicodeDigest = serializeFileMutationOperationDigestV2(
+    request,
+    { ...operation, content: multilingualContent },
+  );
+  assert(
+    unicodeDigest.includes("content=24: मसाला🌶️ "),
+    "V2 serialization must count UTF-8 bytes, not JavaScript UTF-16 code units.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, content: multilingualContent }) ===
+      "5a93c7aa7d23aaf4c6325769753d4ae9a6b3cf673b91df4bab899a500ac52b80",
+    "Unicode V2 digest must match the fixed PostgreSQL parity vector.",
+  );
+  const multilineSerialization = serializeFileMutationOperationDigestV2(
+    request,
+    { ...operation, content: "first\nsecond" },
+  );
+  assert(
+    multilineSerialization.includes("content=12:first\nsecond\nexpectedPreviousContentHash=-1:"),
+    "V2 framing must preserve embedded LF bytes using the declared UTF-8 byte length.",
+  );
+  const operationDigest = createFileMutationOperationDigest(request, operation);
+  assert(/^[0-9a-f]{64}$/.test(operationDigest), "Operation digest must be lowercase SHA-256 hex.");
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, content: "" }) !==
+      createFileMutationOperationDigest(request, { ...operation, content: undefined }),
+    "An empty string must remain distinct from a null content value.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation }) === operationDigest,
+    "Equivalent operation envelopes must produce the same digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, content: "changed" }) !== operationDigest,
+    "Changed file content must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, path: "notes/other.txt" }) !== operationDigest,
+    "Changed source path must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, destinationPath: "archive/a.txt" }) !== operationDigest,
+    "Changed destination path must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, action: "MODIFY" }) !== operationDigest,
+    "Changed mutation action must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest(request, { ...operation, expectedPreviousContentHash: "expected-v2" }) !== operationDigest,
+    "Changed previous-content precondition must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, id: "request-2" }, operation) !== operationDigest,
+    "Changed durable request identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, taskId: "task-2" }, operation) !== operationDigest,
+    "Changed task identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, missionId: "mission-2" }, operation) !== operationDigest,
+    "Changed mission identity must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({ ...request, capability: "CODE" }, operation) !== operationDigest,
+    "Changed capability must change the operation digest.",
+  );
+  assert(
+    createFileMutationOperationDigest({
+      ...request,
+      targetReference: { ...request.targetReference!, entityId: "file-2" },
+    }, operation) !== operationDigest,
+    "Changed FILE target identity must change the operation digest.",
+  );
   // Three different principals: requester A, approver B, executor C.
   const context: NamedExecutorContext = {
     executor: { userId: "executor-C", organizationIds: [scope.organizationId], workspaceIds: [scope.workspaceId] },
@@ -121,6 +212,26 @@ async function main(): Promise<void> {
   assert(!(await selfApproval.authorize(request, operation)), "Requester self-approval was accepted.");
   assert(selfApprovalMembershipLookups === 0, "Self-approval reached approver membership lookup.");
   assert(consumeCount === beforeSelfApproval, "Self-approval reached atomic consume.");
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B" };
+
+  // The executor must never approve their own delegated FILE operation,
+  // even when the requester is a different principal.
+  stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "executor-C" };
+  let executorSelfApprovalMembershipLookups = 0;
+  const executorSelfApproval = new NamedExecutorFileMutationAuthorizer(
+    { async getContext() { return context; } },
+    store,
+    { async getActiveActor() {
+      executorSelfApprovalMembershipLookups += 1;
+      return context.executor;
+    } },
+    { async hasRequiredRole() { return true; } },
+    () => now,
+  );
+  const beforeExecutorSelfApproval = consumeCount;
+  assert(!(await executorSelfApproval.authorize(request, operation)), "Executor self-approval was accepted.");
+  assert(executorSelfApprovalMembershipLookups === 0, "Executor self-approval reached approver membership lookup.");
+  assert(consumeCount === beforeExecutorSelfApproval, "Executor self-approval reached atomic consume.");
   stored = { ...currentGrant(), status: "APPROVED", consumedAt: undefined, approverUserId: "approver-B" };
 
   // Operation tampering must not reach the atomic consume step.

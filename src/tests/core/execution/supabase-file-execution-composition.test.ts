@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+
+import {
+  createFileMutationOperationDigest,
+} from "../../../core/approval/named-executor-file-mutation-authorizer";
+import {
+  createRequestScopedSupabaseFileExecutionAdapter,
+  HAPPY_FILE_APPROVAL_ROLE_POLICY,
+  type RequestScopedFileExecutionClient,
+} from "../../../core/execution/supabase-file-execution-composition";
+import type { ExecutionRequest } from "../../../core/execution/types";
+import type { TenantWorkspaceProvisioner } from "../../../core/execution/tenant-workspace-provisioner";
+
+const executorId = "11111111-1111-4111-8111-111111111111";
+const requesterId = "22222222-2222-4222-8222-222222222222";
+const approverId = "33333333-3333-4333-8333-333333333333";
+const organizationId = "44444444-4444-4444-8444-444444444444";
+const workspaceId = "55555555-5555-4555-8555-555555555555";
+const requestId = "file-request-0001";
+const createdAt = "2026-12-15T12:00:00.000Z";
+const input = { operation: "MODIFY", path: "notes.txt", content: "approved content" };
+const targetReference = {
+  token: "file-ref-token",
+  entityType: "FILE" as const,
+  entityId: "file-entity-0001",
+  confidence: "HIGH" as const,
+  source: "ACTIVE_CONTEXT" as const,
+};
+const request: ExecutionRequest = {
+  id: requestId,
+  taskId: "task-0001",
+  missionId: "mission-0001",
+  capability: "FILE",
+  action: "MODIFY",
+  input,
+  targetReference,
+  requiresApproval: true,
+  approved: true,
+  risk: "HIGH",
+  createdAt,
+};
+
+// Keep the fixture bound to the production digest contract, including its
+// explicit domain/version tag. Hand-rolling this payload caused the grant
+// fixture to drift when the digest format was versioned.
+const inputDigest = createFileMutationOperationDigest(request, {
+  action: "MODIFY",
+  path: "notes.txt",
+  content: "approved content",
+});
+
+function durableRequestRow() {
+  return {
+    request_id: requestId,
+    task_id: request.taskId,
+    mission_id: request.missionId,
+    requester_user_id: requesterId,
+    executor_user_id: executorId,
+    organization_id: organizationId,
+    workspace_id: workspaceId,
+    capability: "FILE",
+    action: "MODIFY",
+    risk: "HIGH",
+    approval_status: "APPROVED",
+    required_approval_role: "FOUNDER",
+    status: "READY",
+    input_digest: "a".repeat(64),
+    envelope_digest: "b".repeat(64),
+    created_at: createdAt,
+    requires_approval: true,
+    input,
+    target_reference: targetReference,
+  };
+}
+
+function createClient(options: { authenticated?: boolean; grantApproved?: boolean } = {}) {
+  const calls: string[] = [];
+  const client = {
+    auth: {
+      async getUser() {
+        return options.authenticated === false
+          ? { data: { user: null }, error: new Error("no session") }
+          : { data: { user: { id: executorId } }, error: null };
+      },
+    },
+    async rpc(functionName: string, args: Record<string, unknown>) {
+      calls.push(functionName);
+      if (functionName === "resolve_authenticated_execution_request") {
+        return { data: [durableRequestRow()], error: null };
+      }
+      if (functionName === "resolve_authenticated_tenant_context") {
+        return {
+          data: [{
+            user_id: executorId,
+            organization_id: organizationId,
+            workspace_id: workspaceId,
+            organization_role: "MEMBER",
+            workspace_role: "OWNER",
+          }],
+          error: null,
+        };
+      }
+      if (functionName === "resolve_authenticated_file_mutation_approval_grant") {
+        if (options.grantApproved === false) return { data: [], error: null };
+        return {
+          data: [{
+            grant_id: "66666666-6666-4666-8666-666666666666",
+            request_id: requestId,
+            task_id: request.taskId,
+            mission_id: request.missionId,
+            requester_user_id: requesterId,
+            executor_user_id: executorId,
+            approver_user_id: approverId,
+            organization_id: organizationId,
+            workspace_id: workspaceId,
+            target_entity_type: "FILE",
+            target_entity_id: targetReference.entityId,
+            operation: "MODIFY",
+            source_path: "notes.txt",
+            destination_path: null,
+            input_digest: inputDigest,
+            required_role: "FOUNDER",
+            status: "APPROVED",
+            expires_at: "2099-01-01T00:00:00.000Z",
+            consumed_at: null,
+          }],
+          error: null,
+        };
+      }
+      if (functionName === "resolve_authenticated_file_mutation_approver_membership") {
+        return {
+          data: [{
+            approver_user_id: approverId,
+            organization_id: organizationId,
+            workspace_id: workspaceId,
+            organization_role: "FOUNDER",
+            workspace_role: "OWNER",
+          }],
+          error: null,
+        };
+      }
+      if (functionName === "consume_file_mutation_approval_grant") {
+        assert.equal(args.p_grant_id, "66666666-6666-4666-8666-666666666666");
+        assert.equal("p_executor_user_id" in args, false);
+        assert.equal("p_approver_user_id" in args, false);
+        return { data: true, error: null };
+      }
+      return { data: null, error: new Error(`unexpected RPC: ${functionName}`) };
+    },
+  };
+  return { client: client as unknown as RequestScopedFileExecutionClient, calls };
+}
+
+const provisioner: TenantWorkspaceProvisioner = {
+  async provision(context) {
+    assert.equal(context.actor.userId, executorId);
+    assert.equal(context.organizationId, organizationId);
+    assert.equal(context.workspaceId, workspaceId);
+    return {
+      status: "PROVISIONED",
+      binding: { userId: executorId, organizationId, workspaceId },
+      storage: "ISOLATED_PERSISTENT_VOLUME",
+      executor: {
+        async executeOperation(operation) {
+          return {
+            action: operation.action,
+            status: "COMPLETED",
+            path: operation.path,
+            changedFiles: [operation.path],
+            errors: [],
+          };
+        },
+      },
+    };
+  },
+};
+
+async function main() {
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("FOUNDER", "OWNER", "FOUNDER"), true);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("ADMIN", "OWNER", "FOUNDER"), false);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("ADMIN", "OWNER", "ADMIN"), true);
+  assert.equal(HAPPY_FILE_APPROVAL_ROLE_POLICY("MEMBER", "OWNER", "ADMIN"), false);
+  const unauthenticated = createClient({ authenticated: false });
+  const denied = await createRequestScopedSupabaseFileExecutionAdapter(
+    unauthenticated.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(denied.status, "BLOCKED");
+  assert.equal(denied.adapter.status(), "NOT_YET_CONNECTED");
+  assert.deepEqual(unauthenticated.calls, []);
+
+  const unprovisioned = createClient();
+  const notConnected = await createRequestScopedSupabaseFileExecutionAdapter(
+    unprovisioned.client,
+    request,
+  );
+  assert.equal(notConnected.status, "NOT_YET_CONNECTED");
+  assert.equal(notConnected.adapter.status(), "NOT_YET_CONNECTED");
+  assert.equal(unprovisioned.calls.includes("consume_file_mutation_approval_grant"), false);
+
+  const connected = createClient();
+  const composition = await createRequestScopedSupabaseFileExecutionAdapter(
+    connected.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(composition.status, "READY");
+
+  const result = await composition.adapter.execute(request);
+  assert.equal(result.status, "COMPLETED");
+  assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
+  assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
+  assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
+
+  const noGrant = createClient({ grantApproved: false });
+  const noGrantComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    noGrant.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(noGrantComposition.status, "READY");
+  const noGrantResult = await noGrantComposition.adapter.execute(request);
+  assert.equal(noGrantResult.status, "WAITING_APPROVAL");
+  assert.equal(noGrant.calls.includes("consume_file_mutation_approval_grant"), false);
+
+  console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, and fails closed without a grant.");
+}
+
+void main();

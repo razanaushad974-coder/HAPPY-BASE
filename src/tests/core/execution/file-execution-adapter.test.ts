@@ -149,6 +149,44 @@ async function main(): Promise<void> {
       "Remote worker responses for a different operation/path must be rejected.",
     );
 
+    const misreportedChangedFilesAdapter = new FileExecutionAdapter({
+      async executeOperation() {
+        return {
+          action: "READ",
+          status: "COMPLETED",
+          path: "remote/README.md",
+          content: "verified content",
+          changedFiles: ["remote/unrelated.txt"],
+          errors: [],
+        };
+      },
+    }, undefined, {
+      async authorizeRead() { return true; },
+    });
+    const misreportedChangedFiles = await misreportedChangedFilesAdapter.execute({
+      id: "file-remote-changed-files-mismatch-test",
+      taskId: "task-remote",
+      missionId: "mission-remote",
+      capability: "FILE",
+      action: "READ",
+      input: { operation: "READ", path: "remote/README.md" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      misreportedChangedFiles.status === "FAILED",
+      "Remote executor returned changed-file evidence unrelated to the requested operation.",
+    );
+
     let unsafeRemoteCalls = 0;
     const unsafePathAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
@@ -187,6 +225,170 @@ async function main(): Promise<void> {
     assert(
       unsafePathResult.status === "BLOCKED" && unsafeRemoteCalls === 0,
       "Traversal paths must be rejected before invoking a remote workspace worker.",
+    );
+
+    let mismatchedActionExecutorCalls = 0;
+    const mismatchedActionAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        mismatchedActionExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mismatchedActionResult = await mismatchedActionAdapter.execute({
+      id: "file-request-action-mismatch-test",
+      taskId: "task-action-mismatch",
+      missionId: "mission-action-mismatch",
+      capability: "FILE",
+      action: "DELETE",
+      input: { operation: "CREATE", path: "one.txt", content: "must not execute" },
+      targetReference: {
+        token: "mismatch-file",
+        entityType: "FILE",
+        entityId: "mismatch-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: true,
+      risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mismatchedActionResult.status === "BLOCKED" && mismatchedActionExecutorCalls === 0,
+      "A FILE input operation that differs from the persisted request action reached authorization/execution.",
+    );
+
+    let ambiguousExecutorCalls = 0;
+    const ambiguousAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        ambiguousExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+
+    const ambiguousInputs: Array<{ id: string; input: unknown; action?: string }> = [
+      {
+        id: "file-multiple-changes-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt", content: "one" },
+            { action: "DELETE", path: "two.txt" },
+          ],
+        },
+      },
+      {
+        id: "file-dual-array-envelope-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          fileChanges: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-unknown-wrapper-metadata-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          workspaceId: "caller-selected-workspace",
+        },
+      },
+      {
+        id: "file-direct-plus-array-envelope-test",
+        input: {
+          operation: "CREATE",
+          path: "one.txt",
+          content: "one",
+          changes: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-conflicting-operation-aliases-test",
+        input: {
+          operation: "CREATE",
+          action: "DELETE",
+          path: "one.txt",
+          content: "must not execute",
+        },
+      },
+      {
+        id: "file-malformed-single-array-entry-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt" },
+            { malformed: true },
+          ],
+        },
+      },
+      {
+        id: "file-create-missing-content-test",
+        input: { operation: "CREATE", path: "one.txt" },
+      },
+      {
+        id: "file-read-malformed-content-type-test",
+        input: { operation: "READ", path: "one.txt", content: 42 },
+      },
+      {
+        id: "file-read-malformed-destination-type-test",
+        input: { operation: "READ", path: "one.txt", destinationPath: 42 },
+      },
+      {
+        id: "file-unknown-operation-field-test",
+        input: { operation: "READ", path: "one.txt", overwrite: true },
+      },
+      {
+        id: "file-empty-expected-hash-test",
+        action: "MODIFY",
+        input: {
+          operation: "MODIFY",
+          path: "one.txt",
+          content: "replacement",
+          expectedPreviousContentHash: "",
+        },
+      },
+    ];
+
+    for (const candidate of ambiguousInputs) {
+      const blocked = await ambiguousAdapter.execute({
+        id: candidate.id,
+        taskId: "task-ambiguous",
+        missionId: "mission-ambiguous",
+        capability: "FILE",
+        action: candidate.action ?? "CREATE",
+        input: candidate.input,
+        targetReference: {
+          token: "ambiguous-file",
+          entityType: "FILE",
+          entityId: "ambiguous-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: true,
+        risk: "HIGH",
+        createdAt: new Date().toISOString(),
+      });
+      assert(
+        blocked.status === "BLOCKED",
+        `Ambiguous FILE envelope was not rejected: ${candidate.id}`,
+      );
+    }
+    assert(
+      ambiguousExecutorCalls === 0,
+      "Ambiguous FILE envelopes reached the executor despite approval being injected.",
     );
 
     const adapter =
