@@ -90,6 +90,7 @@ export async function resolveTenantWorkspaceExecutor(
     }
 
     if (
+      !result.binding ||
       result.binding.userId !== userId ||
       result.binding.organizationId !== organizationId ||
       result.binding.workspaceId !== workspaceId ||
@@ -97,6 +98,13 @@ export async function resolveTenantWorkspaceExecutor(
       !result.executor ||
       typeof result.executor.executeOperation !== "function"
     ) {
+      // provision() may have mounted a resource before returning an invalid
+      // binding. Release that temporary lease; never delete durable tenant data.
+      try {
+        await provisioner.release(context);
+      } catch {
+        // The provider's lease TTL remains the fallback if release is unavailable.
+      }
       return {
         status: "NOT_YET_CONNECTED",
         reason: "Workspace provider returned an invalid or cross-tenant binding.",
