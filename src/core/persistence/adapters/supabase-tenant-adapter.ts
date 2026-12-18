@@ -253,6 +253,46 @@ function serialize<T>(id: string, data: T): string {
 }
 
 /**
+ * Snapshot an untrusted record before inspecting any business fields. This
+ * prevents getters or Proxy get traps from running during graph validation.
+ */
+function snapshotJsonObject<T>(value: unknown, label: string): T {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("record must be an object");
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new Error("record must be a plain object");
+    }
+    const safe = cloneJsonSafeValue(value, new WeakSet<object>(), 0);
+    if (safe === OMIT_JSON_VALUE || !safe || typeof safe !== "object" || Array.isArray(safe)) {
+      throw new Error("record snapshot is invalid");
+    }
+    const serialized = JSON.stringify(safe);
+    if (!serialized || serialized.length > 256_000) throw new Error("record snapshot is too large");
+    return JSON.parse(serialized) as T;
+  } catch (error) {
+    if (error instanceof TenantPersistenceError) throw error;
+    throw new TenantPersistenceError("INVALID_RECORD_DATA", `${label} must be a bounded plain JSON object without accessors.`);
+  }
+}
+
+function snapshotJsonArray<T>(value: unknown, label: string): T[] {
+  try {
+    if (!Array.isArray(value)) throw new Error("value must be an array");
+    const safe = cloneJsonSafeValue(value, new WeakSet<object>(), 0);
+    if (!Array.isArray(safe)) throw new Error("array snapshot is invalid");
+    const serialized = JSON.stringify(safe);
+    if (!serialized || serialized.length > 1_000_000) throw new Error("array snapshot is too large");
+    return JSON.parse(serialized) as T[];
+  } catch (error) {
+    if (error instanceof TenantPersistenceError) throw error;
+    throw new TenantPersistenceError("INVALID_RECORD_DATA", `${label} must be a bounded JSON array without accessors.`);
+  }
+}
+
+/**
  * Authenticated-user Supabase adapter. Reads are constrained by all tenant
  * keys and RLS; mutations use auth.uid()-derived CAS RPCs. It intentionally
  * refuses transaction callbacks because independent PostgREST calls are not
@@ -389,22 +429,24 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     tasks: readonly MissionTask[],
   ): Promise<void> {
     const scope = completeScope(scopeInput);
-    if (!mission || typeof mission.id !== "string" || !mission.id.trim() ||
-        !Array.isArray(mission.taskIds) || tasks.length < 1 || tasks.length > 1000 ||
-        new Set(mission.taskIds).size !== mission.taskIds.length ||
-        mission.taskIds.length !== tasks.length ||
-        tasks.some((task) => !task || task.missionId !== mission.id ||
+    const missionSnapshot = snapshotJsonObject<Mission>(mission, "Mission");
+    const taskSnapshots = snapshotJsonArray<MissionTask>(tasks, "Mission tasks");
+    if (typeof missionSnapshot.id !== "string" || !missionSnapshot.id.trim() ||
+        !Array.isArray(missionSnapshot.taskIds) || taskSnapshots.length < 1 || taskSnapshots.length > 1000 ||
+        new Set(missionSnapshot.taskIds).size !== missionSnapshot.taskIds.length ||
+        missionSnapshot.taskIds.length !== taskSnapshots.length ||
+        taskSnapshots.some((task) => !task || task.missionId !== missionSnapshot.id ||
           typeof task.id !== "string" || !task.id.trim()) ||
-        new Set(tasks.map((task) => task.id)).size !== tasks.length ||
-        mission.taskIds.some((id) => !tasks.some((task) => task.id === id))) {
+        new Set(taskSnapshots.map((task) => task.id)).size !== taskSnapshots.length ||
+        missionSnapshot.taskIds.some((id) => !taskSnapshots.some((task) => task.id === id))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Mission and task identifiers do not form one complete graph.");
     }
 
     const { data, error } = await this.client.rpc("happy_create_mission_graph", {
       p_organization_id: scope.organizationId,
       p_workspace_id: scope.workspaceId,
-      p_mission: JSON.parse(serialize(mission.id, mission)) as Record<string, unknown>,
-      p_tasks: tasks.map((task) => JSON.parse(serialize(task.id, task)) as Record<string, unknown>),
+      p_mission: JSON.parse(serialize(missionSnapshot.id, missionSnapshot)) as Record<string, unknown>,
+      p_tasks: taskSnapshots.map((task) => JSON.parse(serialize(task.id, task)) as Record<string, unknown>),
     });
     if (error) mapError(error);
 
@@ -432,26 +474,39 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     },
   ): Promise<void> {
     const scope = completeScope(scopeInput);
-    if (!input.missionId.trim() || !input.taskId.trim() ||
-        !Number.isSafeInteger(input.expectedMissionVersion) || input.expectedMissionVersion < 1 ||
-        !Number.isSafeInteger(input.expectedTaskVersion) || input.expectedTaskVersion < 1 ||
-        input.nextMission.id !== input.missionId ||
-        input.nextTask.id !== input.taskId ||
-        input.nextTask.missionId !== input.missionId ||
-        !input.nextMission.taskIds.includes(input.taskId)) {
+    const transition = snapshotJsonObject<{
+      missionId: string;
+      taskId: string;
+      expectedMissionVersion: number;
+      expectedTaskVersion: number;
+      nextMission: Mission;
+      nextTask: MissionTask;
+      verificationRequestId?: string;
+    }>(input, "Mission transition");
+    if (typeof transition.missionId !== "string" || !transition.missionId.trim() ||
+        typeof transition.taskId !== "string" || !transition.taskId.trim() ||
+        !Number.isSafeInteger(transition.expectedMissionVersion) || transition.expectedMissionVersion < 1 ||
+        !Number.isSafeInteger(transition.expectedTaskVersion) || transition.expectedTaskVersion < 1 ||
+        !transition.nextMission || transition.nextMission.id !== transition.missionId ||
+        !transition.nextTask || transition.nextTask.id !== transition.taskId ||
+        transition.nextTask.missionId !== transition.missionId ||
+        !Array.isArray(transition.nextMission.taskIds) ||
+        !transition.nextMission.taskIds.includes(transition.taskId) ||
+        (transition.verificationRequestId !== undefined &&
+          (typeof transition.verificationRequestId !== "string" || !transition.verificationRequestId.trim()))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Mission transition identifiers or expected versions are invalid.");
     }
 
     const { data, error } = await this.client.rpc("happy_transition_mission_task_atomic", {
       p_organization_id: scope.organizationId,
       p_workspace_id: scope.workspaceId,
-      p_mission_id: input.missionId,
-      p_task_id: input.taskId,
-      p_expected_mission_version: input.expectedMissionVersion,
-      p_expected_task_version: input.expectedTaskVersion,
-      p_next_mission: JSON.parse(serialize(input.missionId, input.nextMission)) as Record<string, unknown>,
-      p_next_task: JSON.parse(serialize(input.taskId, input.nextTask)) as Record<string, unknown>,
-      p_verification_request_id: input.verificationRequestId ?? null,
+      p_mission_id: transition.missionId,
+      p_task_id: transition.taskId,
+      p_expected_mission_version: transition.expectedMissionVersion,
+      p_expected_task_version: transition.expectedTaskVersion,
+      p_next_mission: JSON.parse(serialize(transition.missionId, transition.nextMission)) as Record<string, unknown>,
+      p_next_task: JSON.parse(serialize(transition.taskId, transition.nextTask)) as Record<string, unknown>,
+      p_verification_request_id: transition.verificationRequestId ?? null,
     });
     if (error) mapError(error);
 
@@ -460,11 +515,11 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
       task?: { version?: number; data?: { id?: string; missionId?: string } };
     } | null;
     if (!result ||
-        result.mission?.version !== input.expectedMissionVersion + 1 ||
-        result.mission.data?.id !== input.missionId ||
-        result.task?.version !== input.expectedTaskVersion + 1 ||
-        result.task.data?.id !== input.taskId ||
-        result.task.data.missionId !== input.missionId) {
+        result.mission?.version !== transition.expectedMissionVersion + 1 ||
+        result.mission.data?.id !== transition.missionId ||
+        result.task?.version !== transition.expectedTaskVersion + 1 ||
+        result.task.data?.id !== transition.taskId ||
+        result.task.data.missionId !== transition.missionId) {
       throw new Error("SUPABASE_ATOMIC_MISSION_TRANSITION_INVALID_RESULT");
     }
   }
