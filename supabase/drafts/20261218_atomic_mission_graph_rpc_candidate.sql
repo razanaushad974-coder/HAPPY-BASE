@@ -661,35 +661,8 @@ create trigger happy_mission_task_transition_event_immutable
 before update or delete on private.mission_task_transition_events
 for each row execute function private.reject_mission_task_transition_event_mutation();
 
-drop policy if exists happy_mission_task_transition_event_insert
-  on private.mission_task_transition_events;
-create policy happy_mission_task_transition_event_insert
-  on private.mission_task_transition_events
-  for insert to happy_mission_graph_rpc_owner
-  with check (
-    actor_user_id = private.happy_current_authenticated_user_id()
-    and exists (
-      select 1 from public.happy_tenant_records m
-       where m.organization_id = mission_task_transition_events.organization_id
-         and m.workspace_id = mission_task_transition_events.workspace_id
-         and m.user_id = mission_task_transition_events.user_id
-         and m.entity_type = 'MISSION'
-         and m.record_id = mission_task_transition_events.mission_id
-         and m.version = mission_task_transition_events.mission_version_after
-    )
-    and exists (
-      select 1 from public.happy_tenant_records t
-       where t.organization_id = mission_task_transition_events.organization_id
-         and t.workspace_id = mission_task_transition_events.workspace_id
-         and t.user_id = mission_task_transition_events.user_id
-         and t.entity_type = 'TASK'
-         and t.record_id = mission_task_transition_events.task_id
-         and t.data->>'missionId' = mission_task_transition_events.mission_id
-         and t.version = mission_task_transition_events.task_version_after
-         and t.data->>'status' = mission_task_transition_events.to_status
-    )
-  );
-
+-- The owner-specific INSERT policy and column grant are installed only after
+-- happy_mission_graph_rpc_owner is created in the separate ACL candidate.
 -- No grants are issued here. A separate reviewed owner/ACL candidate must
 -- establish exact function ownership and least-privilege EXECUTE grants.
 revoke all on function public.happy_create_mission_graph(uuid, uuid, jsonb, jsonb)
