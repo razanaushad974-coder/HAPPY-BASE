@@ -132,6 +132,7 @@ export class ExecutionEngineDispatchProvider
         : {
             kind: "DEFINITIVE_FAILURE",
             provider: this.providerId,
+            providerRequestId,
             code: result.status,
             message: result.error ?? `Execution ended with status ${result.status}.`,
           };
@@ -204,10 +205,9 @@ export class ExecutionEngineDispatchProvider
       return typeof observation.providerRequestId === "string" &&
         observation.providerRequestId === expectedProviderRequestId;
     }
-    // DEFINITIVE_FAILURE currently has no providerRequestId in its shared
-    // contract. It therefore cannot be proven to belong to this invocation
-    // during replay; reject it rather than trust a same-provider foreign row.
-    return false;
+    return observation.kind === "DEFINITIVE_FAILURE" &&
+      typeof observation.providerRequestId === "string" &&
+      observation.providerRequestId === expectedProviderRequestId;
   }
 
   private providerRequestId(idempotencyKey: string): string {
