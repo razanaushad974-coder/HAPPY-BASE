@@ -50,7 +50,7 @@ The current TypeScript V2 digest uses this exact ordered field set:
 
 Serialization is `HAPPY_FILE_MUTATION_OPERATION_V2`, followed by ordered `key=byte_length:value` records, UTF-8 byte lengths, `-1:` for null, `0:` for empty string, and LF record framing. Use `octet_length(convert_to(value,'UTF8'))`; do not hash `jsonb::text` or use character length. The PostgreSQL 17 golden-vector fixture proves byte parity, not request-row-to-grant binding.
 
-Important naming mismatch: TypeScript calls this value `inputDigest`, but it is the V2 FILE operation digest, not the durable request's general `input_digest` (which hashes the full JSON input). The canonical grant table should use an unambiguous column name such as `operation_digest`; the adapter can map it to the existing TypeScript interface until a separately reviewed interface rename is made.
+The V2 FILE operation digest is named `operationDigest` in the TypeScript grant contract and `operation_digest` in the canonical grant storage/RPC contract. It is distinct from the durable execution request's general `input_digest`, which hashes the full JSON input. The SQL lifecycle must expose and validate `operation_digest` consistently, including the `p_operation_digest` lookup/consume argument; it must never overload or rename the generic request `input_digest`.
 
 ## 4. Grant lifecycle data model
 
