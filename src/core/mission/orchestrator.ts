@@ -52,8 +52,10 @@ import type {
 import {
   claimAndEnqueueApprovedTask,
   runNextDurableDispatch,
+  runNextRecoveredDispatch,
   type ApprovedTaskEnqueueResult,
   type DurableDispatchPollResult,
+  type DurableRecoveryPollResult,
   type IdempotentDispatchProvider,
 } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
@@ -242,6 +244,36 @@ export class MissionOrchestrator {
       provider: input.provider,
       ...(input.reconciliationProvider ? { reconciliationProvider: input.reconciliationProvider } : {}),
       ...(input.claimedOutbox ? { claimedOutbox: input.claimedOutbox } : {}),
+      ...(input.now ? { now: input.now } : {}),
+    });
+  }
+
+  /**
+   * Runs one bounded recovery iteration for an expired/ambiguous dispatch.
+   * Recovery uses its own fenced attempt and never inherits the original task
+   * lease as authority to replay a provider side effect.
+   */
+  async runNextRecoveredWorkerDispatch(input: {
+    tenantScope: WorkerTenantScope;
+    leaseMilliseconds: number;
+    provider: IdempotentDispatchProvider;
+    now?: () => number;
+  }): Promise<WorkerRuntimeComposition | DurableRecoveryPollResult> {
+    const composition = await this.prepareWorkerRuntimeOperation(
+      "list_recoverable_dispatches",
+      input.now,
+    );
+    if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+    const identityProvider = this.workerRuntimeDependencies?.identityProvider;
+    if (!identityProvider) {
+      return { status: "NOT_CONNECTED", missing: "IDENTITY_PROVIDER" };
+    }
+    return runNextRecoveredDispatch({
+      broker: composition.broker,
+      tenantScope: input.tenantScope,
+      leaseMilliseconds: input.leaseMilliseconds,
+      identityProvider,
+      provider: input.provider,
       ...(input.now ? { now: input.now } : {}),
     });
   }
