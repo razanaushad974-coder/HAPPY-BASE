@@ -125,6 +125,13 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
     private readonly approvers: PersistedApproverMembershipProvider,
     private readonly roles: ApprovalRoleAuthorizer,
     private readonly now: () => Date = () => new Date(),
+    /**
+     * Optional trusted preparation step. It runs only after the exact grant,
+     * executor, approver membership, and approver role have been verified,
+     * but before the one-time grant is consumed. A failed preparation leaves
+     * the grant available for a safe retry.
+     */
+    private readonly beforeConsume?: (context: NamedExecutorContext) => Promise<boolean>,
   ) {}
 
   async authorize(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): Promise<boolean> {
@@ -192,6 +199,11 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
       const approver = await this.approvers.getActiveActor(grant.approverUserId, scope, grant.grantId);
       if (!validActor(approver, grant.approverUserId, scope)) return false;
       if (!await this.roles.hasRequiredRole(approver, grant.requiredRole, scope)) return false;
+
+      // Prepare trusted execution resources only after approval has been
+      // independently verified. Do this before consumption so provider
+      // provisioning failures do not burn a valid one-time grant.
+      if (this.beforeConsume && !await this.beforeConsume(context)) return false;
 
       const binding: NamedExecutorGrantBinding = {
         ...lookup,
