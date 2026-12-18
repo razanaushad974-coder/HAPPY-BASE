@@ -143,7 +143,7 @@ export function assertSchedulerTenantSnapshotIntegrity(
   }
 }
 
-function hasCompletePassedVerification(
+export function hasCompletePassedVerification(
   request: VerificationRequest,
   result: VerificationResult,
 ): boolean {
