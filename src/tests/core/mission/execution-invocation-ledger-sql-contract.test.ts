@@ -23,6 +23,8 @@ assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'VER
 assert.match(candidate, /v_outbox\.status <> 'DISPATCHED'/i);
 assert.match(candidate, /v_existing\.provider_request_id <> p_provider_request_id/i);
 assert.match(candidate, /coalesce\(p_observation->>'providerRequestId',''\) = ''/i);
+assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'provider',''\)\)\) = 0/i);
+assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'providerRequestId',''\)\)\) = 0/i);
 assert.match(candidate, /i\.provider_request_id = p_observation->>'providerRequestId'/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_claim_execution_invocation/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_complete_execution_invocation/i);
@@ -32,6 +34,8 @@ assert.doesNotMatch(candidate, /grant execute on function/i);
 assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
 
 assert.match(adapter, /completedObservation/);
+assert.match(adapter, /typeof row\.providerRequestId === "string" && row\.providerRequestId\.trim\(\)/);
+assert.match(adapter, /EXECUTION_LEDGER_INVALID_OBSERVATION/);
 assert.match(adapter, /EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH/);
 assert.equal(
   (adapter.match(/completedObservation\(row\.provider_request_id, row\.observation\)/g) ?? []).length,
