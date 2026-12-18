@@ -63,6 +63,13 @@ async function main(): Promise<void> {
         "utf8",
     );
     assert(
+        orchestrationSource.includes("findMemoryConflicts(memoryContext)") &&
+        orchestrationSource.includes("UNRESOLVED_PERSISTED_MEMORY_CONFLICT") &&
+        orchestrationSource.includes("memoryConflictFacts"),
+        "Contradictory scoped memories must be surfaced to the planner without silently selecting a winner.",
+    );
+
+    assert(
         orchestrationSource.includes("knownFacts:") &&
         orchestrationSource.includes("memoryPlanningFacts") &&
         orchestrationSource.includes('kind: "UNTRUSTED_PERSISTED_MEMORY"'),
