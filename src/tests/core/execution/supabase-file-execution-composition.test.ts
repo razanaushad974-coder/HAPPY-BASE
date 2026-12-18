@@ -78,6 +78,7 @@ function durableRequestRow(boundRequest: ExecutionRequest = request) {
 function createClient(options: { authenticated?: boolean; grantApproved?: boolean; consumeGrant?: boolean; consumeGrantThrows?: boolean; request?: ExecutionRequest } = {}) {
   const calls: string[] = [];
   const boundRequest = options.request ?? request;
+  let grantConsumed = false;
   const client = {
     auth: {
       async getUser() {
@@ -148,7 +149,9 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
         assert.equal("p_executor_user_id" in args, false);
         assert.equal("p_approver_user_id" in args, false);
         if (options.consumeGrantThrows) throw new Error("simulated consume transport failure");
-        return { data: options.consumeGrant === false ? false : true, error: null };
+        if (options.consumeGrant === false || grantConsumed) return { data: false, error: null };
+        grantConsumed = true;
+        return { data: true, error: null };
       }
       return { data: null, error: new Error(`unexpected RPC: ${functionName}`) };
     },
@@ -293,6 +296,36 @@ async function main() {
   assert.ok(approverVerifiedAt >= 0, "approver membership must be verified");
   assert.ok(workspacePreparedAt > approverVerifiedAt, "workspace must be prepared only after approver membership verification");
   assert.ok(grantConsumedAt > workspacePreparedAt, "grant must be consumed only after trusted workspace preparation");
+
+  // The adapter serializes executions that share its request-scoped
+  // authorization lease. A duplicate concurrent invocation must not reuse
+  // the first invocation's prepared executor or consume the grant twice.
+  const concurrentClient = createClient();
+  const concurrentComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    concurrentClient.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(concurrentComposition.status, "READY");
+  const concurrentProvisionBefore = provisionCalls;
+  const concurrentReleaseBefore = releaseCalls;
+  const [concurrentFirst, concurrentSecond] = await Promise.all([
+    concurrentComposition.adapter.execute(request),
+    concurrentComposition.adapter.execute(request),
+  ]);
+  assert.deepEqual(
+    [concurrentFirst.status, concurrentSecond.status].sort(),
+    ["COMPLETED", "WAITING_APPROVAL"].sort(),
+    "only one concurrent invocation may consume and execute the one-shot grant",
+  );
+  assert.equal(
+    concurrentClient.calls.filter((name) => name === "consume_file_mutation_approval_grant").length,
+    2,
+    "both invocations must attempt the atomic grant consume",
+  );
+  assert.equal(provisionCalls, concurrentProvisionBefore + 2);
+  assert.equal(releaseCalls, concurrentReleaseBefore + 2,
+    "both the winning operation and losing prepared lease must be released");
 
   // If revocation or a competing request wins the atomic consume race, release
   // the prepared mount/lease without deleting the tenant's persistent volume.
