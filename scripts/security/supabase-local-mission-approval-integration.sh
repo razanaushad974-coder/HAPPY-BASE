@@ -105,7 +105,7 @@ create_waiting_mission() {
   local actor_id="$1" mission_id="$2" task_id="$3" verification_required="${4:-false}"
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
     -v org_id="$org_id" -v workspace_id="$workspace_id" -v actor_id="$actor_id" \
-    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" \\
+    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" \
     -v verification_required="$verification_required" <<'SQL'
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', :'actor_id', true);
