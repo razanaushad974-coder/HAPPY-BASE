@@ -575,7 +575,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
             !row.lease_id || !row.fencing_token || attemptEpoch === null || attemptExpiresAt === null) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
-        const request = mapApprovedExecutionRequest(row.payload);
+        const request = mapApprovedExecutionRequest(row.payload, missionId, taskId);
         if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
