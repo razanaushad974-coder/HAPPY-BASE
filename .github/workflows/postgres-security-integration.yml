@@ -7,13 +7,19 @@ on:
       - security/file-mutation-authorizer
       - happy/server-verified-pipeline-approval
       - feat/model-b-recovery-capability-foundation
+      - feat/file-execution-request-scoped-composition
     paths:
       - "scripts/security/postgres-grant-integration.sh"
       - "scripts/security/postgres-file-grant-transaction-integration.sh"
+      - "scripts/security/postgres-canonical-execution-prerequisites-integration.sh"
       - "scripts/security/postgres-execution-request-approval-integration.sh"
       - "scripts/security/postgres-worker-principal-registry-integration.sh"
       - "scripts/security/postgres-execution-invocation-ledger-integration.sh"
       - "supabase/drafts/**"
+      - "supabase/migrations/**"
+      - "scripts/security/generate-staging-migration-chain.sh"
+      - "docs/security/supabase-staging-migration-chain.md"
+      - "docs/security/supabase-staging-migration-checksums.sha256"
       - "supabase/tests/**"
       - "docs/security/file-mutation-digest-v2.md"
       - ".github/workflows/postgres-security-integration.yml"
@@ -68,7 +74,7 @@ jobs:
         run: bash scripts/security/postgres-grant-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
-      - name: Run transactional FILE grant RPC integration checks
+      - name: Run LEGACY FILE grant regression checks (not canonical migration 0033)
         run: bash scripts/security/postgres-file-grant-transaction-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
@@ -85,3 +91,29 @@ jobs:
         run: bash scripts/security/postgres-execution-invocation-ledger-integration.sh
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_security_test
+
+
+  canonical-execution-prerequisites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: happy_canonical_execution_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d happy_canonical_execution_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Replay canonical execution-request prerequisites and test authenticated lifecycle
+        run: bash scripts/security/postgres-canonical-execution-prerequisites-integration.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/happy_canonical_execution_test

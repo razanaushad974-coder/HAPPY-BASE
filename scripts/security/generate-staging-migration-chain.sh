@@ -1,31 +1,93 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 31-migration chain extends authenticated tenant bootstrap, execution-
+# The canonical migration chain extends authenticated tenant bootstrap, execution-
 # capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
+verify_migration_checksums() {
+  local expected_count="$1"
+  local checksum_file="docs/security/supabase-staging-migration-checksums.sha256"
+  local checksum_count migration_paths checksum_paths
+
+  if [[ ! -s "$checksum_file" ]]; then
+    echo "Missing migration checksum manifest: $checksum_file" >&2
+    return 1
+  fi
+
+  checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/[^[:space:]]+[.]sql$' "$checksum_file" || true)"
+  if [[ "$checksum_count" != "$expected_count" ]]; then
+    echo "Expected $expected_count migration checksums; found $checksum_count." >&2
+    return 1
+  fi
+
+  migration_paths="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%p\n' | LC_ALL=C sort)"
+  checksum_paths="$(awk '{print $2}' "$checksum_file" | LC_ALL=C sort)"
+  if [[ "$migration_paths" != "$checksum_paths" ]]; then
+    echo "Migration files and checksum manifest do not contain the same exact path set." >&2
+    return 1
+  fi
+
+  if ! sha256sum --check "$checksum_file"; then
+    echo "Migration checksum verification failed; refusing to append or accept the chain." >&2
+    return 1
+  fi
+}
+
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
-  # The current branch carries the reviewed 31-migration chain. Preserve every
-  # SQL file; complete the manifest and checksums only after validating the exact
-  # appended migration filenames. This is metadata reconciliation, not SQL rewrite.
+  # The current branch carries the reviewed 32-migration chain. Preserve every
+  # SQL file; validate the exact manifest and checksums before accepting it or
+  # appending a separately reviewed migration 0033 candidate.
   if [[ -f supabase/config.toml && "$existing_count" == "32" \
+        && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
+        && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
+        && -s supabase/drafts/20261217_file_mutation_grant_lifecycle_candidate.sql \
+        && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0033_file_mutation_grant_lifecycle.sql' -print -quit)" ]]; then
+    # Verify the complete 32-file canonical chain before appending FILE lifecycle.
+    # This path intentionally does nothing until the separately reviewed 0033
+    # SQL candidate exists; it never synthesizes or copies the legacy FILE draft.
+    verify_migration_checksums 32 || exit 6
+    supabase migration new "0033_file_mutation_grant_lifecycle"
+    migration_file="$(find supabase/migrations -maxdepth 1 -type f -name '*_0033_file_mutation_grant_lifecycle.sql' -print -quit)"
+    [[ -n "$migration_file" ]] || { echo "Supabase CLI did not create migration 0033." >&2; exit 4; }
+    cp supabase/drafts/20261217_file_mutation_grant_lifecycle_candidate.sql "$migration_file"
+    generated="$(basename "$migration_file")"
+    manifest_tmp="$(mktemp)"
+    awk -v generated="$generated" '
+      /^## Explicit exclusions/ && !added {
+        print "| 33 | `" generated "` | `20261217_file_mutation_grant_lifecycle_candidate.sql` |"
+        added=1
+      }
+      { print }
+      END { if (!added) exit 1 }
+    ' docs/security/supabase-staging-migration-chain.md > "$manifest_tmp"
+    mv "$manifest_tmp" docs/security/supabase-staging-migration-chain.md
+    sed -i 's/32-migration ordered source chain/33-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Added CLI-generated FILE lifecycle migration 0033 after verifying the exact 32-migration baseline."
+    exit 0
+  fi
+
+if [[ -f supabase/config.toml && "$existing_count" == "32" \
         && -n "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" \
         && -n "$(grep -F '0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    verify_migration_checksums 32 || exit 6
     echo "Validated the exact 32-migration chain; preserve SQL and checksums."
     exit 0
   fi
 
-  if [[ -f supabase/config.toml && "$existing_count" == "31" \
+
+if [[ -f supabase/config.toml && "$existing_count" == "31" \
         && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
         && -s supabase/migrations/20261209120000_0028_execution_request_membership_recheck.sql \
         && -s supabase/migrations/20261210100000_0029_restrict_generic_system_record_creation.sql \
         && -s supabase/migrations/20261210110000_0030_protect_system_records_from_generic_mutation.sql \
         && -s supabase/migrations/20261211101627_0031_worker_login_role.sql \
         && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    verify_migration_checksums 31 || exit 6
     # Append ACL hardening only after the pre-existing 31-file checksum gate passes.
     if [[ -s supabase/drafts/20261213_worker_principal_verifier_acl_hardening.sql \
           && -z "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" ]]; then

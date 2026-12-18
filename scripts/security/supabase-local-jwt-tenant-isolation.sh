@@ -319,9 +319,9 @@ if [[ "$decision_owner_audit" != "$expected_owner_audit" ]]; then
   exit 1
 fi
 
-request_payload="$(jq -cn --arg req "jwt-founder-request-\${run_suffix}" \
+request_payload="$(jq -cn --arg req "jwt-founder-request-${run_suffix}" \
   --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
-  --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-idem-\${run_suffix}" \
+  --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-idem-${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 request_status="$(curl -sS -o "$tmp_dir/founder-create.json" -w '%{http_code}' \
   -X POST "$API_URL/rest/v1/rpc/create_authenticated_execution_request" \
@@ -389,10 +389,165 @@ SQL
   exit 1
 }
 
+# Exercise the canonical FILE grant lifecycle with real, signed Supabase Auth JWTs.
+# User A creates/executes; distinct active founder User B decides; every RPC is
+# sent through PostgREST with that user's short-lived access token.
+file_request_id="jwt-file-request-${run_suffix}"
+file_request_payload="$(jq -cn --arg req "$file_request_id" --arg task "jwt-founder-task" \
+  --arg mission "jwt-founder-mission" --arg org "$org_a" --arg ws "$workspace_a" \
+  --arg idem "jwt-file-idem-${run_suffix}" \
+  '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,
+    p_capability:"FILE",p_action:"CREATE",
+    p_input:{operation:"CREATE",path:"docs/jwt-file.txt",content:"real jwt file grant"},
+    p_target_reference:{token:"docs/jwt-file.txt",entityType:"FILE",entityId:"jwt-file-entity",confidence:"HIGH",source:"ACTIVE_CONTEXT"},
+    p_idempotency_key:$idem}')"
+rpc file-request-create create_authenticated_execution_request "$token_a" "$file_request_payload" success
+jq -e '.[0].status == "WAITING_APPROVAL" and .[0].approval_status == "PENDING"' \
+  "$tmp_dir/file-request-create-result.json" >/dev/null || {
+  echo "FILE execution request was not persisted as pending." >&2
+  cat "$tmp_dir/file-request-create-result.json" >&2
+  exit 1
+}
+file_request_id="$(jq -er '.[0].request_id' "$tmp_dir/file-request-create-result.json")"
+file_request_decision="$(jq -cn --arg req "$file_request_id" \
+  '{p_request_id:$req,p_decision:"APPROVED",p_reason:"Real JWT founder approval for FILE request"}')"
+rpc file-request-founder-approve decide_authenticated_execution_request "$token_b" "$file_request_decision" success
+jq -e '. == true' "$tmp_dir/file-request-founder-approve-result.json" >/dev/null
+
+file_grant_create_payload="$(jq -cn --arg req "$file_request_id" '{p_request_id:$req,p_ttl_seconds:900}')"
+rpc file-grant-create create_authenticated_file_mutation_approval_grant "$token_a" "$file_grant_create_payload" success
+jq -e '.[0].status == "PENDING" and (.[0].operation_digest | test("^[0-9a-f]{64}$"))' \
+  "$tmp_dir/file-grant-create-result.json" >/dev/null || {
+  echo "Authenticated FILE grant was not created with a V2 operation digest." >&2
+  cat "$tmp_dir/file-grant-create-result.json" >&2
+  exit 1
+}
+file_grant_id="$(jq -er '.[0].grant_id' "$tmp_dir/file-grant-create-result.json")"
+file_operation_digest="$(jq -er '.[0].operation_digest' "$tmp_dir/file-grant-create-result.json")"
+rpc file-grant-create-retry create_authenticated_file_mutation_approval_grant "$token_a" "$file_grant_create_payload" success
+jq -e --arg id "$file_grant_id" --arg digest "$file_operation_digest" \
+  '.[0].grant_id == $id and .[0].operation_digest == $digest and .[0].status == "PENDING"' \
+  "$tmp_dir/file-grant-create-retry-result.json" >/dev/null || {
+  echo "FILE grant creation retry did not return the same persisted grant." >&2
+  cat "$tmp_dir/file-grant-create-retry-result.json" >&2
+  exit 1
+}
+file_grant_decision="$(jq -cn --arg id "$file_grant_id" \
+  '{p_grant_id:$id,p_decision:"APPROVED",p_reason:"Real JWT founder approval for exact FILE operation"}')"
+
+rpc file-grant-self-approval decide_authenticated_file_mutation_approval_grant "$token_a" "$file_grant_decision" success
+jq -e '. == false' "$tmp_dir/file-grant-self-approval-result.json" >/dev/null || {
+  echo "FILE grant requester self-approval was not denied." >&2
+  cat "$tmp_dir/file-grant-self-approval-result.json" >&2
+  exit 1
+}
+rpc file-grant-founder-approve decide_authenticated_file_mutation_approval_grant "$token_b" "$file_grant_decision" success
+jq -e '. == true' "$tmp_dir/file-grant-founder-approve-result.json" >/dev/null || {
+  echo "Distinct founder could not approve FILE grant." >&2
+  cat "$tmp_dir/file-grant-founder-approve-result.json" >&2
+  exit 1
+}
+
+file_lookup_payload="$(jq -cn --arg org "$org_a" --arg ws "$workspace_a" \
+  --arg req "$file_request_id" --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg requester "$user_a" --arg target "jwt-file-entity" --arg digest "$file_operation_digest" \
+  '{p_organization_id:$org,p_workspace_id:$ws,p_request_id:$req,p_task_id:$task,p_mission_id:$mission,
+    p_requester_user_id:$requester,p_target_entity_id:$target,p_operation:"CREATE",
+    p_source_path:"docs/jwt-file.txt",p_destination_path:null,p_operation_digest:$digest}')"
+rpc file-grant-lookup resolve_authenticated_file_mutation_approval_grant "$token_a" "$file_lookup_payload" success
+jq -e --arg gid "$file_grant_id" --arg approver "$user_b" --arg digest "$file_operation_digest" \
+  'length == 1 and .[0].grant_id == $gid and .[0].approver_user_id == $approver
+   and .[0].operation_digest == $digest and .[0].status == "APPROVED"' \
+  "$tmp_dir/file-grant-lookup-result.json" >/dev/null || {
+  echo "Executor-bound FILE grant lookup returned an unexpected row." >&2
+  cat "$tmp_dir/file-grant-lookup-result.json" >&2
+  exit 1
+}
+file_approver_payload="$(jq -cn --arg id "$file_grant_id" --arg org "$org_a" --arg ws "$workspace_a" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws}')"
+rpc file-grant-approver-membership resolve_authenticated_file_mutation_approver_membership "$token_a" "$file_approver_payload" success
+jq -e --arg approver "$user_b" \
+  'length == 1 and .[0].approver_user_id == $approver and .[0].organization_role == "FOUNDER"' \
+  "$tmp_dir/file-grant-approver-membership-result.json" >/dev/null || {
+  echo "Persisted FILE approver membership was not independently verified." >&2
+  cat "$tmp_dir/file-grant-approver-membership-result.json" >&2
+  exit 1
+}
+
+file_consume_payload="$(jq -cn --arg id "$file_grant_id" --arg org "$org_a" --arg ws "$workspace_a" \
+  --arg req "$file_request_id" --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg target "jwt-file-entity" --arg digest "$file_operation_digest" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws,p_request_id:$req,
+    p_task_id:$task,p_mission_id:$mission,p_target_entity_id:$target,p_operation:"CREATE",
+    p_source_path:"docs/jwt-file.txt",p_destination_path:null,p_operation_digest:$digest}')"
+rpc file-grant-consume consume_file_mutation_approval_grant "$token_a" "$file_consume_payload" success
+jq -e '. == true' "$tmp_dir/file-grant-consume-result.json" >/dev/null || {
+  echo "Exact authenticated FILE grant consumption failed." >&2
+  cat "$tmp_dir/file-grant-consume-result.json" >&2
+  exit 1
+}
+rpc file-grant-consume-replay consume_file_mutation_approval_grant "$token_a" "$file_consume_payload" success
+jq -e '. == false' "$tmp_dir/file-grant-consume-replay-result.json" >/dev/null || {
+  echo "Consumed FILE grant replay was not denied." >&2
+  cat "$tmp_dir/file-grant-consume-replay-result.json" >&2
+  exit 1
+}
+
+# A pending grant can be revoked by its persisted executor, but not by an anon
+# or unrelated authenticated principal.
+file_revoke_request_id="jwt-file-revoke-request-${run_suffix}"
+file_revoke_request_payload="$(jq -cn --arg req "$file_revoke_request_id" --arg task "jwt-founder-task" \
+  --arg mission "jwt-founder-mission" --arg org "$org_a" --arg ws "$workspace_a" \
+  --arg idem "jwt-file-revoke-idem-${run_suffix}" \
+  '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,
+    p_capability:"FILE",p_action:"DELETE",p_input:{operation:"DELETE",path:"docs/jwt-old.txt"},
+    p_target_reference:{token:"docs/jwt-old.txt",entityType:"FILE",entityId:"jwt-file-entity-revoke",confidence:"HIGH",source:"ACTIVE_CONTEXT"},
+    p_idempotency_key:$idem}')"
+rpc file-revoke-request-create create_authenticated_execution_request "$token_a" "$file_revoke_request_payload" success
+file_revoke_request_id="$(jq -er '.[0].request_id' "$tmp_dir/file-revoke-request-create-result.json")"
+file_revoke_decision="$(jq -cn --arg req "$file_revoke_request_id" \
+  '{p_request_id:$req,p_decision:"APPROVED",p_reason:"Approve revoke test execution request"}')"
+rpc file-revoke-request-approve decide_authenticated_execution_request "$token_b" "$file_revoke_decision" success
+file_revoke_grant_payload="$(jq -cn --arg req "$file_revoke_request_id" '{p_request_id:$req,p_ttl_seconds:900}')"
+rpc file-revoke-grant-create create_authenticated_file_mutation_approval_grant "$token_a" "$file_revoke_grant_payload" success
+file_revoke_grant_id="$(jq -er '.[0].grant_id' "$tmp_dir/file-revoke-grant-create-result.json")"
+file_revoke_payload="$(jq -cn --arg id "$file_revoke_grant_id" \
+  '{p_grant_id:$id,p_reason:"Executor revoked pending grant"}')"
+rpc file-grant-revoke revoke_authenticated_file_mutation_approval_grant "$token_a" "$file_revoke_payload" success
+jq -e '. == true' "$tmp_dir/file-grant-revoke-result.json" >/dev/null || {
+  echo "Executor could not revoke its pending FILE grant." >&2
+  cat "$tmp_dir/file-grant-revoke-result.json" >&2
+  exit 1
+}
+
+# Keep a separately approved, unconsumed grant to prove a still-valid founder
+# JWT loses approver authority immediately after membership revocation.
+file_revoked_approver_request_id="jwt-file-revoked-approver-${run_suffix}"
+file_revoked_approver_request_payload="$(jq -cn --arg req "$file_revoked_approver_request_id" --arg task "jwt-founder-task" \
+  --arg mission "jwt-founder-mission" --arg org "$org_a" --arg ws "$workspace_a" \
+  --arg idem "jwt-file-revoked-approver-idem-${run_suffix}" \
+  '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,
+    p_capability:"FILE",p_action:"MODIFY",p_input:{operation:"MODIFY",path:"docs/jwt-existing.txt",content:"updated"},
+    p_target_reference:{token:"docs/jwt-existing.txt",entityType:"FILE",entityId:"jwt-file-entity-revoked-approver",confidence:"HIGH",source:"ACTIVE_CONTEXT"},
+    p_idempotency_key:$idem}')"
+rpc file-revoked-approver-request-create create_authenticated_execution_request "$token_a" "$file_revoked_approver_request_payload" success
+file_revoked_approver_request_id="$(jq -er '.[0].request_id' "$tmp_dir/file-revoked-approver-request-create-result.json")"
+file_revoked_approver_decision="$(jq -cn --arg req "$file_revoked_approver_request_id" \
+  '{p_request_id:$req,p_decision:"APPROVED",p_reason:"Approve revoked-approver test request"}')"
+rpc file-revoked-approver-request-approve decide_authenticated_execution_request "$token_b" "$file_revoked_approver_decision" success
+file_revoked_approver_grant_payload="$(jq -cn --arg req "$file_revoked_approver_request_id" '{p_request_id:$req,p_ttl_seconds:900}')"
+rpc file-revoked-approver-grant-create create_authenticated_file_mutation_approval_grant "$token_a" "$file_revoked_approver_grant_payload" success
+file_revoked_approver_grant_id="$(jq -er '.[0].grant_id' "$tmp_dir/file-revoked-approver-grant-create-result.json")"
+file_revoked_approver_digest="$(jq -er '.[0].operation_digest' "$tmp_dir/file-revoked-approver-grant-create-result.json")"
+file_revoked_approver_grant_decision="$(jq -cn --arg id "$file_revoked_approver_grant_id" \
+  '{p_grant_id:$id,p_decision:"APPROVED",p_reason:"Founder approves before membership revocation"}')"
+rpc file-revoked-approver-grant-approve decide_authenticated_file_mutation_approval_grant "$token_b" "$file_revoked_approver_grant_decision" success
+jq -e '. == true' "$tmp_dir/file-revoked-approver-grant-approve-result.json" >/dev/null
+
 # A still-valid JWT loses founder authority immediately after membership revocation.
-revoked_request_payload="$(jq -cn --arg req "jwt-founder-revoked-\${run_suffix}" \
+revoked_request_payload="$(jq -cn --arg req "jwt-founder-revoked-${run_suffix}" \
   --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
-  --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-revoked-idem-\${run_suffix}" \
+  --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-revoked-idem-${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 revoked_create_status="$(curl -sS -o "$tmp_dir/founder-revoked-create.json" -w '%{http_code}' \
   -X POST "$API_URL/rest/v1/rpc/create_authenticated_execution_request" \
@@ -411,6 +566,29 @@ UPDATE private.workspace_memberships SET status='REVOKED'
  WHERE user_id=:'user_b'
    AND (organization_id,workspace_id) IN ((:'org_a', :'workspace_a'), (:'org_b', :'workspace_b'));
 SQL
+file_revoked_approver_membership_payload="$(jq -cn --arg id "$file_revoked_approver_grant_id" \
+  --arg org "$org_a" --arg ws "$workspace_a" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws}')"
+rpc file-revoked-approver-membership resolve_authenticated_file_mutation_approver_membership "$token_a" "$file_revoked_approver_membership_payload" success
+jq -e 'length == 0' "$tmp_dir/file-revoked-approver-membership-result.json" >/dev/null || {
+  echo "Revoked founder membership remained visible to FILE grant authorizer." >&2
+  cat "$tmp_dir/file-revoked-approver-membership-result.json" >&2
+  exit 1
+}
+file_revoked_approver_consume_payload="$(jq -cn --arg id "$file_revoked_approver_grant_id" \
+  --arg req "$file_revoked_approver_request_id" --arg digest "$file_revoked_approver_digest" \
+  --arg org "$org_a" --arg ws "$workspace_a" \
+  '{p_grant_id:$id,p_organization_id:$org,p_workspace_id:$ws,p_request_id:$req,
+    p_task_id:"jwt-founder-task",p_mission_id:"jwt-founder-mission",
+    p_target_entity_id:"jwt-file-entity-revoked-approver",p_operation:"MODIFY",
+    p_source_path:"docs/jwt-existing.txt",p_destination_path:null,p_operation_digest:$digest}')"
+rpc file-revoked-approver-consume-denied consume_file_mutation_approval_grant "$token_a" "$file_revoked_approver_consume_payload" success
+jq -e '. == false' "$tmp_dir/file-revoked-approver-consume-denied-result.json" >/dev/null || {
+  echo "FILE grant remained consumable after approver membership revocation." >&2
+  cat "$tmp_dir/file-revoked-approver-consume-denied-result.json" >&2
+  exit 1
+}
+
 revoked_decision_payload="$(jq -cn --arg req "$revoked_request_id" '{p_request_id:$req,p_decision:"APPROVED",p_reason:"This JWT must not survive membership revocation"}')"
 revoked_decision_status="$(curl -sS -o "$tmp_dir/founder-revoked-decision.json" -w '%{http_code}' \
   -X POST "$API_URL/rest/v1/rpc/decide_authenticated_execution_request" \
@@ -423,7 +601,7 @@ if [[ ! "$revoked_decision_status" =~ ^2 ]] || ! jq -e '. == false' "$tmp_dir/fo
 fi
 
 echo "PASS: founder decision RPC uses a NOLOGIN/NOBYPASSRLS owner and authenticated-only EXECUTE."
-echo "PASS: real requester/founder JWTs enforce pending approval, no self-approval, one-shot decision, append-only actor evidence, and live membership revocation."
+echo "PASS: real requester/founder JWTs enforce execution approval and the canonical FILE grant create/approve/lookup/consume/revoke lifecycle, including live approver-membership revocation."
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DROP FUNCTION public.happy_local_jwt_subject_probe();

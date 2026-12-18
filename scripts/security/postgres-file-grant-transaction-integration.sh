@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# LEGACY-ONLY regression fixture. This script applies the historical draft FILE schema,
+# seeds grant rows directly, and emulates auth.uid() with a manually set PostgreSQL
+# claim. It does NOT test canonical private.execution_requests, authenticated
+# grant creation/decision RPCs, migration 0033, or JWT signature verification.
+# Keep this suite labelled legacy until a separate canonical PG17 + local Supabase
+# Auth/PostgREST integration suite replaces it. A green result is not release evidence
+# for the canonical FILE grant lifecycle.
+
 : "${DATABASE_URL:?DATABASE_URL must point to a disposable PostgreSQL database}"
 
 # Emulates the Supabase auth schema contract. PostgREST sets this claim only

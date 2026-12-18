@@ -49,17 +49,17 @@ const inputDigest = createFileMutationOperationDigest(request, {
   content: "approved content",
 });
 
-function durableRequestRow() {
+function durableRequestRow(boundRequest: ExecutionRequest = request) {
   return {
     request_id: requestId,
-    task_id: request.taskId,
-    mission_id: request.missionId,
+    task_id: boundRequest.taskId,
+    mission_id: boundRequest.missionId,
     requester_user_id: requesterId,
     executor_user_id: executorId,
     organization_id: organizationId,
     workspace_id: workspaceId,
     capability: "FILE",
-    action: "MODIFY",
+    action: boundRequest.action,
     risk: "HIGH",
     approval_status: "APPROVED",
     required_approval_role: "FOUNDER",
@@ -68,13 +68,14 @@ function durableRequestRow() {
     envelope_digest: "b".repeat(64),
     created_at: createdAt,
     requires_approval: true,
-    input,
-    target_reference: targetReference,
+    input: boundRequest.input,
+    target_reference: boundRequest.targetReference,
   };
 }
 
-function createClient(options: { authenticated?: boolean; grantApproved?: boolean } = {}) {
+function createClient(options: { authenticated?: boolean; grantApproved?: boolean; request?: ExecutionRequest } = {}) {
   const calls: string[] = [];
+  const boundRequest = options.request ?? request;
   const client = {
     auth: {
       async getUser() {
@@ -86,7 +87,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
     async rpc(functionName: string, args: Record<string, unknown>) {
       calls.push(functionName);
       if (functionName === "resolve_authenticated_execution_request") {
-        return { data: [durableRequestRow()], error: null };
+        return { data: [durableRequestRow(boundRequest)], error: null };
       }
       if (functionName === "resolve_authenticated_tenant_context") {
         return {
@@ -118,7 +119,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
             operation: "MODIFY",
             source_path: "notes.txt",
             destination_path: null,
-            input_digest: inputDigest,
+            operation_digest: inputDigest,
             required_role: "FOUNDER",
             status: "APPROVED",
             expires_at: "2099-01-01T00:00:00.000Z",
@@ -151,8 +152,10 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
   return { client: client as unknown as RequestScopedFileExecutionClient, calls };
 }
 
+let provisionCalls = 0;
 const provisioner: TenantWorkspaceProvisioner = {
   async provision(context) {
+    provisionCalls += 1;
     assert.equal(context.actor.userId, executorId);
     assert.equal(context.organizationId, organizationId);
     assert.equal(context.workspaceId, workspaceId);
@@ -199,6 +202,28 @@ async function main() {
   assert.equal(notConnected.adapter.status(), "NOT_YET_CONNECTED");
   assert.equal(unprovisioned.calls.includes("consume_file_mutation_approval_grant"), false);
 
+  // READ must be rejected by composition before provisioning persistent
+  // storage or attempting any mutation-grant lookup. A READY adapter without
+  // a dedicated path-scoped read authorizer would misstate its capability.
+  const readRequest: ExecutionRequest = {
+    ...request,
+    action: "READ",
+    input: { operation: "READ", path: "notes.txt" },
+  };
+  const readClient = createClient({ request: readRequest });
+  const provisionCallsBeforeRead = provisionCalls;
+  const readComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    readClient.client,
+    readRequest,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(readComposition.status, "NOT_YET_CONNECTED");
+  assert.equal(readComposition.adapter.status(), "NOT_YET_CONNECTED");
+  assert.equal(provisionCalls, provisionCallsBeforeRead);
+  assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approval_grant"), false);
+  assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approver_membership"), false);
+  assert.equal(readClient.calls.includes("consume_file_mutation_approval_grant"), false);
+
   const connected = createClient();
   const composition = await createRequestScopedSupabaseFileExecutionAdapter(
     connected.client,
@@ -224,7 +249,7 @@ async function main() {
   assert.equal(noGrantResult.status, "WAITING_APPROVAL");
   assert.equal(noGrant.calls.includes("consume_file_mutation_approval_grant"), false);
 
-  console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, and fails closed without a grant.");
+  console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, fails closed for READ without a path-scoped authorizer, and fails closed without a mutation grant.");
 }
 
 void main();
