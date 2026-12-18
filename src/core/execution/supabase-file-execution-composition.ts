@@ -6,6 +6,7 @@ import {
   resolveTenantWorkspaceExecutor,
   type TenantWorkspaceProvisioner,
 } from "./tenant-workspace-provisioner";
+import type { WorkspaceFileExecutor } from "./workspace-code-executor";
 import {
   resolveCanonicalTenantContext,
   type CanonicalTenantContext,
@@ -136,13 +137,24 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
     return unavailable("FILE READ is not connected: a server-verified path-scoped read authorizer is required.");
   }
 
-  const workspace = await resolveTenantWorkspaceExecutor(
-    tenant,
-    options.workspaceProvisioner ?? new NotConnectedTenantWorkspaceProvisioner(),
-  );
-  if (workspace.status !== "AVAILABLE") {
-    return unavailable(workspace.reason);
+  const provisioner = options.workspaceProvisioner ?? new NotConnectedTenantWorkspaceProvisioner();
+  if (!options.workspaceProvisioner) {
+    return unavailable("A durable tenant-isolated workspace storage provider is not configured.");
   }
+
+  // Provision lazily, only after FileExecutionAdapter has validated the
+  // operation and the mutation authorizer has atomically consumed its grant.
+  // This prevents unauthorised requests from allocating or mounting tenant
+  // storage merely by constructing an adapter.
+  const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
+    async executeOperation(operation) {
+      const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
+      if (workspace.status !== "AVAILABLE") {
+        throw new Error("TENANT_WORKSPACE_NOT_AVAILABLE");
+      }
+      return workspace.executor.executeOperation(operation);
+    },
+  };
 
   const grantLookup = new SupabaseAuthenticatedNamedExecutorGrantLookupStore(
     client as unknown as SupabaseNamedExecutorGrantLookupRpcClient,
@@ -169,7 +181,7 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   // A separate path-scoped read policy must be supplied before READ is exposed.
   return {
     status: "READY",
-    adapter: new FileExecutionAdapter(workspace.executor, authorizer),
+    adapter: new FileExecutionAdapter(authorizedWorkspaceExecutor, authorizer),
     tenant,
   };
 }
