@@ -46,6 +46,17 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
           (args.p_entity_type === null || item.entity_type === args.p_entity_type));
         return { data: selected.slice(0, Number(args.p_limit)), error: null };
       }
+      if (name === "happy_list_tenant_records_page") {
+        const selected = rows.filter((item) => item.organization_id === args.p_organization_id &&
+          item.workspace_id === args.p_workspace_id && item.user_id === "user-1" &&
+          (args.p_entity_type === null || item.entity_type === args.p_entity_type))
+          .sort((a, b) => a.entity_type < b.entity_type ? -1 : a.entity_type > b.entity_type ? 1 :
+            a.record_id < b.record_id ? -1 : a.record_id > b.record_id ? 1 : 0)
+          .filter((item) => args.p_cursor_entity_type === null ||
+            item.entity_type > String(args.p_cursor_entity_type) ||
+            (item.entity_type === args.p_cursor_entity_type && item.record_id > String(args.p_cursor_record_id)));
+        return { data: selected.slice(0, Number(args.p_limit)), error: null };
+      }
       if (name === "happy_create_tenant_record") {
         const row: Row = {
           organization_id: String(args.p_organization_id), workspace_id: String(args.p_workspace_id),
@@ -179,6 +190,17 @@ async function main(): Promise<void> {
   assert.deepEqual(listArgs, {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
     p_entity_type: "MEMORY", p_limit: 20,
+  });
+
+  const firstPage = await adapter.listPage(scope, { entityType: "MEMORY", limit: 1 });
+  assert.equal(firstPage.records.length, 1);
+  assert.equal(firstPage.hasMore, false);
+  assert.equal(firstPage.nextCursor, undefined);
+  const pageArgs = calls.find((call) => call.method === "happy_list_tenant_records_page")?.args[0] as Record<string, unknown>;
+  assert.deepEqual(pageArgs, {
+    p_organization_id: "org-1", p_workspace_id: "workspace-1",
+    p_entity_type: "MEMORY", p_cursor_entity_type: null,
+    p_cursor_record_id: null, p_limit: 2,
   });
 
   const updated = await adapter.update(scope, "MEMORY", "mem-1", 1, { ...memory, value: "Hindi + English" });
