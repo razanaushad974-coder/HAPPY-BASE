@@ -129,6 +129,37 @@ async function main(): Promise<void> {
     failedLookup.observation.providerRequestId === "happy-execution:failed-key",
     "failure lookup did not preserve its provider request identity");
 
+  const mismatchedObservationSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "COMPLETED",
+            provider_request_id: "happy-execution:requested-key",
+            observation: {
+              ...failureObservation,
+              providerRequestId: "happy-execution:foreign-key",
+            },
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const mismatchedLedger = new PostgresExecutionInvocationLedger(mismatchedObservationSessions, scope);
+  let mismatchedObservationRejected = false;
+  try {
+    await mismatchedLedger.lookup({
+      idempotencyKey: "requested-key",
+      providerRequestId: "happy-execution:requested-key",
+    });
+  } catch (error) {
+    mismatchedObservationRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH";
+  }
+  assert(mismatchedObservationRejected,
+    "ledger accepted a completed observation bound to another provider request");
+
   console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
 }
 
