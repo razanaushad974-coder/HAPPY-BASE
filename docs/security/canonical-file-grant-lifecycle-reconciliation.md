@@ -346,3 +346,19 @@ A fresh recursive tree and source-file audit corrects the earlier inventory: the
 The next fixture must apply these exact files in dependency order on a disposable PostgreSQL 17/Supabase environment and verify actual function ownership, RLS behavior, grants, default privileges and authenticated JWT behavior—not merely inspect SQL text. It must create a request through the authenticated RPC, approve it as a distinct founder subject, then test the FILE-specific grant lifecycle under separate principals and adversarial concurrency. The legacy fixture is not a substitute.
 
 This source audit corrects the earlier statement that the 0012/0013 paths were absent. It does not authorize applying any of these files, does not create migration 0033, and does not change the release gate: FILE mutation and READ remain NOT CONNECTED / FAIL CLOSED.
+
+## 20. Canonical FILE lifecycle candidate and founder API wiring — 2026-12-18
+
+This section supersedes earlier checkpoint statements in sections 17–19 that the canonical FILE lifecycle SQL candidate and authenticated grant routes were absent. The current branch now contains:
+
+- `supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql`: a DESIGN-ONLY candidate against the canonical `private.execution_requests` envelope and canonical tenant identity tables. It defines the FILE grant/event tables, strict persisted-operation parser, V2 operation digest, a dedicated NOLOGIN/NOINHERIT/NOBYPASSRLS RPC owner, tenant/role-scoped RLS, create, founder decision, revoke, exact lookup, approver-membership lookup, one-shot consume, and founder pending-inbox RPCs. The candidate remains under `supabase/drafts`; it is not migration 0033 and is not deployable.
+- Authenticated Next.js routes for grant create, founder inbox, approve/reject, and revoke. They obtain identity through the request Supabase client and `auth.getUser()`, validate bounded JSON/origin/content type, use private no-store responses, and do not accept caller-supplied actor IDs. These routes explicitly return `dispatch: NOT_DISPATCHED`; approval is not execution.
+- A founder dashboard FILE grant inbox with tenant-change state clearing and explicit reasons for approve/reject.
+- Store/API contract coverage, including `src/tests/core/execution/file-grant-routes-contract.test.ts`, now included in `npm run test:security`.
+- The canonical PG17 prerequisite fixture now applies the candidate in an isolated disposable database, exercises create/retry/approve/lookup/revoke/consume, and includes a two-session one-winner consume race assertion.
+
+The new candidate and routes materially advance the lifecycle implementation, but do not close its release gates. The PG17 fixture emulates `auth.uid()` using a manually set JWT subject claim; it does not verify a signed JWT through Supabase Auth/PostgREST. The current workflow also has a separate legacy-only FILE regression step; that legacy step is not canonical evidence. Exact-head CI, canonical prerequisite fixture, and clean local Supabase/PostgreSQL 17 replay must finish successfully on the same branch head before the candidate is considered validated.
+
+Remaining blockers are real Supabase Auth/PostgREST JWT integration; an independently reviewed migration generator/0033 promotion path after the identity and execution prerequisites are approved; persistent tenant workspace provider; authenticated request-scoped grant composition; worker dispatch and actual file storage execution; a separate path-scoped FILE READ policy; and end-to-end tests proving the full request→founder approval→grant→worker→evidence lifecycle. Keep FILE READ and WRITE fail-closed, do not move this candidate into `supabase/migrations`, and do not apply it to hosted/shared/production Supabase without explicit approval.
+
+No production deployment, hosted Supabase write, AWS provisioning, worker activation, or PR merge was performed by this checkpoint.
