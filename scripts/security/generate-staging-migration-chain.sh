@@ -38,17 +38,9 @@ verify_migration_checksums() {
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
-  # The current branch carries the reviewed 31-migration chain. Preserve every
-  # SQL file; complete the manifest and checksums only after validating the exact
-  # appended migration filenames. This is metadata reconciliation, not SQL rewrite.
-  if [[ -f supabase/config.toml && "$existing_count" == "32" \
-        && -n "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" \
-        && -n "$(grep -F '0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
-    verify_migration_checksums 32 || exit 6
-    echo "Validated the exact 32-migration chain; preserve SQL and checksums."
-    exit 0
-  fi
-
+  # The current branch carries the reviewed 32-migration chain. Preserve every
+  # SQL file; validate the exact manifest and checksums before accepting it or
+  # appending a separately reviewed migration 0033 candidate.
   if [[ -f supabase/config.toml && "$existing_count" == "32" \
         && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
         && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
@@ -78,6 +70,15 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     echo "Added CLI-generated FILE lifecycle migration 0033 after verifying the exact 32-migration baseline."
     exit 0
   fi
+
+if [[ -f supabase/config.toml && "$existing_count" == "32" \
+        && -n "$(find supabase/migrations -maxdepth 1 -type f -name '*_0032_worker_principal_verifier_acl_hardening.sql' -print -quit)" \
+        && -n "$(grep -F '0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    verify_migration_checksums 32 || exit 6
+    echo "Validated the exact 32-migration chain; preserve SQL and checksums."
+    exit 0
+  fi
+
 
 if [[ -f supabase/config.toml && "$existing_count" == "31" \
         && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
