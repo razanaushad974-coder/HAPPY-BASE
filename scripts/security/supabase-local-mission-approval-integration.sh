@@ -232,8 +232,8 @@ SQL
 
 # A subsequent task transition and its immutable audit row commit together.
 transition_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 \\
-  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \\
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
   -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL'
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
@@ -255,8 +255,8 @@ SELECT public.happy_transition_mission_task_atomic(
 );
 COMMIT;
 SQL
-transition_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \\
-  -v org_id="$org_id" -v workspace_id="$workspace_id" \\
+transition_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
   -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
 SELECT (SELECT version::text FROM public.happy_tenant_records
          WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
@@ -277,8 +277,8 @@ SQL
 [[ "$transition_state" == "3|2|1" ]] || {
   echo "Task transition/audit atomicity mismatch: $transition_state" >&2; exit 1;
 }
-if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \\
-  -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" \\
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" \
   -v task_id="$approved_task" <<'SQL' >"$tmp_dir/task-audit-immutable.out" 2>"$tmp_dir/task-audit-immutable.err"; then
 UPDATE private.mission_task_transition_events
    SET to_status='COMPLETED'
