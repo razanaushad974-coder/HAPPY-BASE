@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     kind: "ACKNOWLEDGED",
     provider: "happy-execution-engine:v1",
     providerRequestId: "happy-execution:key-1",
-    response: { evidenceIds: ["evidence-1"] },
+    response: { executionResultId: "execution-result-1", requestId: "request-1", evidenceIds: ["evidence-1"], completedAt: "2026-12-01T10:00:00.000Z" },
   } as const;
   const sessions = {
     async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
@@ -228,6 +228,86 @@ async function main(): Promise<void> {
   assert(emptyAcknowledgementIdRejected,
     "adapter accepted an ACKNOWLEDGED observation with an empty provider request id");
 
+
+  const invalidAcknowledgementResponseSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = { async query() { throw new Error("INVALID_RESPONSE_REACHED_DATABASE"); } };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const invalidAcknowledgementResponseLedger = new PostgresExecutionInvocationLedger(
+    invalidAcknowledgementResponseSessions, scope,
+  );
+  let missingResultIdentityRejected = false;
+  try {
+    await invalidAcknowledgementResponseLedger.complete({
+      outboxId: "outbox-invalid-response",
+      idempotencyKey: "invalid-response",
+      payloadDigest: "sha256:" + "9".repeat(64),
+      claimToken: "claim-token-invalid-response",
+      observation: {
+        kind: "ACKNOWLEDGED",
+        provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:invalid-response",
+        response: { evidenceIds: ["evidence-1"] },
+      },
+    });
+  } catch (error) {
+    missingResultIdentityRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_ACKNOWLEDGEMENT_RESPONSE";
+  }
+  assert(missingResultIdentityRejected,
+    "ledger accepted an acknowledgement without execution-result and request identity");
+
+  let duplicateEvidenceRejected = false;
+  try {
+    await invalidAcknowledgementResponseLedger.complete({
+      outboxId: "outbox-duplicate-evidence",
+      idempotencyKey: "duplicate-evidence",
+      payloadDigest: "sha256:" + "8".repeat(64),
+      claimToken: "claim-token-duplicate-evidence",
+      observation: {
+        kind: "ACKNOWLEDGED",
+        provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:duplicate-evidence",
+        response: {
+          executionResultId: "result-duplicate",
+          requestId: "request-duplicate",
+          evidenceIds: ["evidence-1", "evidence-1"],
+          completedAt: null,
+        },
+      },
+    });
+  } catch (error) {
+    duplicateEvidenceRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_ACKNOWLEDGEMENT_RESPONSE";
+  }
+  assert(duplicateEvidenceRejected,
+    "ledger accepted duplicate evidence IDs in an acknowledged result");
+
+  let accessorResponseRejected = false;
+  const accessorResponse = Object.defineProperty({}, "requestId", {
+    enumerable: true, get() { throw new Error("UNTRUSTED_GETTER_INVOKED"); },
+  });
+  try {
+    await invalidAcknowledgementResponseLedger.complete({
+      outboxId: "outbox-accessor-response",
+      idempotencyKey: "accessor-response",
+      payloadDigest: "sha256:" + "7".repeat(64),
+      claimToken: "claim-token-accessor-response",
+      observation: {
+        kind: "ACKNOWLEDGED",
+        provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:accessor-response",
+        response: accessorResponse,
+      },
+    });
+  } catch (error) {
+    accessorResponseRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_ACKNOWLEDGEMENT_RESPONSE";
+  }
+  assert(accessorResponseRejected,
+    "ledger invoked or accepted accessor-backed acknowledgement response data");
 
   // A database row for a different provider request must never grant a claim,
   // even if the RPC labels it ACQUIRED and returns a plausible fencing token.
