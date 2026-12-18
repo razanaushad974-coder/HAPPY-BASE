@@ -226,6 +226,9 @@ export class AsyncPersistentMemoryService {
 
     const rows: TenantPersistedRecord<HappyMemory>[] = [];
     const seenIds = new Set<string>();
+    // Database text collation defines keyset order. Do not compare cursor IDs
+    // with JavaScript's UTF-16 ordering; detect repeated cursors instead.
+    const seenCursors = new Set<string>();
     let cursor: { entityType: "MEMORY"; recordId: string } | undefined;
     let pages = 0;
     while (true) {
@@ -249,10 +252,14 @@ export class AsyncPersistentMemoryService {
       }
       const last = page.records[page.records.length - 1];
       if (!last || !page.nextCursor || page.nextCursor.entityType !== last.entityType ||
-          page.nextCursor.recordId !== last.id ||
-          (cursor && page.nextCursor.entityType === cursor.entityType && page.nextCursor.recordId <= cursor.recordId)) {
+          page.nextCursor.recordId !== last.id) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CURSOR_DID_NOT_ADVANCE: continuation cursor is invalid.");
       }
+      const cursorKey = `${page.nextCursor.entityType}\u0000${page.nextCursor.recordId}`;
+      if (seenCursors.has(cursorKey)) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "MEMORY_PAGE_CURSOR_DID_NOT_ADVANCE: repeated continuation cursor.");
+      }
+      seenCursors.add(cursorKey);
       cursor = { entityType: "MEMORY", recordId: page.nextCursor.recordId };
     }
   }
