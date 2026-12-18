@@ -192,6 +192,24 @@ function extractOperation(
       fileChanges?: unknown;
     };
 
+  // The persisted input is a versioned authorization envelope, not an
+  // extensible bag of metadata. Unknown wrapper keys can otherwise be
+  // silently ignored by this adapter while remaining part of the approved
+  // request digest. Reject them before selecting a direct or batch shape.
+  const allowedEnvelopeFields = new Set([
+    "operation",
+    "action",
+    "path",
+    "destinationPath",
+    "content",
+    "expectedPreviousContentHash",
+    "changes",
+    "fileChanges",
+  ]);
+  if (Object.keys(value).some((key) => !allowedEnvelopeFields.has(key))) {
+    return null;
+  }
+
   const hasDirectIntent =
     value.operation !== undefined ||
     value.action !== undefined ||
