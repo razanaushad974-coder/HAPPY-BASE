@@ -318,6 +318,47 @@ async function main(): Promise<void> {
   assert.equal(transitionArgs.p_verification_request_id, null);
 
   await assert.rejects(() => adapter.createMissionGraph(scope, mission, [task, task]));
+
+  let missionGetterExecuted = false;
+  const getterMission = { ...mission };
+  Object.defineProperty(getterMission, "id", {
+    enumerable: true,
+    get() { missionGetterExecuted = true; return mission.id; },
+  });
+  const beforeHostileMission = calls.length;
+  await assert.rejects(() => adapter.createMissionGraph(scope, getterMission as Mission, [task]));
+  assert.equal(missionGetterExecuted, false, "mission getters must be rejected before graph validation");
+  assert.equal(calls.length, beforeHostileMission, "hostile mission input must not reach PostgREST");
+
+  let taskGetterExecuted = false;
+  const getterTask = { ...task };
+  Object.defineProperty(getterTask, "missionId", {
+    enumerable: true,
+    get() { taskGetterExecuted = true; return mission.id; },
+  });
+  const beforeHostileTask = calls.length;
+  await assert.rejects(() => adapter.createMissionGraph(scope, mission, [getterTask as MissionTask]));
+  assert.equal(taskGetterExecuted, false, "task getters must be rejected before graph validation");
+  assert.equal(calls.length, beforeHostileTask, "hostile task input must not reach PostgREST");
+
+  let transitionGetterExecuted = false;
+  const getterTransition = {
+    missionId: mission.id,
+    taskId: task.id,
+    expectedMissionVersion: 1,
+    expectedTaskVersion: 1,
+    nextMission: { ...mission, status: "RUNNING" },
+    nextTask: { ...task, status: "RUNNING" },
+  };
+  Object.defineProperty(getterTransition, "missionId", {
+    enumerable: true,
+    get() { transitionGetterExecuted = true; return mission.id; },
+  });
+  const beforeHostileTransition = calls.length;
+  await assert.rejects(() => adapter.transitionMissionTask(scope, getterTransition));
+  assert.equal(transitionGetterExecuted, false, "transition getters must be rejected before validation");
+  assert.equal(calls.length, beforeHostileTransition, "hostile transition input must not reach PostgREST");
+
   console.log("Supabase authenticated tenant persistence adapter: PASS");
 }
 
