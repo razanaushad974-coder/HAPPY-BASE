@@ -119,6 +119,104 @@ export interface SupabaseExecutionRequestDecisionRpcClient {
   ): Promise<DatabaseResult>;
 }
 
+export interface SupabaseFileMutationGrantLifecycleRpcClient {
+  rpc(
+    functionName: "create_authenticated_file_mutation_approval_grant",
+    args: { p_request_id: string; p_ttl_seconds: number },
+  ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "decide_authenticated_file_mutation_approval_grant",
+    args: { p_grant_id: string; p_decision: "APPROVED" | "REJECTED"; p_reason: string },
+  ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "revoke_authenticated_file_mutation_approval_grant",
+    args: { p_grant_id: string; p_reason: string },
+  ): Promise<DatabaseResult>;
+}
+
+export interface PersistedFileMutationGrantCreation {
+  grantId: string;
+  requestId: string;
+  status: "PENDING" | "APPROVED";
+  expiresAt: string;
+  operationDigest: string;
+}
+
+/**
+ * User-JWT-only lifecycle adapter. Every RPC derives its actor from auth.uid();
+ * no caller-supplied requester, executor, or approver identity is accepted.
+ */
+export class SupabaseAuthenticatedFileMutationGrantLifecycleStore {
+  constructor(private readonly client: SupabaseFileMutationGrantLifecycleRpcClient) {}
+
+  async createOrGetGrant(
+    requestId: string,
+    ttlSeconds = 900,
+  ): Promise<PersistedFileMutationGrantCreation | null> {
+    if (!requestId.trim() || requestId.length > 160 ||
+        !Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 3600) return null;
+    try {
+      const result = await this.client.rpc("create_authenticated_file_mutation_approval_grant", {
+        p_request_id: requestId,
+        p_ttl_seconds: ttlSeconds,
+      });
+      if (result.error) return null;
+      const rows = Array.isArray(result.data)
+        ? result.data
+        : result.data === null || result.data === undefined ? [] : [result.data];
+      if (rows.length !== 1 || !isRecord(rows[0])) return null;
+      const row = rows[0];
+      const grantId = stringField(row, "grant_id");
+      const returnedRequestId = stringField(row, "request_id");
+      const status = row.status;
+      const expiresAt = stringField(row, "expires_at");
+      const operationDigest = stringField(row, "operation_digest");
+      if (
+        !grantId || returnedRequestId !== requestId ||
+        (status !== "PENDING" && status !== "APPROVED") ||
+        !expiresAt || !Number.isFinite(Date.parse(expiresAt)) ||
+        !operationDigest || !/^[0-9a-f]{64}$/.test(operationDigest)
+      ) return null;
+      return { grantId, requestId, status, expiresAt, operationDigest };
+    } catch {
+      return null;
+    }
+  }
+
+  async decideGrant(
+    grantId: string,
+    decision: "APPROVED" | "REJECTED",
+    reason: string,
+  ): Promise<boolean> {
+    if (!grantId.trim() || grantId.length > 80 ||
+        (decision !== "APPROVED" && decision !== "REJECTED") ||
+        !reason.trim() || reason.length > 1000) return false;
+    try {
+      const result = await this.client.rpc("decide_authenticated_file_mutation_approval_grant", {
+        p_grant_id: grantId,
+        p_decision: decision,
+        p_reason: reason.trim(),
+      });
+      return !result.error && result.data === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async revokeGrant(grantId: string, reason: string): Promise<boolean> {
+    if (!grantId.trim() || grantId.length > 80 || !reason.trim() || reason.length > 1000) return false;
+    try {
+      const result = await this.client.rpc("revoke_authenticated_file_mutation_approval_grant", {
+        p_grant_id: grantId,
+        p_reason: reason.trim(),
+      });
+      return !result.error && result.data === true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 export class SupabaseCanonicalTenantMembershipStore
 implements CanonicalTenantMembershipStore {
   constructor(private readonly client: SupabaseTenantContextRpcClient) {}
