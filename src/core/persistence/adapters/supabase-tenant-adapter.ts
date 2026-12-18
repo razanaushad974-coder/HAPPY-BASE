@@ -57,6 +57,59 @@ function validateGenericMutationEntity(entityType: EntityType): void {
   }
 }
 
+function normalizePageQuery(query: TenantRecordPageQuery): TenantRecordPageQuery {
+  try {
+    if (!query || typeof query !== "object" || Array.isArray(query)) {
+      throw new Error("invalid page query");
+    }
+    const prototype = Object.getPrototypeOf(query);
+    if (prototype !== Object.prototype && prototype !== null) throw new Error("invalid page query prototype");
+    const descriptors = Object.getOwnPropertyDescriptors(query);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (typeof key !== "string" || !["limit", "entityType", "cursor"].includes(key)) {
+        throw new Error("unknown page query property");
+      }
+      if (!("value" in descriptors[key])) throw new Error("page query accessors are not allowed");
+    }
+    const limit = descriptors.limit?.value;
+    const entityType = descriptors.entityType?.value as EntityType | undefined;
+    const cursorValue = descriptors.cursor?.value;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+      throw new Error("invalid page size");
+    }
+    if (entityType !== undefined) validateEntity(entityType);
+    let cursor: TenantRecordPageQuery["cursor"];
+    if (cursorValue !== undefined) {
+      if (!cursorValue || typeof cursorValue !== "object" || Array.isArray(cursorValue)) {
+        throw new Error("invalid cursor");
+      }
+      const cursorPrototype = Object.getPrototypeOf(cursorValue);
+      if (cursorPrototype !== Object.prototype && cursorPrototype !== null) throw new Error("invalid cursor prototype");
+      const cursorDescriptors = Object.getOwnPropertyDescriptors(cursorValue);
+      for (const key of Reflect.ownKeys(cursorDescriptors)) {
+        if (typeof key !== "string" || !["entityType", "recordId"].includes(key) ||
+            !("value" in cursorDescriptors[key])) {
+          throw new Error("invalid cursor properties");
+        }
+      }
+      const cursorEntityType = cursorDescriptors.entityType?.value as EntityType | undefined;
+      const recordId = cursorDescriptors.recordId?.value;
+      if (!cursorEntityType || !ENTITY_TYPES.has(cursorEntityType) ||
+          typeof recordId !== "string" || !recordId.trim() ||
+          (entityType !== undefined && cursorEntityType !== entityType)) {
+        throw new Error("invalid cursor values");
+      }
+      cursor = { entityType: cursorEntityType, recordId };
+    }
+    return { limit, ...(entityType ? { entityType } : {}), ...(cursor ? { cursor } : {}) };
+  } catch {
+    throw new TenantPersistenceError(
+      "INVALID_RECORD_DATA",
+      "Tenant record page query must contain only own data properties and a valid bounded cursor.",
+    );
+  }
+}
+
 function mapError(error: { code?: string; message?: string } | null): never {
   const code = error?.code;
   if (code === "23505") throw new TenantPersistenceError("RECORD_ALREADY_EXISTS");
@@ -256,24 +309,14 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
       );
     }
     const scope = completeScope(scopeInput);
-    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 500) {
-      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record page size must be between 1 and 500.");
-    }
-    if (query.entityType) validateEntity(query.entityType);
-    if (query.cursor && (
-      !ENTITY_TYPES.has(query.cursor.entityType) ||
-      typeof query.cursor.recordId !== "string" || !query.cursor.recordId.trim() ||
-      (query.entityType !== undefined && query.cursor.entityType !== query.entityType)
-    )) {
-      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record cursor is invalid.");
-    }
+    const pageQuery = normalizePageQuery(query);
     const { data, error } = await this.client.rpc("happy_list_tenant_records_page", {
       p_organization_id: scope.organizationId,
       p_workspace_id: scope.workspaceId,
-      p_entity_type: query.entityType ?? null,
-      p_cursor_entity_type: query.cursor?.entityType ?? null,
-      p_cursor_record_id: query.cursor?.recordId ?? null,
-      p_limit: query.limit + 1,
+      p_entity_type: pageQuery.entityType ?? null,
+      p_cursor_entity_type: pageQuery.cursor?.entityType ?? null,
+      p_cursor_record_id: pageQuery.cursor?.recordId ?? null,
+      p_limit: pageQuery.limit + 1,
     });
     if (error) mapError(error);
     if (!Array.isArray(data) || data.length > query.limit + 1) {
