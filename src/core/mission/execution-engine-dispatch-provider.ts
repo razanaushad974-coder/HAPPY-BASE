@@ -99,12 +99,14 @@ export class ExecutionEngineDispatchProvider
       }
       return claim.observation;
     }
+    if (claim.status === "IN_PROGRESS") {
+      if (claim.providerRequestId !== providerRequestId) {
+        throw new Error("EXECUTION_IDEMPOTENCY_CONFLICT");
+      }
+      throw new Error("EXECUTION_INVOCATION_AMBIGUOUS");
+    }
     if (claim.status !== "ACQUIRED") {
-      throw new Error(
-        claim.status === "IN_PROGRESS"
-          ? "EXECUTION_INVOCATION_AMBIGUOUS"
-          : "EXECUTION_IDEMPOTENCY_CONFLICT",
-      );
+      throw new Error("EXECUTION_IDEMPOTENCY_CONFLICT");
     }
     if (typeof claim.claimToken !== "string" || !claim.claimToken.trim()) {
       throw new Error("EXECUTION_LEDGER_CLAIM_INVALID");
@@ -157,6 +159,9 @@ export class ExecutionEngineDispatchProvider
     });
     if (record.status === "NOT_FOUND") return { status: "NOT_FOUND" };
     if (record.status === "IN_PROGRESS") {
+      if (record.providerRequestId !== providerRequestId) {
+        return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_REQUEST_ID_BINDING_INVALID" };
+      }
       return {
         status: "PROCESSING",
         providerRequestId: record.providerRequestId,
