@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Canonical prerequisite fixture: exact 0001-0013 dependency subset on isolated PG17.
+# This does not apply legacy FILE grant drafts or assert that migration 0033 exists.
+# auth.uid() is claim-emulated; JWT signature verification needs Supabase Auth/PostgREST.
+
+: "\${DATABASE_URL:?DATABASE_URL must point to a dedicated disposable PostgreSQL 17 database}"
+version="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SHOW server_version_num;")"
+if [[ "$version" -lt 170000 || "$version" -ge 180000 ]]; then echo "FAIL: PostgreSQL 17 required; got $version" >&2; exit 1; fi
+
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $roles$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+END
+$roles$;
+CREATE SCHEMA auth;
+CREATE SCHEMA extensions;
+CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
+SQL
+
+for migration in \
+ supabase/migrations/20261124122931_0001_canonical_tenant_identity.sql \
+ supabase/migrations/20261124122933_0002_tenant_scope_owner_role.sql \
+ supabase/migrations/20261124122936_0004_execution_request_create_owner_role.sql \
+ supabase/migrations/20261124122938_0005_execution_request_decision_owner_role.sql \
+ supabase/migrations/20261124122942_0007_tenant_scope_authenticated_user_accessor.sql \
+ supabase/migrations/20261124122944_0008_async_tenant_persistence.sql \
+ supabase/migrations/20261124122946_0009_tenant_scope_owner_privileges.sql \
+ supabase/migrations/20261124122948_0010_execution_request_base.sql \
+ supabase/migrations/20261124122950_0011_authenticated_execution_envelope.sql \
+ supabase/migrations/20261124122952_0012_execution_request_create_owner_privileges.sql \
+ supabase/migrations/20261124122954_0013_execution_request_decision_owner_privileges.sql
+do
+ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
+done
+
+ORG='00000000-0000-4000-8000-000000000001'
+WS='00000000-0000-4000-8000-000000000011'
+REQUESTER='00000000-0000-4000-8000-000000000101'
+FOUNDER='00000000-0000-4000-8000-000000000102'
+OUTSIDER='00000000-0000-4000-8000-000000000103'
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<SQL
+INSERT INTO auth.users(id) VALUES ('$REQUESTER'),('$FOUNDER'),('$OUTSIDER');
+INSERT INTO private.organizations(organization_id,status) VALUES ('$ORG','ACTIVE');
+INSERT INTO private.workspaces(workspace_id,organization_id,status) VALUES ('$WS','$ORG','ACTIVE');
+INSERT INTO private.organization_memberships(organization_id,user_id,status,role) VALUES
+ ('$ORG','$REQUESTER','ACTIVE','MEMBER'),('$ORG','$FOUNDER','ACTIVE','FOUNDER'),('$ORG','$OUTSIDER','ACTIVE','MEMBER');
+INSERT INTO private.workspace_memberships(organization_id,workspace_id,user_id,status,role) VALUES
+ ('$ORG','$WS','$REQUESTER','ACTIVE','MEMBER'),('$ORG','$WS','$FOUNDER','ACTIVE','OWNER'),('$ORG','$WS','$OUTSIDER','ACTIVE','MEMBER');
+SQL
+
+expect() { local e="$1" a="$2" label="$3"; if [[ "$a" != "$e" ]]; then echo "FAIL: $label expected=$e actual=$a" >&2; exit 1; fi; }
+
+seed_task() {
+ local user="$1" mission="$2" task="$3"
+ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<SQL
+INSERT INTO public.happy_tenant_records(organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+ ('$ORG','$WS','$user','MISSION','$mission',1,jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
+ ('$ORG','$WS','$user','TASK','$task',1,jsonb_build_object('id','$task','missionId','$mission','status','READY'))
+ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;
+SQL
+}
+create_request() {
+ local user="$1" request="$2" idem="$3" mission="$4" task="$5" input="\${6:-{\"path\":\"reports/summary.txt\"}}"
+ seed_task "$user" "$mission" "$task"
+ psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$user';
+ SELECT status||':'||approval_status||':'||request_id
+ FROM public.create_authenticated_execution_request(
+ '$request','$task','$mission','$ORG','$WS','FILE','CREATE','$input'::jsonb,NULL,'$idem');
+ COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+}
+resolve_request() {
+ local user="$1" request="$2"
+ psql "$DATABASE_URL" -XqAt -F ':' -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$user';
+ SELECT status||':'||approval_status||':'||required_approval_role
+ FROM public.resolve_authenticated_execution_request('$request'); COMMIT;" |
+ grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1 || true
+}
+decide_request() {
+ local user="$1" request="$2" decision="$3"
+ psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$user';
+ SELECT public.decide_authenticated_execution_request('$request','$decision','Reviewed by founder');
+ COMMIT;" | grep -E '^(t|f)$' | tail -n 1
+}
+
+expect 'WAITING_APPROVAL:PENDING:canonical-req-1' "$(create_request "$REQUESTER" canonical-req-1 canonical-idem-1 canonical-mission-1 canonical-task-1)" 'authenticated create'
+expect 'WAITING_APPROVAL:PENDING:FOUNDER' "$(resolve_request "$REQUESTER" canonical-req-1)" 'executor resolves own request'
+expect '' "$(resolve_request "$OUTSIDER" canonical-req-1)" 'outsider cannot resolve'
+expect f "$(decide_request "$REQUESTER" canonical-req-1 APPROVED)" 'self-approval denied'
+expect f "$(decide_request "$OUTSIDER" canonical-req-1 APPROVED)" 'non-founder denied'
+expect t "$(decide_request "$FOUNDER" canonical-req-1 APPROVED)" 'distinct founder approval'
+expect 'READY:APPROVED:FOUNDER' "$(resolve_request "$REQUESTER" canonical-req-1)" 'approval moves request to READY'
+event="$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT actor_user_id::text||':'||decision FROM private.execution_request_approval_events WHERE request_id='canonical-req-1';")"
+expect "$FOUNDER:APPROVED" "$event" 'append-only approval event'
+expect f "$(decide_request "$FOUNDER" canonical-req-1 APPROVED)" 'decision replay denied'
+
+expect 'READY:APPROVED:canonical-req-1' "$(create_request "$REQUESTER" canonical-new-id canonical-idem-1 canonical-mission-1 canonical-task-1)" 'idempotent retry returns original request'
+if create_request "$REQUESTER" canonical-conflict canonical-idem-1 canonical-mission-1 canonical-task-1 '{"path":"changed.txt"}' >/dev/null 2>&1; then echo "FAIL: changed intent reused idempotency key" >&2; exit 1; fi
+
+seed_task "$REQUESTER" canonical-mission-2 canonical-task-2
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ UPDATE public.happy_tenant_records SET data=jsonb_set(data,'{missionId}','\"wrong-mission\"'::jsonb)
+ WHERE user_id='$REQUESTER' AND entity_type='TASK' AND record_id='canonical-task-2';"
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='$REQUESTER';
+ SELECT * FROM public.create_authenticated_execution_request(
+ 'canonical-mismatch','canonical-task-2','canonical-mission-2','$ORG','$WS',
+ 'FILE','CREATE','{\"path\":\"x\"}'::jsonb,NULL,'canonical-idem-mismatch'); COMMIT;" >/dev/null 2>&1; then
+ echo "FAIL: task/mission mismatch accepted" >&2; exit 1
+fi
+
+expect 'WAITING_APPROVAL:PENDING:canonical-req-3' "$(create_request "$REQUESTER" canonical-req-3 canonical-idem-3 canonical-mission-3 canonical-task-3)" 'second pending request'
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "UPDATE private.organization_memberships SET status='REVOKED' WHERE organization_id='$ORG' AND user_id='$FOUNDER';"
+expect f "$(decide_request "$FOUNDER" canonical-req-3 APPROVED)" 'revoked founder cannot approve'
+
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_create_rpc_owner';")" 'create owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+expect 'false:false:false' "$(psql "$DATABASE_URL" -XqAt -F ':' -c "SELECT rolcanlogin::text||':'||rolsuper::text||':'||rolbypassrls::text FROM pg_roles WHERE rolname='happy_execution_request_decision_rpc_owner';")" 'decision owner NOLOGIN/NOSUPERUSER/NOBYPASSRLS'
+
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_requests SET input='{\"path\":\"tampered\"}'::jsonb WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote immutable request intent" >&2; exit 1
+fi
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+ SET ROLE happy_execution_request_decision_rpc_owner;
+ UPDATE private.execution_request_approval_events SET reason='rewritten' WHERE request_id='canonical-req-1';" >/dev/null 2>&1; then
+ echo "FAIL: decision owner rewrote append-only evidence" >&2; exit 1
+fi
+echo "Canonical execution-request prerequisite PG17 integration: PASS"
