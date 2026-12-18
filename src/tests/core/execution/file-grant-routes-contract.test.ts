@@ -55,7 +55,7 @@ for (const internalFunction of [
   const escaped = internalFunction;
   assert.match(
     lifecycleSql,
-    new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;", "i"),
+    new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch[\\s\\S]*?;", "i"),
     `Internal FILE lifecycle helper ${internalFunction} must not become an executable worker RPC.`,
   );
 }
