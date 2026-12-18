@@ -143,6 +143,40 @@ export function assertSchedulerTenantSnapshotIntegrity(
   }
 }
 
+function hasCompletePassedVerification(
+  request: VerificationRequest,
+  result: VerificationResult,
+): boolean {
+  if (!Array.isArray(request.criteria) || request.criteria.length === 0 ||
+      !Array.isArray(result.passedCriteria) ||
+      !Array.isArray(result.failedCriteria) ||
+      !Array.isArray(result.partialCriteria) ||
+      result.confidence !== "HIGH") return false;
+
+  const criterionIds = request.criteria.map((criterion) => criterion.id);
+  if (criterionIds.some((id) => typeof id !== "string" || !id.trim()) ||
+      new Set(criterionIds).size !== criterionIds.length) return false;
+  const requiredIds = request.criteria
+    .filter((criterion) => criterion.required === true)
+    .map((criterion) => criterion.id);
+  if (requiredIds.length === 0) return false;
+
+  const outcomes = [
+    ...result.passedCriteria,
+    ...result.failedCriteria,
+    ...result.partialCriteria,
+  ];
+  if (outcomes.some((id) => typeof id !== "string" || !id.trim()) ||
+      outcomes.length !== criterionIds.length ||
+      new Set(outcomes).size !== outcomes.length ||
+      outcomes.some((id) => !criterionIds.includes(id))) return false;
+
+  const passed = new Set(result.passedCriteria);
+  const failed = new Set(result.failedCriteria);
+  const partial = new Set(result.partialCriteria);
+  return requiredIds.every((id) => passed.has(id) && !failed.has(id) && !partial.has(id));
+}
+
 export class MissionOrchestrator {
   private readonly missionEngine = new MissionEngine();
   private readonly graphEngine = new TaskGraphEngine();
@@ -444,6 +478,7 @@ export class MissionOrchestrator {
           !verification.data.id?.trim() ||
           !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
           verification.data.status !== "PASSED" ||
+            !hasCompletePassedVerification(verificationRequest.data, verification.data) ||
           !Array.isArray(verification.data.evidenceIds) ||
           verification.data.evidenceIds.length === 0 ||
           verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
@@ -578,6 +613,7 @@ export class MissionOrchestrator {
             !verification.data.id?.trim() ||
             !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
             verification.data.status !== "PASSED" ||
+            !hasCompletePassedVerification(verificationRequest.data, verification.data) ||
             !Array.isArray(verification.data.evidenceIds) ||
             verification.data.evidenceIds.length === 0 ||
             verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
