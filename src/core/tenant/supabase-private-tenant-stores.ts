@@ -132,6 +132,26 @@ export interface SupabaseFileMutationGrantLifecycleRpcClient {
     functionName: "revoke_authenticated_file_mutation_approval_grant",
     args: { p_grant_id: string; p_reason: string },
   ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "list_authenticated_pending_file_mutation_approval_grants",
+    args: { p_organization_id: string; p_workspace_id: string; p_limit: number },
+  ): Promise<DatabaseResult>;
+}
+
+export interface PersistedPendingFileMutationGrant {
+  grantId: string;
+  requestId: string;
+  taskId: string;
+  missionId: string;
+  requesterUserId: string;
+  executorUserId: string;
+  targetEntityId: string;
+  operation: "CREATE" | "MODIFY" | "COPY" | "MOVE" | "RENAME" | "DELETE";
+  sourcePath: string;
+  destinationPath: string | null;
+  operationDigest: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface PersistedFileMutationGrantCreation {
@@ -213,6 +233,62 @@ export class SupabaseAuthenticatedFileMutationGrantLifecycleStore {
       return !result.error && result.data === true;
     } catch {
       return false;
+    }
+  }
+
+  async listPendingGrants(
+    organizationId: string,
+    workspaceId: string,
+    limit = 50,
+  ): Promise<PersistedPendingFileMutationGrant[] | null> {
+    if (!organizationId.trim() || !workspaceId.trim() ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100) return null;
+    try {
+      const result = await this.client.rpc("list_authenticated_pending_file_mutation_approval_grants", {
+        p_organization_id: organizationId,
+        p_workspace_id: workspaceId,
+        p_limit: limit,
+      });
+      if (result.error) return null;
+      const rows = Array.isArray(result.data)
+        ? result.data
+        : result.data === null || result.data === undefined ? [] : [result.data];
+      if (rows.length > limit) return null;
+      const grants: PersistedPendingFileMutationGrant[] = [];
+      for (const value of rows) {
+        if (!isRecord(value)) return null;
+        const grantId = stringField(value, "grant_id");
+        const requestId = stringField(value, "request_id");
+        const taskId = stringField(value, "task_id");
+        const missionId = stringField(value, "mission_id");
+        const requesterUserId = stringField(value, "requester_user_id");
+        const executorUserId = stringField(value, "executor_user_id");
+        const targetEntityId = stringField(value, "target_entity_id");
+        const sourcePath = stringField(value, "source_path");
+        const operationDigest = stringField(value, "operation_digest");
+        const expiresAt = stringField(value, "expires_at");
+        const createdAt = stringField(value, "created_at");
+        const destinationPath = value.destination_path;
+        const operation = value.operation;
+        if (
+          !grantId || !requestId || !taskId || !missionId || !requesterUserId ||
+          !executorUserId || !targetEntityId || !sourcePath ||
+          !operationDigest || !/^[0-9a-f]{64}$/.test(operationDigest) ||
+          !expiresAt || !Number.isFinite(Date.parse(expiresAt)) ||
+          !createdAt || !Number.isFinite(Date.parse(createdAt)) ||
+          (destinationPath !== null && typeof destinationPath !== "string") ||
+          !["CREATE", "MODIFY", "COPY", "MOVE", "RENAME", "DELETE"].includes(String(operation))
+        ) return null;
+        grants.push({
+          grantId, requestId, taskId, missionId, requesterUserId, executorUserId,
+          targetEntityId, operation: operation as PersistedPendingFileMutationGrant["operation"],
+          sourcePath, destinationPath: destinationPath as string | null,
+          operationDigest, expiresAt, createdAt,
+        });
+      }
+      return grants;
+    } catch {
+      return null;
     }
   }
 }
