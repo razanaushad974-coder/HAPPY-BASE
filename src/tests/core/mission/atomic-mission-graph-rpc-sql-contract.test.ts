@@ -84,7 +84,7 @@ assert.match(sql, /insert into private\.mission_task_transition_events[\s\S]*p_e
 assert.match(sql, /Append immutable audit evidence in this same PostgreSQL transaction/i);
 assert.match(sql, /mission_version_after = mission_version_before \+ 1/i);
 assert.match(sql, /task_version_after = task_version_before \+ 1/i);
-assert.match(sql, /create unique index if not exists mission_task_transition_events_version_uidx[\\s\\S]*task_version_after/i);
+assert.match(sql, /create unique index if not exists mission_task_transition_events_version_uidx[\s\S]*task_version_after/i);
 assert.match(sql, /revoke all on function public\.happy_transition_mission_task_atomic[\s\S]*from public, anon, authenticated, service_role/i);
 assert.doesNotMatch(sql, /grant execute on function public\.happy_(?:create_mission_graph|transition_mission_task_atomic)/i);
 assert.doesNotMatch(sql, /grant .* to service_role/i);
@@ -123,7 +123,7 @@ const approvalHarness = readFileSync(
 assert.match(approvalHarness, /REVOKE INSERT \([\s\S]*mission_task_transition_events FROM happy_mission_graph_rpc_owner/i);
 assert.match(approvalHarness, /verification_required=\"\$\{4:-false\}\"/i);
 assert.match(approvalHarness, /verification-result-generated-\$suffix/i);
-assert.match(approvalHarness, /record_id,version,data[\\s\\S]*'VERIFICATION'[\\s\\S]*:'result_id'/i);
+assert.match(approvalHarness, /record_id,version,data[\s\S]*'VERIFICATION'[\s\S]*:'result_id'/i);
 assert.match(approvalHarness, /data->>'requestId'[\\s\\S]*COMPLETED\|6\|COMPLETED\|5\|1/i);
 assert.match(approvalHarness, /Generated verification-result ID must resolve through requestId/i);
 
