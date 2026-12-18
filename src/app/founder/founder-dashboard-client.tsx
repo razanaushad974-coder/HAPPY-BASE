@@ -479,6 +479,8 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                 setWorkspaceId(option?.workspaceId ?? "");
                 setSnapshot(null);
                 setApprovalInbox(null);
+                setFileGrantInbox(null);
+                setFileGrantReasons({});
               }} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50">
                 {tenantOptions.map((option, index) => <option key={`${option.organizationId}:${option.workspaceId}`} value={String(index)} className="bg-slate-900">{option.organizationName ?? option.organizationId} / {option.workspaceName ?? option.workspaceId}</option>)}
               </select>
@@ -487,7 +489,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
           <form onSubmit={verify} className="mt-5 grid gap-3 md:grid-cols-2">
             {!tenantOptions.length ? <>
               <label className="text-xs font-medium text-slate-300">Organization ID
-                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
+                <input required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setSnapshot(null); setApprovalInbox(null); setFileGrantInbox(null); setFileGrantReasons({}); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
               </label>
               <label className="text-xs font-medium text-slate-300">Workspace ID
                 <input required value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setSnapshot(null); setApprovalInbox(null); setRecoveryByMission({}); }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 font-mono text-xs text-white outline-none focus:border-cyan-300/50" />
