@@ -128,7 +128,7 @@ function cloneJsonSafeValue(
         }
         if (key === "length") continue;
         const descriptor = descriptors[key];
-        if (!/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= length.value) {
+        if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= length.value) {
           if (descriptor.enumerable) {
             throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persistence arrays cannot contain custom enumerable properties.");
           }
