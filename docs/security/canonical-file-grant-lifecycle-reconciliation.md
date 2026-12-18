@@ -305,3 +305,11 @@ The canonical execution-request envelope remains self-execution v1: its create R
 Outstanding release gates remain: a canonical 0033 grant lifecycle candidate; PG17 adversarial transaction/concurrency tests against the canonical schema; real local Supabase Auth/PostgREST JWT tests; provider adapters for grant creation and decision/revocation/lookup/consumption; persistent tenant workspace provider; authenticated API/worker composition; and a separately reviewed FILE READ authorization policy.
 
 No hosted Supabase migration or write, AWS provisioning, worker activation, PR merge, or production deployment was performed. FILE mutations and READ remain NOT CONNECTED / FAIL CLOSED.
+
+## 18. Migration-chain status is not deployment approval
+
+The repository currently contains files numbered 0001 through 0032 under supabase/migrations, but the foundational identity, tenant persistence, execution-request, execution-envelope, and owner-privilege SQL still carries explicit DESIGN-ONLY / DO NOT APPLY warnings. The isolated PostgreSQL 17 replay workflow is a disposable validation harness; its success is not evidence that these candidates are approved for a connected Supabase project or that the hosted database has the represented schema.
+
+Before authoring or promoting 0033 as an ordered deployable migration, the Stage 0 identity baseline and all required tenant/execution-request prerequisites must receive explicit schema and privilege review. In particular, confirm the exact deployed schema, table constraints, RLS policies, function owners, default privileges, and grants in the isolated fixture. Until that prerequisite is met, any FILE lifecycle SQL must remain a clearly labelled draft and must not be inserted into the deployable migration chain.
+
+This is a safety boundary, not a claim that the lifecycle work is complete. The canonical FILE lifecycle and all authenticated runtime wiring remain release blockers.
