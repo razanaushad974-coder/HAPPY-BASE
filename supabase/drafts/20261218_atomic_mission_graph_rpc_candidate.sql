@@ -287,7 +287,6 @@ declare
   v_task public.happy_tenant_records%rowtype;
   v_request public.happy_tenant_records%rowtype;
   v_verification public.happy_tenant_records%rowtype;
-  v_verification_record_id text;
   v_evidence_id text;
   v_evidence public.happy_tenant_records%rowtype;
   v_next_task_status text;
@@ -463,8 +462,28 @@ begin
        and record_id = p_verification_request_id
      ;
     if not found
+       or v_request.data->>'id' is distinct from p_verification_request_id
        or v_request.data->>'missionId' is distinct from p_mission_id
-       or v_request.data->>'taskId' is distinct from p_task_id then
+       or v_request.data->>'taskId' is distinct from p_task_id
+       or jsonb_typeof(v_request.data->'criteria') is distinct from 'array'
+       or jsonb_array_length(v_request.data->'criteria') < 1
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where jsonb_typeof(criteria.value) is distinct from 'object'
+             or nullif(btrim(criteria.value->>'id'), '') is null
+             or jsonb_typeof(criteria.value->'required') is distinct from 'boolean'
+       )
+       or (
+         select count(*) from jsonb_array_elements(v_request.data->'criteria')
+       ) <> (
+         select count(distinct value->>'id')
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+       )
+       or not exists (
+         select 1 from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where (criteria.value->>'required')::boolean is true
+       ) then
       raise exception 'VERIFICATION_REQUEST_BINDING_MISMATCH' using errcode = '42501';
     end if;
 
@@ -490,6 +509,25 @@ begin
        or v_verification.data->>'id' is distinct from v_verification.record_id
        or not pg_input_is_valid(v_verification.data->>'verifiedAt', 'timestamptz')
        or v_verification.data->>'status' is distinct from 'PASSED'
+       or v_verification.data->>'confidence' is distinct from 'HIGH'
+       or jsonb_typeof(v_verification.data->'passedCriteria') is distinct from 'array'
+       or jsonb_typeof(v_verification.data->'failedCriteria') is distinct from 'array'
+       or jsonb_typeof(v_verification.data->'partialCriteria') is distinct from 'array'
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where (criteria.value->>'required')::boolean is true
+            and not ((v_verification.data->'passedCriteria') ? (criteria.value->>'id'))
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where (criteria.value->>'required')::boolean is true
+            and (
+              (v_verification.data->'failedCriteria') ? (criteria.value->>'id')
+              or (v_verification.data->'partialCriteria') ? (criteria.value->>'id')
+            )
+       )
        or jsonb_typeof(v_verification.data->'evidenceIds') is distinct from 'array'
        or jsonb_array_length(v_verification.data->'evidenceIds') < 1
        or exists (
@@ -519,6 +557,7 @@ begin
          and record_id = v_evidence_id
        ;
       if not found
+         or v_evidence.data->>'id' is distinct from v_evidence_id
          or v_evidence.data->>'verificationRequestId' is distinct from p_verification_request_id
          or v_evidence.data->>'missionId' is distinct from p_mission_id
          or v_evidence.data->>'taskId' is distinct from p_task_id then
