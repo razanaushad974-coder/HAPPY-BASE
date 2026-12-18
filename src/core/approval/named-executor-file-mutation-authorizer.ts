@@ -115,8 +115,8 @@ function validActor(actor: AuthenticatedApprovalActor | null, userId: string, sc
 
 /**
  * Distinct-principal FILE grant verifier. It is deliberately separate from the
- * legacy same-actor verifier and is not wired into runtime composition here.
- * All providers/stores must be server-owned; failures deny authorization.
+ * legacy same-actor verifier and is wired into the request-scoped FILE
+ * composition. All providers/stores must be server-owned; failures deny authorization.
  */
 export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthorizer {
   constructor(
