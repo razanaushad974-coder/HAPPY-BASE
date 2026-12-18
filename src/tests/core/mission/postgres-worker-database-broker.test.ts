@@ -8,6 +8,7 @@ function assert(condition: unknown, message: string): asserts condition {
 const calls: Array<{ sql: string; values: readonly unknown[] }> = [];
 let transactionCount = 0;
 let noPendingDispatch = false;
+let recoveryPayloadOverride: unknown | undefined;
 
 const outboxRow = {
   outbox_id: "outbox-1",
@@ -78,7 +79,7 @@ const session = {
             lease_id: "lease-1", fencing_token: "4",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
             idempotency_key: "idem-1", payload_digest: "sha256:" + "a".repeat(64),
-            payload: {
+            payload: recoveryPayloadOverride ?? {
               id: "request-1", missionId: "mission-1", taskId: "task-1",
               capability: "FILE", action: "READ", input: { path: "report.txt" },
               requiresApproval: true, approved: true, risk: "HIGH",
@@ -229,6 +230,38 @@ async function run() {
     recoveryCandidates[0].fencingToken === 4 &&
     Object.isFrozen(recoveryCandidates) && Object.isFrozen(recoveryCandidates[0]),
     "recovery discovery must return a bounded immutable selector list");
+
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "foreign-mission", taskId: "task-1",
+    capability: "FILE", action: "READ", input: { path: "report.txt" },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let foreignRecoveryRequestRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    foreignRecoveryRequestRejected = true;
+  }
+  assert(foreignRecoveryRequestRejected,
+    "PostgreSQL recovery mapper must reject a persisted request bound to another mission");
+  recoveryPayloadOverride = undefined;
+  const taskMismatchPayload = {
+    id: "request-1", missionId: "mission-1", taskId: "foreign-task",
+    capability: "FILE", action: "READ", input: { path: "report.txt" },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  recoveryPayloadOverride = taskMismatchPayload;
+  let foreignRecoveryTaskRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    foreignRecoveryTaskRejected = true;
+  }
+  assert(foreignRecoveryTaskRejected,
+    "PostgreSQL recovery mapper must reject a persisted request bound to another task");
+  recoveryPayloadOverride = undefined;
 
   const recovered = await broker.recoverDispatchAttempt!({
     tenantScope, outboxId: "outbox-1", leaseMilliseconds: 30_000,
