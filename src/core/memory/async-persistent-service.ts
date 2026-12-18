@@ -16,6 +16,20 @@ import type { HappyMemory, CreateMemoryInput, MemoryQuery } from "./types";
  * back to JSON files or an in-memory provider. Production callers must supply
  * a durable adapter that enforces tenant predicates and atomic CAS writes.
  */
+function assertNoMemoryAccessors(value: object, label: string): void {
+  let descriptors: PropertyDescriptorMap;
+  try {
+    descriptors = Object.getOwnPropertyDescriptors(value);
+  } catch {
+    throw new Error(`${label} must not expose hostile property descriptors.`);
+  }
+  for (const descriptor of Object.values(descriptors)) {
+    if (!Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new Error(`${label} cannot contain accessor properties.`);
+    }
+  }
+}
+
 export class AsyncPersistentMemoryService {
   private readonly repository: AsyncTenantScopedRepository<HappyMemory>;
 
@@ -39,6 +53,7 @@ export class AsyncPersistentMemoryService {
         Object.getPrototypeOf(input) !== null)) {
       throw new Error("Memory input must be a plain object.");
     }
+    assertNoMemoryAccessors(input, "Memory input");
     const allowedFields = new Set([
       "type", "scope", "userId", "workspaceId", "projectId", "missionId",
       "taskId", "key", "value", "confidence", "source", "expiresAt",
@@ -141,6 +156,7 @@ export class AsyncPersistentMemoryService {
         Object.getPrototypeOf(patch) !== null)) {
       throw new Error("Memory update patch must be a plain object.");
     }
+    assertNoMemoryAccessors(patch, "Memory update patch");
     if (patch.value !== undefined &&
       (typeof patch.value !== "string" || !patch.value.trim())) {
       throw new Error("Memory value cannot be empty.");
@@ -212,6 +228,7 @@ export class AsyncPersistentMemoryService {
         Object.getPrototypeOf(query) !== null)) {
       throw new Error("Memory query must be a plain object.");
     }
+    assertNoMemoryAccessors(query, "Memory query");
     const allowedFields = new Set([
       "userId", "workspaceId", "projectId", "missionId", "taskId",
       "type", "scope", "key", "text", "limit",
