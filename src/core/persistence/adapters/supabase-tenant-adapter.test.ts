@@ -217,6 +217,12 @@ async function main(): Promise<void> {
     (adapter as unknown as { client: SupabaseTenantPersistenceClient }).client,
   );
   assert.equal(paginationDisabled.supportsListPages, false);
+  const beforeDisabledPage = calls.length;
+  await assert.rejects(
+    () => paginationDisabled.listPage(scope, { entityType: "MEMORY", limit: 10 }),
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "PERSISTENCE_NOT_CONNECTED",
+  );
+  assert.equal(calls.length, beforeDisabledPage, "disabled keyset pagination must not issue an unavailable RPC");
 
   const updated = await adapter.update(scope, "MEMORY", "mem-1", 1, { ...memory, value: "Hindi + English" });
   assert.equal(updated.version, 2);
