@@ -975,15 +975,15 @@ $pending$;
 -- dispatch RPC allowlist. Trigger invocation does not require caller EXECUTE;
 -- only the lifecycle SECURITY DEFINER owner needs the parser/digest helpers.
 REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_insert()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_update()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.reject_file_mutation_approval_event_mutation()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;
+  FROM PUBLIC,anon,authenticated,service_role;
 
 -- All lifecycle RPCs share the one narrowly privileged NOLOGIN owner.
 GRANT CREATE ON SCHEMA private,public TO happy_file_grant_lifecycle_rpc_owner;
@@ -1049,12 +1049,13 @@ BEGIN
      OR has_function_privilege('service_role','public.list_authenticated_pending_file_mutation_approval_grants(uuid,uuid,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'FILE consume RPC is exposed to forbidden API roles';
   END IF;
-  IF has_function_privilege('happy_worker_dispatch','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
-     OR has_function_privilege('happy_worker_dispatch','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
-     OR has_function_privilege('anon','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
+  IF has_function_privilege('anon','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
      OR has_function_privilege('authenticated','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
      OR has_function_privilege('service_role','private.guard_file_mutation_grant_update()','EXECUTE')
-     OR has_function_privilege('happy_worker_dispatch','private.reject_file_mutation_approval_event_mutation()','EXECUTE') THEN
+     OR has_function_privilege('happy_worker_scheduler_rpc_owner','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
+     OR has_function_privilege('happy_worker_registry_owner','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR NOT has_function_privilege('happy_file_grant_lifecycle_rpc_owner','private.happy_file_mutation_operation_input(jsonb)','EXECUTE')
+     OR NOT has_function_privilege('happy_file_grant_lifecycle_rpc_owner','private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)','EXECUTE') THEN
     RAISE EXCEPTION 'FILE lifecycle private helper EXECUTE ACL is broader than the lifecycle owner';
   END IF;
 END
