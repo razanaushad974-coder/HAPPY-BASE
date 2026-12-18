@@ -126,9 +126,13 @@ async function main(): Promise<void> {
       return Reflect.get(target, property, receiver);
     },
   });
-  await assert.rejects(() => adapter.get(proxyScope as never, "MEMORY", "no-read"));
-  assert.equal(proxyGetExecuted, false, "Supabase adapter must not invoke Proxy get traps");
-  assert.equal(calls.length, beforeHostileScope, "Proxy tenant scope must be rejected before any RPC");
+  const beforeProxyScope = calls.length;
+  await adapter.get(proxyScope as never, "MEMORY", "no-read");
+  assert.equal(proxyGetExecuted, false, "Supabase adapter must use descriptor snapshots, not Proxy get traps");
+  assert.equal(calls.length, beforeProxyScope + 1, "validated Proxy scope should make exactly one tenant-bound RPC");
+  const proxyArgs = calls[calls.length - 1].args[0] as Record<string, unknown>;
+  assert.equal(proxyArgs.p_organization_id, "org-1");
+  assert.equal(proxyArgs.p_workspace_id, "workspace-1");
 
   const memory = { key: "language", value: "Hindi", source: "TEST" };
   const created = await adapter.create(scope, "MEMORY", "mem-1", memory);
