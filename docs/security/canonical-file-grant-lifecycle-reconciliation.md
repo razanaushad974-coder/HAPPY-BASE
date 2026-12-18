@@ -250,3 +250,20 @@ The request-scoped adapter now rejects unknown keys on the outer persisted FILE 
 The regression case supplies a valid one-item `changes` array plus an unrecognized outer `workspaceId`; it must be rejected before either authorization or executor invocation. The accepted outer-envelope keys are explicitly enumerated and match the adapter's supported direct-operation and one-item-array contract.
 
 At the time of this note, PR #54 exact-head CI, PostgreSQL integration, and AWS worker validation have started but have not completed. PR #55's synchronized branch checks have not yet appeared. No test result is claimed for these new commits. This parser hardening does not implement the canonical FILE grant lifecycle: migration 0033, grant RPCs, canonical JWT lifecycle fixture, persistent tenant workspace provider and production dispatch remain outstanding. FILE remains NOT CONNECTED / FAIL CLOSED.
+
+
+## 15. Exact-head checks and migration-0033 generator correction — 2026-12-18
+
+The strict persisted-envelope wrapper-validation update is now validated on both synchronized branches:
+
+- PR #54 head `ad6ffb8d8eb05a35e6846f081e28c6dc344c29e1`: HAPPY CI run `50264465862`, PostgreSQL security integration `50264465882`, and AWS worker container validation `50264465932` all completed SUCCESS.
+- PR #55 pre-generator-update head `56933475300e5fc847b9d0dea13227370472dedd`: HAPPY CI `50264519799`, PostgreSQL security integration `50264519608`, and canonical local Supabase/PostgreSQL 17 replay `50264519577` all completed SUCCESS.
+
+A fresh directory listing of the PR #55 branch confirms that no file named `supabase/drafts/20261217_file_mutation_grant_lifecycle_candidate.sql` exists, and no migration 0033 exists. The only FILE SQL drafts present are the legacy atomic-consume candidate and the older authenticated lookup/approver candidate; neither is the canonical lifecycle candidate and neither is safe to promote wholesale. The previous section's wording that a reviewed FILE lifecycle draft was already staged was inaccurate; this section supersedes that implication.
+
+The migration generator also had an unreachable 0033 append branch: its generic 32-migration success branch appeared before the more specific 32-migration-plus-0033-candidate branch and exited first. Reordered the specific candidate branch before the generic acceptance branch and corrected the stale 31-migration comment. This is a generator control-flow fix only; it does not create a FILE SQL candidate, migration 0033, or enable FILE execution.
+
+- Generator correction commit: `758a6f6749fd95a65f28544090b8d42ab22f7041`.
+- The generator correction has not yet been validated by an exact-head CI/replay run at the time this section was written.
+
+Release state is unchanged: PR #54 and PR #55 remain Draft/Open and unmerged; FILE remains NOT CONNECTED / FAIL CLOSED; no hosted Supabase write, AWS worker activation, Vercel deployment, or production change has been performed.
