@@ -139,6 +139,60 @@ async function run() {
     "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
     "recordRecoveredDispatchOutcome">;
 
+  let hostileRecoveryRpcCalls = 0;
+  const hostileCandidate = Object.defineProperty({}, "status", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_CANDIDATE_GETTER_INVOKED"); },
+  });
+  const hostileCandidateResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [hostileCandidate] as never; },
+      async recoverDispatchAttempt() {
+        hostileRecoveryRpcCalls += 1;
+        throw new Error("HOSTILE_CANDIDATE_REACHED_RECOVERY_RPC");
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileCandidateResult.status === "RECOVERY_DISCOVERY_FAILED" &&
+    hostileRecoveryRpcCalls === 0 && getProviderCalls() === 0,
+    "accessor-backed recovery candidate must be rejected before any recovery RPC or provider call");
+
+  const hostileCandidateArray = [] as unknown[];
+  Object.defineProperty(hostileCandidateArray, "0", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_CANDIDATE_ARRAY_GETTER_INVOKED"); },
+  });
+  hostileCandidateArray.length = 1;
+  const hostileArrayResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return hostileCandidateArray as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileArrayResult.status === "RECOVERY_DISCOVERY_FAILED" && getProviderCalls() === 0,
+    "accessor-backed recovery candidate array must be rejected without invoking its getter");
+
+  const hostileRequest = Object.defineProperty({}, "id", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_REQUEST_GETTER_INVOKED"); },
+  });
+  const hostileRequestCandidate = { ...candidate, request: hostileRequest };
+  const hostileRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [hostileRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "accessor-backed persisted request must be rejected before recovery claim or provider execution");
+
   const result = await runNextRecoveredDispatch({
     broker,
     tenantScope,
