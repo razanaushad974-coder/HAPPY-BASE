@@ -221,6 +221,8 @@ async function main() {
   assert.equal(readComposition.adapter.status(), "NOT_YET_CONNECTED");
   assert.equal(provisionCalls, provisionCallsBeforeRead);
   assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approval_grant"), false);
+  assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approver_membership"), false);
+  assert.equal(readClient.calls.includes("consume_file_mutation_approval_grant"), false);
 
   const connected = createClient();
   const composition = await createRequestScopedSupabaseFileExecutionAdapter(
@@ -247,7 +249,7 @@ async function main() {
   assert.equal(noGrantResult.status, "WAITING_APPROVAL");
   assert.equal(noGrant.calls.includes("consume_file_mutation_approval_grant"), false);
 
-  console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, and fails closed without a grant.");
+  console.log("PASS: request-scoped FILE composition verifies session and durable request, uses one user JWT for tenant/grant/approver/atomic consume RPCs, requires an isolated workspace provider, fails closed for READ without a path-scoped authorizer, and fails closed without a mutation grant.");
 }
 
 void main();
