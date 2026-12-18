@@ -151,8 +151,10 @@ export class PersistentMemoryService {
         id: string,
         patch: Partial<Pick<HappyMemory, "value" | "confidence" | "expiresAt">>,
     ): Promise<HappyMemory> {
-        if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
-            throw new Error("Memory update patch must be an object.");
+        if (!patch || typeof patch !== "object" || Array.isArray(patch) ||
+            (Object.getPrototypeOf(patch) !== Object.prototype &&
+                Object.getPrototypeOf(patch) !== null)) {
+            throw new Error("Memory update patch must be a plain object.");
         }
         if (patch.value !== undefined &&
             (typeof patch.value !== "string" || !patch.value.trim())) {
