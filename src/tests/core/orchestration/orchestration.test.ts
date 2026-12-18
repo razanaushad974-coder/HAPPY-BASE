@@ -49,11 +49,13 @@ async function main(): Promise<void> {
     );
 
     assert(
+        orchestrationSource.includes("taskId: request.activeTaskId") &&
         orchestrationSource.includes("missionId: request.activeMissionId") &&
         orchestrationSource.includes("projectId: request.activeProjectId") &&
         orchestrationSource.includes("!memory.projectId && !memory.missionId && !memory.taskId") &&
-        orchestrationSource.includes("memoryContextById"),
-        "Pipeline memory retrieval must prioritize active mission/project context and exclude unrelated project-bound memories from workspace fallback.",
+        orchestrationSource.includes("memoryContextById") &&
+        orchestrationSource.includes("limit: 10"),
+        "Pipeline memory retrieval must prioritize active task/mission/project context, apply bounded scope limits, and exclude unrelated project-bound memories from workspace fallback.",
     );
 
     const testDirectory =
