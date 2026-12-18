@@ -104,6 +104,9 @@ const approvalHarness = readFileSync(
 assert.match(approvalHarness, /REVOKE INSERT \([\s\S]*mission_task_transition_events FROM happy_mission_graph_rpc_owner/i);
 assert.match(approvalHarness, /Mission transition unexpectedly succeeded without audit INSERT privilege/i);
 assert.match(approvalHarness, /Audit failure did not roll back mission\/task versions/i);
+assert.match(approvalHarness, /Stale mission transition replay unexpectedly succeeded/i);
+assert.match(approvalHarness, /Stale transition replay changed durable state\/evidence/i);
+assert.match(approvalHarness, /VERSION_CONFLICT/i);
 assert.match(approvalHarness, /\[\[ "\$rollback_state" == "3\|2\|1" \]\]/i);
 assert.match(approvalHarness, /GRANT INSERT \([\s\S]*mission_task_transition_events TO happy_mission_graph_rpc_owner/i);
 
