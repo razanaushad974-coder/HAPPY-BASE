@@ -359,15 +359,46 @@ export class HappyOrchestrationEngine {
                     "PIPELINE_COMMAND",
             });
 
-        const memoryContext =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                limit:
-                    20,
-            });
+        // Build context from the active mission and project first. A broad
+        // workspace search is retained only for memories with no project,
+        // mission, or task binding; this prevents unrelated project history
+        // from contaminating the current command while preserving shared facts.
+        const [missionMemories, projectMemories, workspaceMemories] = await Promise.all([
+            request.activeMissionId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    missionId: request.activeMissionId,
+                    limit: 20,
+                })
+                : Promise.resolve([]),
+            request.activeProjectId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    projectId: request.activeProjectId,
+                    limit: 20,
+                })
+                : Promise.resolve([]),
+            persistentMemory.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                limit: 20,
+            }),
+        ]);
+
+        const memoryContextById = new Map<
+            string,
+            Awaited<ReturnType<typeof persistentMemory.search>>[number]
+        >();
+        for (const memory of missionMemories) memoryContextById.set(memory.id, memory);
+        for (const memory of projectMemories) memoryContextById.set(memory.id, memory);
+        for (const memory of workspaceMemories) {
+            if (!memory.projectId && !memory.missionId && !memory.taskId) {
+                memoryContextById.set(memory.id, memory);
+            }
+        }
+        const memoryContext = [...memoryContextById.values()].slice(0, 40);
 
         const memorySummary =
             memoryContext
