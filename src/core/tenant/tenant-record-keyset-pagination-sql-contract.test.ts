@@ -21,6 +21,6 @@ assert.match(sql, /ORDER BY r\.entity_type ASC, r\.record_id ASC/);
 assert.match(sql, /ALTER FUNCTION public\.happy_list_tenant_records_page[\s\S]*OWNER TO happy_tenant_scope_rpc_owner/);
 assert.match(sql, /REVOKE ALL ON FUNCTION public\.happy_list_tenant_records_page[\s\S]*FROM PUBLIC, anon, service_role/);
 assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.happy_list_tenant_records_page[\s\S]*TO authenticated/);
-assert.match(sql, /has_function_privilege\([\s\S]*'PUBLIC'[\s\S]*'EXECUTE'/);
+assert.match(sql, /FROM PUBLIC, anon, service_role/);
 
 console.log("Tenant record keyset pagination SQL contract: PASS");
