@@ -213,7 +213,7 @@ async function main(): Promise<void> {
 
     assert(
         restored?.value ===
-            "HAPPY AI Persistent Memory",
+            "Tenant identity remains fixed",
         "Updated memory was not restored.",
     );
 
