@@ -1,4 +1,4 @@
-import { findMemoryConflicts } from "../../../core/memory/conflicts";
+import { findMemoryConflicts, findMemoryDuplicates } from "../../../core/memory/conflicts";
 import type { HappyMemory } from "../../../core/memory/types";
 
 function memory(
@@ -37,7 +37,17 @@ function main(): void {
   assert(conflicts[0].candidates.some((candidate) => candidate.id === "old"), "Older conflicting candidate was lost.");
   assert(!conflicts[0].candidates.some((candidate) => candidate.id === "expired"), "Expired memory must not participate.");
   assert(!conflicts.some((conflict) => conflict.projectId === "project-2"), "Different project bindings must not conflict.");
-  console.log("Scoped memory conflict detection: PASS");
+
+  const duplicates = findMemoryDuplicates([
+    memory({ id: "copy-a", key: "release-channel", value: "staging" }),
+    memory({ id: "copy-b", key: "RELEASE-CHANNEL", value: "staging", updatedAt: "2026-12-02T00:00:00.000Z" }),
+    memory({ id: "different-project", key: "release-channel", value: "staging", projectId: "project-2" }),
+    memory({ id: "different-value", key: "release-channel", value: "production" }),
+    memory({ id: "expired-copy", key: "release-channel", value: "staging", expiresAt: "2000-01-01T00:00:00.000Z" }),
+  ], Date.parse("2026-12-18T00:00:00.000Z"));
+  assert(duplicates.length === 1, "Only identical scoped memory copies should be reported as duplicates.");
+  assert(duplicates[0].memoryIds.join(",") === "copy-a,copy-b", "Duplicate detector must preserve exact matching record IDs.");
+  console.log("Scoped memory conflict and duplicate detection: PASS");
 }
 
 try {
