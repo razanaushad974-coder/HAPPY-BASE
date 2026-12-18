@@ -193,6 +193,42 @@ async function run() {
   assert(hostileRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
     "accessor-backed persisted request must be rejected before recovery claim or provider execution");
 
+  const nestedHostileInput = Object.defineProperty({}, "secret", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_NESTED_INPUT_GETTER_INVOKED"); },
+  });
+  const nestedHostileRequestCandidate = {
+    ...candidate,
+    request: { ...candidate.request, input: nestedHostileInput },
+  };
+  const nestedHostileRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [nestedHostileRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(nestedHostileRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "nested accessor-backed execution input must be rejected without invoking getters or recovery side effects");
+
+  const cyclicInput: Record<string, unknown> = {};
+  cyclicInput.self = cyclicInput;
+  const cyclicRequestCandidate = {
+    ...candidate,
+    request: { ...candidate.request, input: cyclicInput },
+  };
+  const cyclicRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [cyclicRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(cyclicRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "cyclic persisted execution input must be rejected before recovery or provider execution");
+
   const result = await runNextRecoveredDispatch({
     broker,
     tenantScope,
