@@ -313,3 +313,36 @@ The repository currently contains files numbered 0001 through 0032 under supabas
 Before authoring or promoting 0033 as an ordered deployable migration, the Stage 0 identity baseline and all required tenant/execution-request prerequisites must receive explicit schema and privilege review. In particular, confirm the exact deployed schema, table constraints, RLS policies, function owners, default privileges, and grants in the isolated fixture. Until that prerequisite is met, any FILE lifecycle SQL must remain a clearly labelled draft and must not be inserted into the deployable migration chain.
 
 This is a safety boundary, not a claim that the lifecycle work is complete. The canonical FILE lifecycle and all authenticated runtime wiring remain release blockers.
+
+
+## 19. Canonical execution-request prerequisite source audit — 2026-12-18
+
+A fresh recursive tree and source-file audit corrects the earlier inventory: the canonical execution-request owner-role and privilege candidates do exist on this branch. The following files were fetched and reviewed directly; their presence does not change their explicit DESIGN-ONLY status.
+
+| Layer | Exact repository file | Reviewed blob |
+|---|---|---|
+| Stage 0 identity tables | `supabase/migrations/20261124122931_0001_canonical_tenant_identity.sql` | `4b1048812e53f04c9792c644c79174ac64edb8c2` |
+| Tenant-scope owner role | `supabase/migrations/20261124122933_0002_tenant_scope_owner_role.sql` | `ba94727851c961fb2a7fccf4b945e88b096b73ba` |
+| Execution-create owner role | `supabase/migrations/20261124122936_0004_execution_request_create_owner_role.sql` | `94bd81f05f6fd790d68bd310ae3d25f02219de21` |
+| Execution-decision owner role | `supabase/migrations/20261124122938_0005_execution_request_decision_owner_role.sql` | `821a318815530bae98b92ab43fdddeb41673b1bb` |
+| JWT subject accessor | `supabase/migrations/20261124122942_0007_tenant_scope_authenticated_user_accessor.sql` | `19744fa39426f5668d30b3e5a6d82775034f2355` |
+| Tenant persistence + scoped RPCs | `supabase/migrations/20261124122944_0008_async_tenant_persistence.sql` | `aeab26621d0bb81b31051925e00234fcd6cfc4a5` |
+| Tenant-scope owner privileges | `supabase/migrations/20261124122946_0009_tenant_scope_owner_privileges.sql` | `17b201abdeece50f972a8020f0fcfd48a486f416` |
+| Execution-request base | `supabase/migrations/20261124122948_0010_execution_request_base.sql` | `7aa27a3e7530c006b3e39af34bf3e5da72cbdde` |
+| Authenticated request envelope + decision RPC | `supabase/migrations/20261124122950_0011_authenticated_execution_envelope.sql` | `070875ac438a63ee6e9730c14640ff3451d61160` |
+| Execution-create owner privileges | `supabase/migrations/20261124122952_0012_execution_request_create_owner_privileges.sql` | `86c0a05a490f8ddaaffaac7618d75a9471042f31` |
+| Execution-decision owner privileges | `supabase/migrations/20261124122954_0013_execution_request_decision_owner_privileges.sql` | `13cf8529b3caf104e46e92541b54ebce68bc3b4f` |
+
+### What the source review establishes
+
+- The intended owner split is explicit: tenant-scope, execution-create/resolve, and execution-decision RPCs use separate `NOLOGIN NOINHERIT NOBYPASSRLS` roles; the role candidates grant membership to the trusted database administrator for ownership transfer, not to API or worker LOGIN roles.
+- The create/resolve owner receives scoped SELECT/INSERT access and exact column grants. The decision owner receives SELECT plus only approval-evidence/status UPDATE columns and append-only approval-event INSERT. Both privilege candidates include owner/grant assertions.
+- The JWT subject accessor is a separate private SECURITY DEFINER function owned by postgres; the tenant persistence RPCs use this accessor rather than requiring the NOLOGIN owner roles to access `auth.uid()` directly.
+- The request-envelope create path is self-execution v1 and persists pending founder approval. The decision path independently checks active organization/workspace memberships and forbids requester self-approval. Migration 0028 later adds live membership re-check to request resolution.
+- The canonical identity, tenant persistence, execution-request base, envelope and owner-privilege files are still explicitly DESIGN-ONLY. The source review does not establish that they are approved, deployed, or safe for a hosted project.
+
+### Remaining validation before migration 0033
+
+The next fixture must apply these exact files in dependency order on a disposable PostgreSQL 17/Supabase environment and verify actual function ownership, RLS behavior, grants, default privileges and authenticated JWT behavior—not merely inspect SQL text. It must create a request through the authenticated RPC, approve it as a distinct founder subject, then test the FILE-specific grant lifecycle under separate principals and adversarial concurrency. The legacy fixture is not a substitute.
+
+This source audit corrects the earlier statement that the 0012/0013 paths were absent. It does not authorize applying any of these files, does not create migration 0033, and does not change the release gate: FILE mutation and READ remain NOT CONNECTED / FAIL CLOSED.
