@@ -411,13 +411,24 @@ export class HappyOrchestrationEngine {
         // active scope inserted first and shared workspace facts last.
         const memoryContext = [...memoryContextById.values()].slice(0, 40);
 
+        const memoryPlanningFacts = memoryContext.map((memory) =>
+            JSON.stringify({
+                kind: "UNTRUSTED_PERSISTED_MEMORY",
+                type: memory.type,
+                scope: memory.scope,
+                confidence: memory.confidence,
+                key: memory.key.slice(0, 160),
+                value: memory.value.slice(0, 1200),
+                source: memory.source.slice(0, 120),
+                projectId: memory.projectId,
+                missionId: memory.missionId,
+                taskId: memory.taskId,
+                updatedAt: memory.updatedAt,
+            }),
+        );
+
         const memorySummary =
-            memoryContext
-                .map(
-                    (memory) =>
-                        `${memory.key}: ${memory.value}`,
-                )
-                .join("\n");
+            memoryPlanningFacts.join("\n");
 
         const memoryCount =
             await persistentMemory.count();
@@ -505,7 +516,9 @@ export class HappyOrchestrationEngine {
                     request.command,
                 resolvedReferences:
                     contextResolution.resolvedReferences,
-contextSummary:
+                knownFacts:
+                    memoryPlanningFacts,
+                contextSummary:
                     JSON.stringify({
                         context:
                             contextResolution,
