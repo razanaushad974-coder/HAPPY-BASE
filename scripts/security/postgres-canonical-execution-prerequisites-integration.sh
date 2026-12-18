@@ -40,6 +40,8 @@ do
  psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
 done
 
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql
+
 ORG='00000000-0000-4000-8000-000000000001'
 WS='00000000-0000-4000-8000-000000000011'
 REQUESTER='00000000-0000-4000-8000-000000000101'
