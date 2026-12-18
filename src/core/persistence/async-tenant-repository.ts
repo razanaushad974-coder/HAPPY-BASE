@@ -12,6 +12,22 @@ export interface TenantRecordQuery {
   limit?: number;
 }
 
+export interface TenantRecordCursor {
+  entityType: EntityType;
+  recordId: string;
+}
+
+export interface TenantRecordPageQuery extends TenantRecordQuery {
+  limit: number;
+  cursor?: TenantRecordCursor;
+}
+
+export interface TenantRecordPage<T> {
+  records: TenantPersistedRecord<T>[];
+  hasMore: boolean;
+  nextCursor?: TenantRecordCursor;
+}
+
 export type TenantPersistenceFailureCode =
   | "RECORD_NOT_FOUND"
   | "RECORD_ALREADY_EXISTS"
@@ -48,6 +64,12 @@ export interface AsyncTenantPersistenceAdapter {
     scope: TenantScope & { userId: string },
     query?: TenantRecordQuery,
   ): Promise<TenantPersistedRecord<T>[]>;
+
+  /** Optional keyset paging; absent adapters must fail closed on a full list page. */
+  listPage?<T>(
+    scope: TenantScope & { userId: string },
+    query: TenantRecordPageQuery,
+  ): Promise<TenantRecordPage<T>>;
 
   create<T>(
     scope: TenantScope & { userId: string },
@@ -160,6 +182,14 @@ export class TenantBoundTransactionAdapter implements AsyncTenantPersistenceAdap
     return this.adapter.list<T>(this.scope, query);
   }
 
+  listPage<T>(scope: TenantScope & { userId: string }, query: TenantRecordPageQuery) {
+    this.assertScope(scope);
+    if (!this.adapter.listPage) {
+      throw new TenantPersistenceError("PERSISTENCE_NOT_CONNECTED", "Tenant persistence adapter does not support keyset pagination.");
+    }
+    return this.adapter.listPage<T>(this.scope, query);
+  }
+
   create<T>(scope: TenantScope & { userId: string }, entityType: EntityType, id: string, data: T) {
     this.assertScope(scope);
     return this.adapter.create(this.scope, entityType, id, data);
@@ -213,6 +243,17 @@ export class AsyncTenantScopedRepository<T> {
 
   list(query: Omit<TenantRecordQuery, "entityType"> = {}): Promise<TenantPersistedRecord<T>[]> {
     return this.adapter.list(this.scope, { ...query, entityType: this.entityType });
+  }
+
+  get supportsListPages(): boolean {
+    return typeof this.adapter.listPage === "function";
+  }
+
+  listPage(query: Omit<TenantRecordPageQuery, "entityType">): Promise<TenantRecordPage<T>> {
+    if (!this.adapter.listPage) {
+      throw new TenantPersistenceError("PERSISTENCE_NOT_CONNECTED", "Tenant persistence adapter does not support keyset pagination.");
+    }
+    return this.adapter.listPage(this.scope, { ...query, entityType: this.entityType });
   }
 
   update(
