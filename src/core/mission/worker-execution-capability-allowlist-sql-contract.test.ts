@@ -33,6 +33,16 @@ const capabilityHelper = candidate.slice(candidate.indexOf("create or replace fu
 assert.doesNotMatch(capabilityHelper, /PERSIST/i, "PERSIST must not be an executable task capability");
 assert.match(candidate, /p\.db_login_role\s*=\s*session_user::text/i);
 assert.match(candidate, /p\.capabilities\s*@>\s*array\[p_execution_capability\]/i);
+assert.match(
+  capabilityHelper,
+  /p_execution_capability\s*=\s*'AI'/i,
+  "the current staging worker SQL gate must be AI-only",
+);
+assert.doesNotMatch(
+  capabilityHelper,
+  /p_execution_capability\s*=\s*any\(array\[[^\]]*(?:'CODE'|'FILE'|'BROWSER'|'SHELL'|'DATABASE'|'DEPLOYMENT'|'PUBLISH'|'AUTOMATION')/i,
+  "non-AI execution capabilities must not be claimable by the AI-only worker",
+);
 assert.match(candidate, /g\.capabilities\s*@>\s*array\[p_execution_capability\]/i);
 assert.match(candidate, /owner to happy_worker_registry_owner/i);
 assert.match(candidate, /to happy_worker_scheduler_rpc_owner/i);
