@@ -43,10 +43,6 @@ async function main(): Promise<void> {
         "utf8",
     );
     assert(
-        /transitionTaskDurable\(\{[\s\S]*?\Q\E/.test("") === false,
-        "unreachable",
-    );
-    assert(
         orchestrationSource.includes("...(verificationRequestId ? { verificationRequestId } : {})") &&
         orchestrationSource.includes("transitionTask(task.id, finalTaskStatus, verificationRequestId)"),
         "Durable task completion must pass the exact persisted verification request ID into the atomic mission transition.",
