@@ -498,33 +498,51 @@ CREATE TRIGGER happy_file_grant_events_immutable
 BEFORE UPDATE OR DELETE ON private.file_mutation_approval_events
 FOR EACH ROW EXECUTE FUNCTION private.reject_file_mutation_approval_event_mutation();
 
--- PostgreSQL grants EXECUTE on new functions to PUBLIC by default. Remove that
--- default surface explicitly: only the lifecycle RPC owner may call the two
--- pure operation helpers; trigger functions are callable only by their triggers.
+-- PostgreSQL grants EXECUTE on new functions to PUBLIC by default.
+-- Revoke that surface explicitly. The minimal canonical prerequisite fixture
+-- may not have worker LOGIN roles yet, so worker-role revocation is conditional;
+-- the full clean migration replay asserts those roles exist and have no access.
 REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
-       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.happy_file_mutation_operation_digest_v2(
   text,text,text,text,text,text,text,text,text,text,text,text
-) FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
-         happy_worker_scheduler_rpc_owner,happy_worker_registry_owner;
+) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_input(jsonb)
   TO happy_file_grant_lifecycle_rpc_owner;
 GRANT EXECUTE ON FUNCTION private.happy_file_mutation_operation_digest_v2(
   text,text,text,text,text,text,text,text,text,text,text,text
 ) TO happy_file_grant_lifecycle_rpc_owner;
 REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_insert()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
-       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
-       happy_file_grant_lifecycle_rpc_owner;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.guard_file_mutation_grant_update()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
-       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
-       happy_file_grant_lifecycle_rpc_owner;
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.reject_file_mutation_approval_event_mutation()
-  FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch,
-       happy_worker_scheduler_rpc_owner,happy_worker_registry_owner,
-       happy_file_grant_lifecycle_rpc_owner;
+  FROM PUBLIC,anon,authenticated,service_role;
+
+DO $revoke_worker_helper_roles$
+DECLARE
+  v_role text;
+  v_function text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY[
+    'happy_worker_dispatch',
+    'happy_worker_scheduler_rpc_owner',
+    'happy_worker_registry_owner'
+  ] LOOP
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=v_role) THEN
+      FOREACH v_function IN ARRAY ARRAY[
+        'private.happy_file_mutation_operation_input(jsonb)',
+        'private.happy_file_mutation_operation_digest_v2(text,text,text,text,text,text,text,text,text,text,text,text)',
+        'private.guard_file_mutation_grant_insert()',
+        'private.guard_file_mutation_grant_update()',
+        'private.reject_file_mutation_approval_event_mutation()'
+      ] LOOP
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I',v_function::regprocedure,v_role);
+      END LOOP;
+    END IF;
+  END LOOP;
+END
+$revoke_worker_helper_roles$;
 
 -- Create one pending grant from the exact persisted, founder-approved FILE
 -- request. No operation paths, content, target, or principal IDs are accepted
