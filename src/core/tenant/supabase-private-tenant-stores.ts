@@ -51,7 +51,7 @@ const GRANT_COLUMNS = [
   "requester_user_id", "executor_user_id", "approver_user_id",
   "organization_id", "workspace_id", "target_entity_type",
   "target_entity_id", "operation", "source_path", "destination_path",
-  "input_digest", "required_role", "status", "expires_at", "consumed_at",
+  "operation_digest", "required_role", "status", "expires_at", "consumed_at",
 ].join(",");
 
 /**
@@ -200,7 +200,7 @@ export interface SupabaseNamedExecutorGrantLookupRpcClient {
       p_operation: NamedExecutorGrantLookup["operation"];
       p_source_path: string;
       p_destination_path: string | null;
-      p_input_digest: string;
+      p_operation_digest: string;
     },
   ): Promise<DatabaseResult>;
 }
@@ -221,7 +221,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
         !binding.requestId.trim() || !binding.taskId.trim() ||
         !binding.missionId.trim() || !binding.requesterUserId.trim() ||
         !binding.targetEntityId.trim() || !binding.sourcePath.trim() ||
-        !/^[0-9a-f]{64}$/.test(binding.inputDigest)
+        !/^[0-9a-f]{64}$/.test(binding.operationDigest)
       ) return null;
       const result = await this.client.rpc(
         "resolve_authenticated_file_mutation_approval_grant",
@@ -236,7 +236,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
           p_operation: binding.operation,
           p_source_path: binding.sourcePath,
           p_destination_path: binding.destinationPath,
-          p_input_digest: binding.inputDigest,
+          p_operation_digest: binding.operationDigest,
         },
       );
       if (result.error) return null;
@@ -263,7 +263,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
         row.operation !== binding.operation ||
         row.source_path !== binding.sourcePath ||
         row.destination_path !== binding.destinationPath ||
-        row.input_digest !== binding.inputDigest ||
+        row.operation_digest !== binding.operationDigest ||
         row.status !== "APPROVED" ||
         row.consumed_at !== null ||
         (row.required_role !== "FOUNDER" && row.required_role !== "ADMIN")
@@ -321,7 +321,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         .eq("target_entity_id", binding.targetEntityId)
         .eq("operation", binding.operation)
         .eq("source_path", binding.sourcePath)
-        .eq("input_digest", binding.inputDigest)
+        .eq("operation_digest", binding.operationDigest)
         .eq("status", "APPROVED")
         .is("consumed_at", null);
       query = binding.destinationPath === null
@@ -349,7 +349,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
       const targetEntityId = stringField(row, "target_entity_id");
       const operation = row.operation;
       const sourcePath = stringField(row, "source_path");
-      const inputDigest = stringField(row, "input_digest");
+      const operationDigest = stringField(row, "operation_digest");
       const expiresAt = stringField(row, "expires_at");
       const destinationPath = row.destination_path;
       if (
@@ -357,7 +357,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         !executorUserId || !approverUserId || !organizationId || !workspaceId ||
         row.target_entity_type !== "FILE" || !targetEntityId ||
         !["CREATE", "MODIFY", "COPY", "MOVE", "RENAME", "DELETE"].includes(String(operation)) ||
-        !sourcePath || !inputDigest || !expiresAt ||
+        !sourcePath || !operationDigest || !expiresAt ||
         (destinationPath !== null && typeof destinationPath !== "string")
       ) return null;
       return {
@@ -365,7 +365,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         approverUserId, organizationId, workspaceId, targetEntityType: "FILE",
         targetEntityId, operation: operation as NamedExecutorGrant["operation"],
         sourcePath, destinationPath: destinationPath as string | null,
-        inputDigest, requiredRole, status,
+        operationDigest, requiredRole, status,
         expiresAt,
         ...(typeof row.consumed_at === "string" ? { consumedAt: row.consumed_at } : {}),
       };
@@ -443,7 +443,7 @@ export class SupabaseTransactionalNamedExecutorGrantStore implements NamedExecut
           p_operation: binding.operation,
           p_source_path: binding.sourcePath,
           p_destination_path: binding.destinationPath,
-          p_input_digest: binding.inputDigest,
+          p_operation_digest: binding.operationDigest,
         },
       );
       return !result.error && result.data === true;
