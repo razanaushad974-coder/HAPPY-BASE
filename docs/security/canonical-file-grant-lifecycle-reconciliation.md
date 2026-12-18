@@ -287,3 +287,21 @@ Implementation commits:
 - `e45839924113746528e92804301909f2d1d91cb9` — tenant-store regression tests.
 
 The PR remains Draft/Open. Run exact-head CI, PostgreSQL integration and clean local Supabase/PostgreSQL 17 replay before treating this contract synchronization as validated. FILE execution remains NOT CONNECTED / FAIL CLOSED until migration 0033, its canonical JWT lifecycle fixture, the persistent tenant workspace provider, and authenticated API/worker wiring are implemented and verified.
+
+## 17. Exact-head regression fix and validation — 2026-12-18
+
+The operation-digest contract synchronization exposed one stale FILE execution-composition test fixture. The fixture still returned the legacy input_digest field, so the grant lookup could not bind to the new operation_digest contract and the test observed WAITING_APPROVAL instead of the expected terminal result.
+
+- Regression correction: 017f39c4f1675715fedb8a97841a460e4e0c0992.
+- Updated fixture: src/tests/core/execution/supabase-file-execution-composition.test.ts; it now returns operation_digest for the grant row.
+- Exact-head HAPPY CI run 50268912006: SUCCESS.
+- Exact-head PostgreSQL security integration run 50268911958: SUCCESS.
+- Exact-head clean local Supabase/PostgreSQL 17 migration/security-extension replay run 50268911964: SUCCESS.
+
+These checks validate the branch at commit 017f39c4f1675715fedb8a97841a460e4e0c0992. They do not validate or imply the existence of migration 0033, canonical FILE grant create/approve/reject/revoke/consume RPCs, or a real authenticated FILE lifecycle fixture. The currently replayed migration chain remains the existing 32-migration chain.
+
+The canonical execution-request envelope remains self-execution v1: its create RPC derives both requester and executor from the authenticated user. A FILE grant must therefore bind to that persisted executor and independently authenticated approver; it must not copy the legacy candidate's duplicate execution-request schema or broad service-role grants. The V2 FILE operation digest remains a separate field from generic request input_digest.
+
+Outstanding release gates remain: a canonical 0033 grant lifecycle candidate; PG17 adversarial transaction/concurrency tests against the canonical schema; real local Supabase Auth/PostgREST JWT tests; provider adapters for grant creation and decision/revocation/lookup/consumption; persistent tenant workspace provider; authenticated API/worker composition; and a separately reviewed FILE READ authorization policy.
+
+No hosted Supabase migration or write, AWS provisioning, worker activation, PR merge, or production deployment was performed. FILE mutations and READ remain NOT CONNECTED / FAIL CLOSED.
