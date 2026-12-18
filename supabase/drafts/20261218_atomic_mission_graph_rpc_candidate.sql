@@ -472,6 +472,8 @@ begin
            from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
           where jsonb_typeof(criteria.value) is distinct from 'object'
              or nullif(btrim(criteria.value->>'id'), '') is null
+             or nullif(btrim(criteria.value->>'description'), '') is null
+             or nullif(btrim(criteria.value->>'expected'), '') is null
              or jsonb_typeof(criteria.value->'required') is distinct from 'boolean'
        )
        or (
@@ -482,7 +484,7 @@ begin
        )
        or not exists (
          select 1 from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
-          where (criteria.value->>'required')::boolean is true
+          where criteria.value->'required' = 'true'::jsonb
        ) then
       raise exception 'VERIFICATION_REQUEST_BINDING_MISMATCH' using errcode = '42501';
     end if;
@@ -513,6 +515,39 @@ begin
        or jsonb_typeof(v_verification.data->'passedCriteria') is distinct from 'array'
        or jsonb_typeof(v_verification.data->'failedCriteria') is distinct from 'array'
        or jsonb_typeof(v_verification.data->'partialCriteria') is distinct from 'array'
+       or (
+         jsonb_array_length(v_verification.data->'passedCriteria')
+         + jsonb_array_length(v_verification.data->'failedCriteria')
+         + jsonb_array_length(v_verification.data->'partialCriteria')
+       ) <> jsonb_array_length(v_request.data->'criteria')
+       or exists (
+         select 1
+           from (
+             select value from jsonb_array_elements(v_verification.data->'passedCriteria')
+             union all
+             select value from jsonb_array_elements(v_verification.data->'failedCriteria')
+             union all
+             select value from jsonb_array_elements(v_verification.data->'partialCriteria')
+           ) as outcomes(value)
+          where jsonb_typeof(outcomes.value) is distinct from 'string'
+             or nullif(btrim(outcomes.value #>> '{}'), '') is null
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where
+            (select count(*) from jsonb_array_elements_text(v_verification.data->'passedCriteria') ids(value)
+              where ids.value = criteria.value->>'id')
+            + (select count(*) from jsonb_array_elements_text(v_verification.data->'failedCriteria') ids(value)
+              where ids.value = criteria.value->>'id')
+            + (select count(*) from jsonb_array_elements_text(v_verification.data->'partialCriteria') ids(value)
+              where ids.value = criteria.value->>'id') <> 1
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_verification.data->'passedCriteria') as ids(value)
+          where jsonb_typeof(ids.value) is distinct from 'string'
+       )
        or exists (
          select 1
            from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
@@ -560,7 +595,9 @@ begin
          or v_evidence.data->>'id' is distinct from v_evidence_id
          or v_evidence.data->>'verificationRequestId' is distinct from p_verification_request_id
          or v_evidence.data->>'missionId' is distinct from p_mission_id
-         or v_evidence.data->>'taskId' is distinct from p_task_id then
+         or v_evidence.data->>'taskId' is distinct from p_task_id
+         or coalesce(nullif(btrim(v_evidence.data->>'executionRequestId'), ''), '')
+            is distinct from coalesce(nullif(btrim(v_request.data->>'executionRequestId'), ''), '') then
         raise exception 'VERIFICATION_EVIDENCE_BINDING_MISMATCH' using errcode = '42501';
       end if;
     end loop;
