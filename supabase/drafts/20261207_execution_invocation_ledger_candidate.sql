@@ -224,9 +224,9 @@ begin
      or p_idempotency_key is null or length(btrim(p_idempotency_key)) = 0
      or p_payload_digest is null or p_payload_digest !~ '^sha256:[a-f0-9]{64}$'
      or p_observation is null or jsonb_typeof(p_observation) is distinct from 'object'
-     or coalesce(p_observation->>'provider','') = ''
+     or length(btrim(coalesce(p_observation->>'provider',''))) = 0
      or coalesce(p_observation->>'kind','') not in ('ACKNOWLEDGED','DEFINITIVE_FAILURE')
-     or coalesce(p_observation->>'providerRequestId','') = '' then
+     or length(btrim(coalesce(p_observation->>'providerRequestId',''))) = 0 then
     raise exception 'INVALID_EXECUTION_INVOCATION_COMPLETION' using errcode = '22023';
   end if;
 
