@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { TenantScope } from "../state/types";
 import {
   AsyncTenantScopedRepository,
+  getCompleteScope,
   type AsyncTenantPersistenceAdapter,
   type TenantPersistedRecord,
   TenantPersistenceError,
@@ -37,12 +38,13 @@ export class AsyncPersistentMemoryService {
     scope: TenantScope,
     adapter: AsyncTenantPersistenceAdapter,
   ) {
-    this.scopeOrganizationId = scope.organizationId;
-    this.scopeUserId = scope.userId ?? "";
-    this.scopeWorkspaceId = scope.workspaceId;
+    const validatedScope = getCompleteScope(scope);
+    this.scopeOrganizationId = validatedScope.organizationId;
+    this.scopeUserId = validatedScope.userId;
+    this.scopeWorkspaceId = validatedScope.workspaceId;
     this.repository = new AsyncTenantScopedRepository<HappyMemory>(
       "MEMORY",
-      scope,
+      validatedScope,
       adapter,
     );
   }
