@@ -195,8 +195,19 @@ export class PersistentMemoryService {
     }
 
     private assertMemoryQuery(query: MemoryQuery): void {
-        if (!query || typeof query !== "object" || Array.isArray(query)) {
-            throw new Error("Memory query must be an object.");
+        if (!query || typeof query !== "object" || Array.isArray(query) ||
+            (Object.getPrototypeOf(query) !== Object.prototype &&
+                Object.getPrototypeOf(query) !== null)) {
+            throw new Error("Memory query must be a plain object.");
+        }
+        const allowedFields = new Set([
+            "userId", "workspaceId", "projectId", "missionId", "taskId",
+            "type", "scope", "key", "text", "limit",
+        ]);
+        for (const field of Object.keys(query)) {
+            if (!allowedFields.has(field)) {
+                throw new Error(`Memory query field is not supported: ${field}.`);
+            }
         }
         for (const [field, value] of [
             ["userId", query.userId],
