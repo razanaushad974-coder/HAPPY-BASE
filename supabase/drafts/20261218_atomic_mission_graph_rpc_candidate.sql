@@ -669,6 +669,12 @@ create trigger happy_mission_task_transition_event_immutable
 before update or delete on private.mission_task_transition_events
 for each row execute function private.reject_mission_task_transition_event_mutation();
 
+drop trigger if exists happy_mission_task_transition_event_no_truncate
+  on private.mission_task_transition_events;
+create trigger happy_mission_task_transition_event_no_truncate
+before truncate on private.mission_task_transition_events
+for each statement execute function private.reject_mission_task_transition_event_mutation();
+
 -- The owner-specific INSERT policy and column grant are installed only after
 -- happy_mission_graph_rpc_owner is created in the separate ACL candidate.
 -- No grants are issued here. A separate reviewed owner/ACL candidate must
