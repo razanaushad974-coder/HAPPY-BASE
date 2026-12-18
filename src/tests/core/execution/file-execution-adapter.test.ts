@@ -78,6 +78,45 @@ async function main(): Promise<void> {
       "FILE adapter must await and consume a trusted remote workspace executor result.",
     );
 
+    const mutationContentLeakAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          content: "unexpected-private-file-content",
+          changedFiles: [operation.path],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mutationContentLeak = await mutationContentLeakAdapter.execute({
+      id: "file-mutation-content-leak-test",
+      taskId: "task-mutation-content-leak",
+      missionId: "mission-mutation-content-leak",
+      capability: "FILE",
+      action: "CREATE",
+      input: { operation: "CREATE", path: "remote/new.txt", content: "approved content" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mutationContentLeak.status === "FAILED" &&
+        mutationContentLeak.error === "Tenant workspace executor returned an invalid or mismatched operation result.",
+      "A mutation executor must not return file contents as a side channel.",
+    );
+
     const throwingRemoteAdapter = new FileExecutionAdapter({
       async executeOperation() {
         throw new Error("provider secret details must not escape");
