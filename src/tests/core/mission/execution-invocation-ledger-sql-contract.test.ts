@@ -5,6 +5,10 @@ const candidate = readFileSync(
   "supabase/drafts/20261207_execution_invocation_ledger_candidate.sql",
   "utf8",
 );
+const adapter = readFileSync(
+  "src/core/mission/postgres-execution-invocation-ledger.ts",
+  "utf8",
+);
 
 assert.match(candidate, /DESIGN-ONLY PostgreSQL execution invocation ledger/i);
 assert.match(candidate, /primary key \(organization_id, workspace_id, user_id, idempotency_key\)/i);
@@ -26,5 +30,13 @@ assert.match(candidate, /revoke all on function private\.happy_worker_lookup_exe
 assert.match(candidate, /from public, anon, authenticated, service_role/i);
 assert.doesNotMatch(candidate, /grant execute on function/i);
 assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
+
+assert.match(adapter, /completedObservation/);
+assert.match(adapter, /EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH/);
+assert.equal(
+  (adapter.match(/completedObservation\\(row\\.provider_request_id, row\\.observation\\)/g) ?? []).length,
+  2,
+  "claim replay and lookup must both bind observations to the stored provider request id",
+);
 
 console.log("Execution invocation ledger SQL candidate contract: PASS");
