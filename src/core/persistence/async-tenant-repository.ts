@@ -81,10 +81,19 @@ export interface AsyncTenantPersistenceAdapter {
 export function requireCompleteScope(
   scope: TenantScope,
 ): asserts scope is TenantScope & { userId: string } {
+  // This is a runtime trust boundary: TypeScript callers can be bypassed by
+  // JavaScript, deserialized input, or unsafe casts. Validate the container and
+  // every identifier before invoking string methods or forwarding it to storage.
   if (
+    !scope ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    typeof scope.organizationId !== "string" ||
     !scope.organizationId.trim() ||
+    typeof scope.workspaceId !== "string" ||
     !scope.workspaceId.trim() ||
-    !scope.userId?.trim()
+    typeof scope.userId !== "string" ||
+    !scope.userId.trim()
   ) {
     throw new TenantPersistenceError(
       "INVALID_TENANT_SCOPE",
