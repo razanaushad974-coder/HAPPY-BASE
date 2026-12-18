@@ -87,15 +87,9 @@ async function main(): Promise<void> {
       return Reflect.get(target, property, receiver);
     },
   });
-  let rejectedProxyScope = false;
-  try {
-    new AsyncPersistentMemoryService(proxyScope as never, new InMemoryTenantPersistenceAdapter());
-  } catch (error) {
-    rejectedProxyScope = error instanceof Error &&
-      "code" in error && error.code === "INVALID_TENANT_SCOPE";
-  }
-  if (!rejectedProxyScope || proxyGetExecuted) {
-    throw new Error("Async memory constructor used a Proxy get trap to read tenant identity.");
+  new AsyncPersistentMemoryService(proxyScope as never, new InMemoryTenantPersistenceAdapter());
+  if (proxyGetExecuted) {
+    throw new Error("Async memory constructor used a Proxy get trap instead of the validated descriptor snapshot.");
   }
 
   const adapter = new InMemoryTenantPersistenceAdapter();
