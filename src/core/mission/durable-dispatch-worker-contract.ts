@@ -744,6 +744,7 @@ function readOwnDataRecord(value: unknown): Record<string, unknown> | null {
   try {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return null;
+    if (Object.getOwnPropertySymbols(value).length) return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [key, descriptor] of Object.entries(descriptors)) {
@@ -828,12 +829,14 @@ const INVALID_JSON_SAFE_VALUE = Symbol("INVALID_JSON_SAFE_VALUE");
 function readOwnDataArray(value: unknown): unknown[] | null {
   if (!Array.isArray(value)) return null;
   try {
-    if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+    if (Object.getPrototypeOf(value) !== Array.prototype ||
+        Object.getOwnPropertySymbols(value).length) return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const lengthDescriptor = descriptors.length;
     if (!lengthDescriptor || !("value" in lengthDescriptor) ||
         !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0) return null;
     const length = lengthDescriptor.value as number;
+    if (Object.keys(descriptors).length !== length + 1) return null;
     const output: unknown[] = [];
     for (let index = 0; index < length; index += 1) {
       const descriptor = descriptors[String(index)];
@@ -964,13 +967,15 @@ export async function runNextRecoveredDispatch(input: {
       typeof candidate.taskId !== "string" || !candidate.taskId.trim() ||
       typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
       typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
-      typeof candidate.idempotencyKey !== "string" || !candidate.idempotencyKey.trim() ||
+      typeof candidate.idempotencyKey !== "string" ||
+      !/^happy-dispatch:v1:[0-9a-f]{64}$/.test(candidate.idempotencyKey) ||
       typeof candidate.payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(candidate.payloadDigest) ||
       !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
       !Number.isSafeInteger(candidate.attemptEpoch) || candidate.attemptEpoch < 1 ||
       typeof candidate.attemptExpiresAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.attemptExpiresAt)) ||
       !candidate.request || typeof candidate.request !== "object" ||
+      typeof candidate.request.id !== "string" || !candidate.request.id.trim() ||
       candidate.request.id !== candidate.executionRequestId ||
       candidate.request.missionId !== candidate.missionId ||
       candidate.request.taskId !== candidate.taskId ||
