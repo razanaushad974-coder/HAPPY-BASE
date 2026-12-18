@@ -4,7 +4,7 @@ set -euo pipefail
 # This does not apply legacy FILE grant drafts or assert that migration 0033 exists.
 # auth.uid() is claim-emulated; JWT signature verification needs Supabase Auth/PostgREST.
 
-: "\${DATABASE_URL:?DATABASE_URL must point to a dedicated disposable PostgreSQL 17 database}"
+: "${DATABASE_URL:?DATABASE_URL must point to a dedicated disposable PostgreSQL 17 database}"
 version="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "SHOW server_version_num;")"
 if [[ "$version" -lt 170000 || "$version" -ge 180000 ]]; then echo "FAIL: PostgreSQL 17 required; got $version" >&2; exit 1; fi
 
