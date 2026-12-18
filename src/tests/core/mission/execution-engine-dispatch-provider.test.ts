@@ -200,6 +200,7 @@ async function main(): Promise<void> {
     async lookup() {
       return { status: "COMPLETED", observation: {
         kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:some-other-key",
         code: "BLOCKED", message: "failure from another invocation",
       } };
     },
