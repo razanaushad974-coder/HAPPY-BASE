@@ -150,6 +150,10 @@ async function main(): Promise<void> {
         "Persistent memory search failed.",
     );
 
+    assert(
+        (await tenantA.search({ limit: 0 })).length === 0,
+        "A zero-limit local memory search must return no records.",
+    );
 
     for (const invalidQuery of [
         null,
