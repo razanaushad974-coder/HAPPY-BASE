@@ -39,7 +39,7 @@ export interface NamedExecutorGrantLookup {
   operation: WorkspaceFileOperationRequest["action"];
   sourcePath: string;
   destinationPath: string | null;
-  inputDigest: string;
+  operationDigest: string;
 }
 
 export interface NamedExecutorGrant extends NamedExecutorGrantLookup {
@@ -161,7 +161,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         operation: operation.action,
         sourcePath: operation.path,
         destinationPath: operation.destinationPath ?? null,
-        inputDigest: createFileMutationOperationDigest(request, operation),
+        operationDigest: createFileMutationOperationDigest(request, operation),
       };
 
       const grant = await this.grants.getApprovedGrant(scope, lookup);
@@ -178,7 +178,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
           grant.operation !== lookup.operation ||
           grant.sourcePath !== lookup.sourcePath ||
           grant.destinationPath !== lookup.destinationPath ||
-          grant.inputDigest !== lookup.inputDigest ||
+          grant.operationDigest !== lookup.operationDigest ||
           !grant.approverUserId.trim() ||
           grant.approverUserId === requesterId ||
           grant.approverUserId === executorId) return false;
