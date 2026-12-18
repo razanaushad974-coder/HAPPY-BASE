@@ -64,14 +64,14 @@ assert.match(sql, /v_verification\.data->>'confidence' is distinct from 'HIGH'/i
 assert.match(sql, /passedCriteria[\s\S]*failedCriteria[\s\S]*partialCriteria[\s\S]*jsonb_array_length\(v_request\.data->'criteria'\)/i);
 assert.match(sql, /v_evidence\.data->>'id' is distinct from v_evidence_id/i);
 assert.match(sql, /v_evidence\.data->>'executionRequestId'[\s\S]*v_request\.data->>'executionRequestId'/i);
-assert.match(sql, /entity_type = 'VERIFICATION'[\\s\\S]*data->>'requestId' = p_verification_request_id[\\s\\S]*record_id = data->>'id'/i);
-assert.match(sql, /order by \(record_id = p_verification_request_id\) desc[\\s\\S]*verifiedAt/i);
+assert.match(sql, /entity_type = 'VERIFICATION'[\s\S]*data->>'requestId' = p_verification_request_id[\s\S]*record_id = data->>'id'/i);
+assert.match(sql, /order by \(record_id = p_verification_request_id\) desc[\s\S]*verifiedAt/i);
 assert.match(sql, /pg_input_is_valid\(data->>'verifiedAt', 'timestamptz'\)/i);
-assert.match(sql, /v_request\.data->'criteria'[\\s\\S]*criteria\.value->'required' = 'true'::jsonb/i);
+assert.match(sql, /v_request\.data->'criteria'[\s\S]*criteria\.value->'required' = 'true'::jsonb/i);
 assert.match(sql, /v_verification\.data->>'confidence' is distinct from 'HIGH'/i);
-assert.match(sql, /passedCriteria[\\s\\S]*failedCriteria[\\s\\S]*partialCriteria[\\s\\S]*jsonb_array_length\(v_request\.data->'criteria'\)/i);
+assert.match(sql, /passedCriteria[\s\S]*failedCriteria[\s\S]*partialCriteria[\s\S]*jsonb_array_length\(v_request\.data->'criteria'\)/i);
 assert.match(sql, /v_evidence\.data->>'id' is distinct from v_evidence_id/i);
-assert.match(sql, /v_evidence\.data->>'executionRequestId'[\\s\\S]*v_request\.data->>'executionRequestId'/i);
+assert.match(sql, /v_evidence\.data->>'executionRequestId'[\s\S]*v_request\.data->>'executionRequestId'/i);
 assert.match(sql, /update public\.happy_tenant_records[\s\S]*set data = p_next_task,[\s\S]*version = version \+ 1[\s\S]*entity_type = 'TASK'/i);
 assert.match(sql, /update public\.happy_tenant_records[\s\S]*set data = p_next_mission,[\s\S]*version = version \+ 1[\s\S]*entity_type = 'MISSION'/i);
 assert.match(sql, /revoke all on function public\.happy_create_mission_graph[\s\S]*from public, anon, authenticated, service_role/i);
@@ -124,7 +124,7 @@ assert.match(approvalHarness, /REVOKE INSERT \([\s\S]*mission_task_transition_ev
 assert.match(approvalHarness, /verification_required=\"\$\{4:-false\}\"/i);
 assert.match(approvalHarness, /verification-result-generated-\$suffix/i);
 assert.match(approvalHarness, /record_id,version,data[\s\S]*'VERIFICATION'[\s\S]*:'result_id'/i);
-assert.match(approvalHarness, /data->>'requestId'[\\s\\S]*COMPLETED\|6\|COMPLETED\|5\|1/i);
+assert.match(approvalHarness, /data->>'requestId'[\s\S]*COMPLETED\|6\|COMPLETED\|5\|1/i);
 assert.match(approvalHarness, /Generated verification-result ID must resolve through requestId/i);
 
 assert.match(approvalHarness, /Mission transition unexpectedly succeeded without audit INSERT privilege/i);
