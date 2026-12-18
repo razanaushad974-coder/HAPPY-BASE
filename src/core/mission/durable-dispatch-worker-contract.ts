@@ -930,8 +930,31 @@ export async function runNextRecoveredDispatch(input: {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
   const requestRow = requestValue as Record<string, unknown>;
+  const allowedRequestKeys = new Set([
+    "id", "missionId", "taskId", "capability", "action", "input",
+    "targetReference", "requiresApproval", "approved", "risk", "createdAt",
+  ]);
+  const allowedCandidateKeys = new Set([
+    "status", "outboxId", "missionId", "taskId", "executionRequestId",
+    "leaseId", "fencingToken", "attemptEpoch", "attemptExpiresAt",
+    "idempotencyKey", "payloadDigest", "request",
+  ]);
+  if (Object.keys(requestRow).some((key) => !allowedRequestKeys.has(key)) ||
+      Object.keys(candidateRow).some((key) => !allowedCandidateKeys.has(key))) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  }
   const candidate = {
-    ...candidateRow,
+    status: candidateRow.status,
+    outboxId: candidateRow.outboxId,
+    missionId: candidateRow.missionId,
+    taskId: candidateRow.taskId,
+    executionRequestId: candidateRow.executionRequestId,
+    leaseId: candidateRow.leaseId,
+    fencingToken: candidateRow.fencingToken,
+    attemptEpoch: candidateRow.attemptEpoch,
+    attemptExpiresAt: candidateRow.attemptExpiresAt,
+    idempotencyKey: candidateRow.idempotencyKey,
+    payloadDigest: candidateRow.payloadDigest,
     request: requestRow,
   } as unknown as NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>;
   // Treat broker-returned rows as untrusted runtime data. A malformed row
