@@ -427,6 +427,16 @@ export class MissionOrchestrator {
               right.id.localeCompare(left.id),
             )[0];
       if (!verificationRequest || !verification ||
+          verificationRequest.id !== verificationRequestId ||
+          verificationRequest.entityType !== "VERIFICATION_REQUEST" ||
+          verificationRequest.organizationId !== scope.organizationId ||
+          verificationRequest.workspaceId !== scope.workspaceId ||
+          verificationRequest.userId !== scope.userId ||
+          verification.id !== verification.data.id ||
+          verification.entityType !== "VERIFICATION" ||
+          verification.organizationId !== scope.organizationId ||
+          verification.workspaceId !== scope.workspaceId ||
+          verification.userId !== scope.userId ||
           verificationRequest.data.id !== verificationRequestId ||
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
@@ -441,8 +451,14 @@ export class MissionOrchestrator {
       const evidence = await Promise.all(
         verification.data.evidenceIds.map((evidenceId) => input.persistence.get<Evidence>(scope, "EVIDENCE", evidenceId)),
       );
-      if (evidence.some((record) =>
+      if (evidence.some((record, index) =>
         !record ||
+        record.id !== verification.data.evidenceIds[index] ||
+        record.entityType !== "EVIDENCE" ||
+        record.organizationId !== scope.organizationId ||
+        record.workspaceId !== scope.workspaceId ||
+        record.userId !== scope.userId ||
+        record.data.id !== verification.data.evidenceIds[index] ||
         record.data.verificationRequestId !== verificationRequestId ||
         record.data.missionId !== input.missionId ||
         record.data.taskId !== input.taskId
@@ -543,6 +559,16 @@ export class MissionOrchestrator {
                 right.id.localeCompare(left.id),
               )[0];
         if (!verificationRequest || !verification ||
+            verificationRequest.id !== verificationRequestId ||
+            verificationRequest.entityType !== "VERIFICATION_REQUEST" ||
+            verificationRequest.organizationId !== scope.organizationId ||
+            verificationRequest.workspaceId !== scope.workspaceId ||
+            verificationRequest.userId !== scope.userId ||
+            verification.id !== verification.data.id ||
+            verification.entityType !== "VERIFICATION" ||
+            verification.organizationId !== scope.organizationId ||
+            verification.workspaceId !== scope.workspaceId ||
+            verification.userId !== scope.userId ||
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
@@ -559,8 +585,14 @@ export class MissionOrchestrator {
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
           ),
         );
-        if (evidence.some((record) =>
+        if (evidence.some((record, index) =>
           !record ||
+          record.id !== verification.data.evidenceIds[index] ||
+          record.entityType !== "EVIDENCE" ||
+          record.organizationId !== scope.organizationId ||
+          record.workspaceId !== scope.workspaceId ||
+          record.userId !== scope.userId ||
+          record.data.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
           record.data.taskId !== input.taskId
