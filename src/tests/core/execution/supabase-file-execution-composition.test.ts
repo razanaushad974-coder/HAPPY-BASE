@@ -157,6 +157,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
 
 let provisionCalls = 0;
 let failProvisioning = false;
+let throwProvisioning = false;
 const provisioner: TenantWorkspaceProvisioner = {
   async provision(context) {
     provisionCalls += 1;
@@ -164,6 +165,7 @@ const provisioner: TenantWorkspaceProvisioner = {
     if (failProvisioning) {
       return { status: "NOT_YET_CONNECTED", reason: "test provider unavailable" };
     }
+    if (throwProvisioning) throw new Error("test provider crashed");
     assert.equal(context.actor.userId, executorId);
     assert.equal(context.organizationId, organizationId);
     assert.equal(context.workspaceId, workspaceId);
@@ -273,6 +275,21 @@ async function main() {
   assert.equal(providerFailureResult.status, "WAITING_APPROVAL");
   assert.equal(providerFailure.calls.includes("consume_file_mutation_approval_grant"), false);
   failProvisioning = false;
+
+  // A provider exception is also an unavailable preparation result: it must
+  // fail closed without consuming the valid one-shot grant.
+  const providerException = createClient();
+  throwProvisioning = true;
+  const providerExceptionComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    providerException.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(providerExceptionComposition.status, "READY");
+  const providerExceptionResult = await providerExceptionComposition.adapter.execute(request);
+  assert.equal(providerExceptionResult.status, "WAITING_APPROVAL");
+  assert.equal(providerException.calls.includes("consume_file_mutation_approval_grant"), false);
+  throwProvisioning = false;
 
   const noGrant = createClient({ grantApproved: false });
   const provisionCallsBeforeDeniedExecution = provisionCalls;
