@@ -37,6 +37,26 @@ async function main(): Promise<void> {
     adapter,
   );
 
+  for (const invalidInput of [
+    null,
+    [],
+    new Date(),
+    Object.assign(Object.create({ type: "FACT" }), {
+      scope: "USER", key: "inherited", value: "blocked", source: "TEST",
+    }),
+    { type: "FACT", scope: "USER", key: "unknown", value: "blocked", source: "TEST", unexpected: true },
+  ] as unknown[]) {
+    let rejectedInvalidInput = false;
+    try {
+      await owner.remember(invalidInput as never);
+    } catch (error) {
+      rejectedInvalidInput = error instanceof Error && error.message.startsWith("Memory input");
+    }
+    if (!rejectedInvalidInput) {
+      throw new Error("Async memory creation accepted a malformed or unsupported runtime input.");
+    }
+  }
+
   const created = await owner.remember({
     type: "PREFERENCE",
     scope: "USER",
