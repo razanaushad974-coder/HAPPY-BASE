@@ -150,10 +150,23 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   let provisionedWorkspaceExecutor: WorkspaceFileExecutor | null = null;
   const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
     async executeOperation(operation) {
-      if (!provisionedWorkspaceExecutor) {
+      const executor = provisionedWorkspaceExecutor;
+      if (!executor) {
         throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
       }
-      return provisionedWorkspaceExecutor.executeOperation(operation);
+      // The one-shot grant has been consumed before this method is called.
+      // Release the temporary mount after the single authorized operation,
+      // including executor errors. The provider must preserve durable data.
+      provisionedWorkspaceExecutor = null;
+      try {
+        return await executor.executeOperation(operation);
+      } finally {
+        try {
+          await provisioner.release(tenant);
+        } catch {
+          // The provider's bounded lease TTL is the fallback.
+        }
+      }
     },
   };
 
