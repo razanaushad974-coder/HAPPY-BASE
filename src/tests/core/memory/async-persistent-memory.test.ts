@@ -156,6 +156,16 @@ async function main(): Promise<void> {
   if (!rejectedForeignRead) {
     throw new Error("Memory recall trusted a cross-scope row returned by its adapter.");
   }
+  let rejectedForeignUpdate = false;
+  try {
+    await guardedMemory.update(guardedRecord.id, { value: "must never be written" });
+  } catch (error) {
+    rejectedForeignUpdate = error instanceof Error &&
+      error.message.includes("malformed or cross-scope");
+  }
+  if (!rejectedForeignUpdate) {
+    throw new Error("Memory update used a cross-scope adapter read before validation.");
+  }
   let rejectedForeignSearch = false;
   try {
     await guardedMemory.search();
