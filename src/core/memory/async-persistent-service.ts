@@ -122,8 +122,10 @@ export class AsyncPersistentMemoryService {
     // Runtime callers can bypass the TypeScript signature. Validate the
     // container before reading any patch property so null/array payloads fail
     // with a deliberate validation error rather than an incidental TypeError.
-    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
-      throw new Error("Memory update patch must be an object.");
+    if (!patch || typeof patch !== "object" || Array.isArray(patch) ||
+      (Object.getPrototypeOf(patch) !== Object.prototype &&
+        Object.getPrototypeOf(patch) !== null)) {
+      throw new Error("Memory update patch must be a plain object.");
     }
     if (patch.value !== undefined &&
       (typeof patch.value !== "string" || !patch.value.trim())) {
