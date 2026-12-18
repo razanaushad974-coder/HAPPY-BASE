@@ -117,11 +117,7 @@ BEGIN
        'public.happy_list_tenant_records_page(uuid,uuid,text,text,text,integer)',
        'EXECUTE'
      )
-     OR has_function_privilege(
-       'PUBLIC',
-       'public.happy_list_tenant_records_page(uuid,uuid,text,text,text,integer)',
-       'EXECUTE'
-     ) THEN
+     THEN
     RAISE EXCEPTION 'Tenant keyset page RPC ACL is not exact';
   END IF;
 END
