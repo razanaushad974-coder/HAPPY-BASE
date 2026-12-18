@@ -50,10 +50,10 @@ export class PostgresWorkerPrincipalRegistry implements WorkerPrincipalRegistry 
         if (
           !row ||
           typeof row.worker_principal_id !== "string" || !row.worker_principal_id.trim() ||
-          typeof row.issuer !== "string" ||
-          typeof row.subject !== "string" ||
-          typeof row.audience !== "string" ||
-          typeof row.environment !== "string" ||
+          typeof row.issuer !== "string" || !row.issuer.trim() ||
+          typeof row.subject !== "string" || !row.subject.trim() ||
+          typeof row.audience !== "string" || !row.audience.trim() ||
+          typeof row.environment !== "string" || !row.environment.trim() ||
           !Array.isArray(row.capabilities) ||
           row.capabilities.length === 0 ||
           row.capabilities.some((capability) =>
