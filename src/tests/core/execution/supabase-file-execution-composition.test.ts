@@ -119,7 +119,7 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
             operation: "MODIFY",
             source_path: "notes.txt",
             destination_path: null,
-            input_digest: inputDigest,
+            operation_digest: inputDigest,
             required_role: "FOUNDER",
             status: "APPROVED",
             expires_at: "2099-01-01T00:00:00.000Z",
