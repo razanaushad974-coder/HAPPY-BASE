@@ -30,6 +30,7 @@ function key(
  * It is NOT durable and must never be registered as a production provider.
  */
 export class InMemoryTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter {
+  readonly supportsListPages = true;
   private records = new Map<string, TenantPersistedRecord<unknown>>();
 
   async get<T>(
