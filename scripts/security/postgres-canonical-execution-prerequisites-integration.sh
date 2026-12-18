@@ -232,8 +232,8 @@ race_request="$(psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
  FROM public.create_authenticated_execution_request(
  'canonical-file-race-request','canonical-file-race-task','canonical-file-race-mission',
  '$ORG','$WS','FILE','DELETE',
- '{\\"operation\\":\\"DELETE\\",\\"path\\":\\"docs/race.txt\\"}'::jsonb,
- '{\\"token\\":\\"docs/race.txt\\",\\"entityType\\":\\"FILE\\",\\"entityId\\":\\"file-entity-race\\",\\"confidence\\":\\"HIGH\\",\\"source\\":\\"ACTIVE_CONTEXT\\"}'::jsonb,
+ '{\"operation\":\"DELETE\",\"path\":\"docs/race.txt\"}'::jsonb,
+ '{\"token\":\"docs/race.txt\",\"entityType\":\"FILE\",\"entityId\":\"file-entity-race\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
  'canonical-file-race-idem'); COMMIT;")"
 expect 'WAITING_APPROVAL:PENDING' "$race_request" 'concurrent consume test request pending'
 expect t "$(decide_request "$FOUNDER" canonical-file-race-request APPROVED)" 'founder approves concurrent consume request'
