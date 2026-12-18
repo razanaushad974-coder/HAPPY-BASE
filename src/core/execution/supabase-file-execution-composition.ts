@@ -128,6 +128,14 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   );
   if (!tenant) return unavailable("Canonical organization/workspace membership could not be verified.", "BLOCKED");
 
+  // The current composition has no path-scoped FILE READ authorizer. Do not
+  // provision a persistent workspace or report READY for a request that this
+  // composition is structurally unable to authorize. READ remains a separate,
+  // default-deny capability until its own server-owned policy is wired.
+  if (request.action === "READ") {
+    return unavailable("FILE READ is not connected: a server-verified path-scoped read authorizer is required.");
+  }
+
   const workspace = await resolveTenantWorkspaceExecutor(
     tenant,
     options.workspaceProvisioner ?? new NotConnectedTenantWorkspaceProvisioner(),
