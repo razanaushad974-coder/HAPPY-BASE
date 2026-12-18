@@ -775,6 +775,7 @@ BEGIN
      OR p_mission_id IS NULL OR p_target_entity_id IS NULL OR p_operation IS NULL
      OR p_source_path IS NULL OR p_operation_digest IS NULL
      OR length(p_operation_digest)<>64 OR p_operation_digest !~ '^[0-9a-f]{64}' THEN RETURN false; END IF;
+  SELECT g.* INTO v_hint FROM private.file_mutation_approval_grants g
    WHERE g.grant_id=p_grant_id AND g.organization_id=p_organization_id AND g.workspace_id=p_workspace_id;
   IF NOT FOUND OR v_hint.executor_user_id<>v_executor OR v_hint.approver_user_id IS NULL THEN RETURN false; END IF;
 
