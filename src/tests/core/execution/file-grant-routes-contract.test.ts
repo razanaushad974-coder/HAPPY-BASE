@@ -5,6 +5,7 @@ const inbox = readFileSync("src/app/api/execution/file-grants/route.ts", "utf8")
 const create = readFileSync("src/app/api/execution/requests/[requestId]/file-grant/route.ts", "utf8");
 const decide = readFileSync("src/app/api/execution/file-grants/[grantId]/decision/route.ts", "utf8");
 const revoke = readFileSync("src/app/api/execution/file-grants/[grantId]/revoke/route.ts", "utf8");
+const lifecycleSql = readFileSync("supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql", "utf8");
 
 for (const route of [inbox, create, decide, revoke]) {
   assert.match(route, /createClient\(\)/);
@@ -43,5 +44,21 @@ assert.match(revoke, /INVALID_FILE_GRANT_REVOCATION/);
 assert.match(revoke, /revokeGrant\(grantId, body\.reason\.trim\(\)\)/);
 assert.match(revoke, /dispatch: "NOT_DISPATCHED"/);
 assert.doesNotMatch(revoke, /body\.(actor|userId|role)/i);
+
+for (const internalFunction of [
+  "happy_file_mutation_operation_input",
+  "happy_file_mutation_operation_digest_v2",
+  "guard_file_mutation_grant_insert",
+  "guard_file_mutation_grant_update",
+  "reject_file_mutation_approval_event_mutation",
+]) {
+  const escaped = internalFunction.replace(/[.*+?^${}()|[\]\\]/g, "\\assert.doesNotMatch(revoke, /body\.(actor|userId|role)/i);");
+  assert.match(
+    lifecycleSql,
+    new RegExp("REVOKE ALL ON FUNCTION private\\." + escaped + "\\([\\s\\S]*?FROM PUBLIC,anon,authenticated,service_role,happy_worker_dispatch;", "i"),
+    `Internal FILE lifecycle helper ${internalFunction} must not become an executable worker RPC.`,
+  );
+}
+
 
 console.log("Authenticated FILE grant route contracts: PASS");
