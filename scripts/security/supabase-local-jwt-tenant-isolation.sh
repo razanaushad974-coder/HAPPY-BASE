@@ -593,7 +593,7 @@ if [[ ! "$revoked_decision_status" =~ ^2 ]] || ! jq -e '. == false' "$tmp_dir/fo
 fi
 
 echo "PASS: founder decision RPC uses a NOLOGIN/NOBYPASSRLS owner and authenticated-only EXECUTE."
-echo "PASS: real requester/founder JWTs enforce pending approval, no self-approval, one-shot decision, append-only actor evidence, and live membership revocation."
+echo "PASS: real requester/founder JWTs enforce execution approval and the canonical FILE grant create/approve/lookup/consume/revoke lifecycle, including live approver-membership revocation."
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DROP FUNCTION public.happy_local_jwt_subject_probe();
