@@ -29,6 +29,11 @@ export interface TenantWorkspaceProvisioner {
    * tenant identity from request payload.
    */
   provision(context: CanonicalTenantContext): Promise<TenantWorkspaceProvisioningResult>;
+  /**
+   * Idempotently release only the temporary mount/lease created by provision.
+   * Must never delete the tenant's durable volume or user data.
+   */
+  release(context: CanonicalTenantContext): Promise<void>;
 }
 
 /**
@@ -41,6 +46,10 @@ export class NotConnectedTenantWorkspaceProvisioner implements TenantWorkspacePr
       status: "NOT_YET_CONNECTED",
       reason: "A durable tenant-isolated workspace storage provider is not configured.",
     };
+  }
+
+  async release(): Promise<void> {
+    // No resources are allocated by the disconnected default provider.
   }
 }
 
