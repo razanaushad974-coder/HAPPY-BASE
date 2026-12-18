@@ -228,6 +228,65 @@ async function main(): Promise<void> {
   assert(emptyAcknowledgementIdRejected,
     "adapter accepted an ACKNOWLEDGED observation with an empty provider request id");
 
+
+  // A database row for a different provider request must never grant a claim,
+  // even if the RPC labels it ACQUIRED and returns a plausible fencing token.
+  const foreignProviderClaimSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "ACQUIRED",
+            claim_token: "foreign-claim-token",
+            provider_request_id: "happy-execution:foreign-key",
+            observation: null,
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const foreignProviderClaimLedger = new PostgresExecutionInvocationLedger(
+    foreignProviderClaimSessions, scope,
+  );
+  const foreignProviderClaim = await foreignProviderClaimLedger.claim({
+    outboxId: "outbox-requested",
+    idempotencyKey: "requested-key",
+    payloadDigest: "sha256:" + "e".repeat(64),
+    requestId: "request-requested",
+    providerRequestId: "happy-execution:requested-key",
+  });
+  assert(foreignProviderClaim.status === "CONFLICT",
+    "claim adapter trusted an ACQUIRED row bound to a foreign provider request");
+
+  // ACQUIRED without a non-empty database-issued token is not authority to
+  // invoke a provider. It must degrade to CONFLICT rather than fabricate one.
+  const tokenlessClaimSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "ACQUIRED",
+            claim_token: "   ",
+            provider_request_id: "happy-execution:requested-key",
+            observation: null,
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const tokenlessClaimLedger = new PostgresExecutionInvocationLedger(tokenlessClaimSessions, scope);
+  const tokenlessClaim = await tokenlessClaimLedger.claim({
+    outboxId: "outbox-tokenless",
+    idempotencyKey: "tokenless-key",
+    payloadDigest: "sha256:" + "f".repeat(64),
+    requestId: "request-tokenless",
+    providerRequestId: "happy-execution:requested-key",
+  });
+  assert(tokenlessClaim.status === "CONFLICT",
+    "claim adapter accepted ACQUIRED without a database-issued claim token");
+
   console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
 }
 
