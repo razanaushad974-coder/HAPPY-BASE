@@ -115,6 +115,20 @@ export class ExecutionEngineDispatchProvider
     // From this point a crash can leave a side effect partially or fully
     // performed. The ledger must not let another worker execute this key.
     const result = await this.engine.execute(request);
+    // Treat the engine result as untrusted at this boundary. A mismatched
+    // request/capability or malformed evidence list must never be persisted
+    // as the successful outcome for this idempotency key. Leave the claim
+    // IN_PROGRESS so recovery requires explicit reconciliation, not replay.
+    if (
+      !result || typeof result !== "object" ||
+      typeof result.id !== "string" || !result.id.trim() ||
+      result.requestId !== request.id ||
+      result.capability !== request.capability ||
+      !Array.isArray(result.evidenceIds) ||
+      result.evidenceIds.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new Error("EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+    }
     const observation: ProviderDispatchObservation =
       result.status === "COMPLETED"
         ? {
