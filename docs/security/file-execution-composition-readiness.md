@@ -70,6 +70,20 @@ These are disposable local test results. The migration chain itself is still a s
 6. **Delegation:** execution-request creation v1 derives requester and executor from the same `auth.uid()`. Delegated execution requires a separately reviewed trusted-principal policy; do not infer a worker or delegate from caller-supplied IDs.
 7. **End-to-end release test:** prove request → founder approval → FILE grant → trusted worker → tenant storage operation → verification/evidence, including cancellation, revocation, replay, retries, and concurrency.
 
+
+## Latest pull-request validation — 2026-12-18
+
+Current PR #55 source head: `3e6db3400b69988d0ea0b0b7f950523b7e9981de`. GitHub associated the following completed pull-request validation runs with this source head (the Actions run `head_sha` is the PR merge-ref commit `0020ca961f20a189c982551b444d95629dda37c6`):
+
+| Workflow | Run | Result |
+|---|---:|---|
+| HAPPY CI — lint, TypeScript, security contracts, production build | `50277832404` | PASS |
+| PostgreSQL security integration — both jobs | `50277832391` | PASS |
+| Clean local Supabase migration/security-extension replay | `50277832480` | PASS |
+| AWS worker container build validation — build only, no publish | `50277832395` | PASS |
+
+All four runs completed successfully; each run's associated pull-request metadata identifies source head `3e6db3400b69988d0ea0b0b7f950523b7e9981de`. This validates the PR candidate and its merge-ref against the current base. It does not promote the draft SQL, enable FILE dispatch, or authorize hosted deployment.
+
 ## Safety and deployment status
 
 - The FILE lifecycle candidate has passed disposable PostgreSQL 17 and real local Supabase Auth/PostgREST JWT validation.
