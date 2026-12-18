@@ -363,13 +363,21 @@ export class HappyOrchestrationEngine {
         // workspace search is retained only for memories with no project,
         // mission, or task binding; this prevents unrelated project history
         // from contaminating the current command while preserving shared facts.
-        const [missionMemories, projectMemories, workspaceMemories] = await Promise.all([
+        const [taskMemories, missionMemories, projectMemories, workspaceMemories] = await Promise.all([
+            request.activeTaskId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    taskId: request.activeTaskId,
+                    limit: 10,
+                })
+                : Promise.resolve([]),
             request.activeMissionId
                 ? persistentMemory.search({
                     userId: request.userId,
                     workspaceId: request.workspaceId,
                     missionId: request.activeMissionId,
-                    limit: 20,
+                    limit: 10,
                 })
                 : Promise.resolve([]),
             request.activeProjectId
@@ -377,13 +385,13 @@ export class HappyOrchestrationEngine {
                     userId: request.userId,
                     workspaceId: request.workspaceId,
                     projectId: request.activeProjectId,
-                    limit: 20,
+                    limit: 10,
                 })
                 : Promise.resolve([]),
             persistentMemory.search({
                 userId: request.userId,
                 workspaceId: request.workspaceId,
-                limit: 20,
+                limit: 10,
             }),
         ]);
 
@@ -391,6 +399,7 @@ export class HappyOrchestrationEngine {
             string,
             Awaited<ReturnType<typeof persistentMemory.search>>[number]
         >();
+        for (const memory of taskMemories) memoryContextById.set(memory.id, memory);
         for (const memory of missionMemories) memoryContextById.set(memory.id, memory);
         for (const memory of projectMemories) memoryContextById.set(memory.id, memory);
         for (const memory of workspaceMemories) {
@@ -398,6 +407,8 @@ export class HappyOrchestrationEngine {
                 memoryContextById.set(memory.id, memory);
             }
         }
+        // Each scope has a bounded ten-record budget, with the most specific
+        // active scope inserted first and shared workspace facts last.
         const memoryContext = [...memoryContextById.values()].slice(0, 40);
 
         const memorySummary =
