@@ -69,6 +69,33 @@ async function main(): Promise<void> {
   }
   if (!missingUserDenied) throw new Error("A missing authenticated user must fail closed.");
 
+  for (const invalidScope of [
+    null,
+    [],
+    new Date(),
+    { organizationId: 7, workspaceId: "ws-a", userId: "user-a" },
+    { organizationId: "org-a", workspaceId: null, userId: "user-a" },
+    { organizationId: "org-a", workspaceId: "ws-a", userId: 9 },
+    { organizationId: " ", workspaceId: "ws-a", userId: "user-a" },
+    { organizationId: "org-a", workspaceId: " ", userId: "user-a" },
+    { organizationId: "org-a", workspaceId: "ws-a", userId: " " },
+  ] as unknown[]) {
+    let malformedScopeDenied = false;
+    try {
+      new AsyncTenantScopedRepository(
+        "MISSION",
+        invalidScope as never,
+        adapter,
+      );
+    } catch (error) {
+      malformedScopeDenied = error instanceof TenantPersistenceError &&
+        error.code === "INVALID_TENANT_SCOPE";
+    }
+    if (!malformedScopeDenied) {
+      throw new Error("A malformed runtime tenant scope must fail closed with INVALID_TENANT_SCOPE.");
+    }
+  }
+
   console.log("Async tenant repository contract: PASS");
   console.log({
     principalIsolation: true,
