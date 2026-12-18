@@ -153,9 +153,13 @@ function createClient(options: { authenticated?: boolean; grantApproved?: boolea
 }
 
 let provisionCalls = 0;
+let failProvisioning = false;
 const provisioner: TenantWorkspaceProvisioner = {
   async provision(context) {
     provisionCalls += 1;
+    if (failProvisioning) {
+      return { status: "NOT_YET_CONNECTED", reason: "test provider unavailable" };
+    }
     assert.equal(context.actor.userId, executorId);
     assert.equal(context.organizationId, organizationId);
     assert.equal(context.workspaceId, workspaceId);
@@ -242,6 +246,22 @@ async function main() {
   assert.equal(connected.calls.filter((name) => name === "consume_file_mutation_approval_grant").length, 1);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approval_grant"), true);
   assert.equal(connected.calls.includes("resolve_authenticated_file_mutation_approver_membership"), true);
+
+  // A provider outage after a valid grant is discovered must not consume
+  // that grant. The adapter returns to WAITING_APPROVAL and can be retried
+  // after the trusted provider recovers.
+  const providerFailure = createClient();
+  failProvisioning = true;
+  const providerFailureComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    providerFailure.client,
+    request,
+    { workspaceProvisioner: provisioner },
+  );
+  assert.equal(providerFailureComposition.status, "READY");
+  const providerFailureResult = await providerFailureComposition.adapter.execute(request);
+  assert.equal(providerFailureResult.status, "WAITING_APPROVAL");
+  assert.equal(providerFailure.calls.includes("consume_file_mutation_approval_grant"), false);
+  failProvisioning = false;
 
   const noGrant = createClient({ grantApproved: false });
   const provisionCallsBeforeDeniedExecution = provisionCalls;
