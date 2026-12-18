@@ -73,6 +73,20 @@ async function main(): Promise<void> {
         assert(rejectedInvalidInput, "Persistent memory creation accepted malformed or unsupported runtime input.");
     }
 
+    let accessorInputExecuted = false;
+    const accessorInput = Object.defineProperty({}, "type", {
+        enumerable: true,
+        get() { accessorInputExecuted = true; return "FACT"; },
+    });
+    let rejectedAccessorInput = false;
+    try { await tenantA.remember(accessorInput as never); }
+    catch (error) {
+        rejectedAccessorInput = error instanceof Error &&
+            error.message === "Memory input cannot contain accessor properties.";
+    }
+    assert(rejectedAccessorInput && !accessorInputExecuted,
+        "Persistent memory creation invoked or accepted a caller-supplied getter.");
+
     const created =
         await tenantA.remember({
             type:
