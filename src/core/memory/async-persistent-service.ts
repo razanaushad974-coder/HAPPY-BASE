@@ -118,14 +118,17 @@ export class AsyncPersistentMemoryService {
     id: string,
     patch: Partial<Pick<HappyMemory, "value" | "confidence" | "expiresAt">>,
   ): Promise<HappyMemory> {
+    // Runtime callers can bypass the TypeScript signature. Validate the
+    // container before reading any patch property so null/array payloads fail
+    // with a deliberate validation error rather than an incidental TypeError.
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new Error("Memory update patch must be an object.");
+    }
     if (patch.value !== undefined &&
       (typeof patch.value !== "string" || !patch.value.trim())) {
       throw new Error("Memory value cannot be empty.");
     }
     if (patch.expiresAt !== undefined) this.assertOptionalTimestamp(patch.expiresAt);
-    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
-      throw new Error("Memory update patch must be an object.");
-    }
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
     // Validate the read before using its data to construct a write. Checking
