@@ -96,4 +96,14 @@ assert.match(genericGuard, /create or replace function public\.happy_update_tena
 assert.match(genericGuard, /create or replace function public\.happy_delete_tenant_record/i);
 assert.equal((genericGuard.match(/MISSION_TASK_WRITE_REQUIRES_ATOMIC_GRAPH_RPC/g) || []).length, 3);
 
+const approvalHarness = readFileSync(
+  "scripts/security/supabase-local-mission-approval-integration.sh",
+  "utf8",
+);
+assert.match(approvalHarness, /REVOKE INSERT \([\s\S]*mission_task_transition_events FROM happy_mission_graph_rpc_owner/i);
+assert.match(approvalHarness, /Mission transition unexpectedly succeeded without audit INSERT privilege/i);
+assert.match(approvalHarness, /Audit failure did not roll back mission\/task versions/i);
+assert.match(approvalHarness, /\[\[ "\$rollback_state" == "3\|2\|1" \]\]/i);
+assert.match(approvalHarness, /GRANT INSERT \([\s\S]*mission_task_transition_events TO happy_mission_graph_rpc_owner/i);
+
 console.log("Atomic mission graph RPC SQL + owner/ACL contract: PASS");
