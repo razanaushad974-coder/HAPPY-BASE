@@ -30,7 +30,7 @@ function mapObservation(value: unknown): ProviderDispatchObservation {
   }
   const row = value as Record<string, unknown>;
   if (row.kind === "ACKNOWLEDGED" && typeof row.provider === "string" &&
-      typeof row.providerRequestId === "string" && "response" in row) {
+      typeof row.providerRequestId === "string" && row.providerRequestId.trim() && "response" in row) {
     return Object.freeze({ kind: "ACKNOWLEDGED", provider: row.provider,
       providerRequestId: row.providerRequestId, response: row.response });
   }
