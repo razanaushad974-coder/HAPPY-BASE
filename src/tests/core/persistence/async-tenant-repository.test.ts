@@ -73,6 +73,21 @@ async function main(): Promise<void> {
     null,
     [],
     new Date(),
+    Object.assign(Object.create({ organizationId: "inherited-org" }), {
+      workspaceId: "ws-a",
+      userId: "user-a",
+    }),
+    new (class {
+      organizationId = "org-a";
+      workspaceId = "ws-a";
+      userId = "user-a";
+    })(),
+    Object.defineProperties({}, {
+      organizationId: { get: () => "org-a", enumerable: true },
+      workspaceId: { value: "ws-a", enumerable: true },
+      userId: { value: "user-a", enumerable: true },
+    }),
+    new Proxy({}, { getPrototypeOf: () => { throw new Error("blocked"); } }),
     { organizationId: 7, workspaceId: "ws-a", userId: "user-a" },
     { organizationId: "org-a", workspaceId: null, userId: "user-a" },
     { organizationId: "org-a", workspaceId: "ws-a", userId: 9 },
