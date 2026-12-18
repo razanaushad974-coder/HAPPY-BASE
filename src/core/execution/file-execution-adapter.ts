@@ -30,10 +30,51 @@ function baseResult(
 function normalizeOperation(
   value: Record<string, unknown>,
 ): WorkspaceFileOperationRequest | null {
-  const action =
-    typeof value.operation === "string"
-      ? value.operation
-      : value.action;
+  const allowedFields = new Set([
+    "operation",
+    "action",
+    "path",
+    "destinationPath",
+    "content",
+    "expectedPreviousContentHash",
+  ]);
+  if (Object.keys(value).some((key) => !allowedFields.has(key))) {
+    return null;
+  }
+
+  const hasField = (key: string): boolean =>
+    Object.prototype.hasOwnProperty.call(value, key);
+
+  // Reject malformed optional fields instead of silently dropping them.
+  // A dropped field can make the operation authorized differ from the
+  // persisted JSON envelope that was approved and digested.
+  for (const key of [
+    "operation",
+    "action",
+    "path",
+    "destinationPath",
+    "content",
+    "expectedPreviousContentHash",
+  ]) {
+    if (hasField(key) && typeof value[key] !== "string") {
+      return null;
+    }
+  }
+
+  // The two historical aliases are accepted individually. If both are
+  // present they must agree; otherwise the persisted envelope has two
+  // competing operation identities and cannot be safely authorized.
+  if (
+    hasField("operation") &&
+    hasField("action") &&
+    value.operation !== value.action
+  ) {
+    return null;
+  }
+
+  const action = hasField("operation")
+    ? value.operation
+    : value.action;
 
   if (
     action !== "READ" &&
@@ -47,26 +88,49 @@ function normalizeOperation(
     return null;
   }
 
-  if (typeof value.path !== "string") {
+  if (typeof value.path !== "string" || !value.path.trim()) {
+    return null;
+  }
+  if (
+    hasField("expectedPreviousContentHash") &&
+    !(value.expectedPreviousContentHash as string).trim()
+  ) {
     return null;
   }
 
   return {
     action,
     path: value.path,
-    destinationPath:
-      typeof value.destinationPath === "string"
-        ? value.destinationPath
-        : undefined,
-    content:
-      typeof value.content === "string"
-        ? value.content
-        : undefined,
+    destinationPath: value.destinationPath as string | undefined,
+    content: value.content as string | undefined,
     expectedPreviousContentHash:
-      typeof value.expectedPreviousContentHash === "string"
-        ? value.expectedPreviousContentHash
-        : undefined,
+      value.expectedPreviousContentHash as string | undefined,
   };
+}
+
+function hasValidOperationShape(
+  operation: WorkspaceFileOperationRequest,
+): boolean {
+  const hasContent = operation.content !== undefined;
+  const hasDestination = operation.destinationPath !== undefined;
+  const hasExpectedHash = operation.expectedPreviousContentHash !== undefined;
+
+  switch (operation.action) {
+    case "CREATE":
+      return hasContent && !hasDestination && !hasExpectedHash;
+    case "MODIFY":
+      return hasContent && !hasDestination;
+    case "COPY":
+    case "MOVE":
+    case "RENAME":
+      return hasDestination && !hasContent && !hasExpectedHash &&
+        operation.path !== operation.destinationPath;
+    case "READ":
+    case "DELETE":
+      return !hasContent && !hasDestination && !hasExpectedHash;
+    default:
+      return false;
+  }
 }
 
 function isSafeRelativeWorkspacePath(value: string): boolean {
@@ -89,6 +153,21 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
     Array.isArray(result.changedFiles) &&
     result.changedFiles.every((path) => typeof path === "string" && isSafeRelativeWorkspacePath(path)) &&
     Array.isArray(result.errors) && result.errors.every((error) => typeof error === "string");
+}
+
+function hasExpectedChangedFiles(
+  result: WorkspaceFileOperationResult,
+  operation: WorkspaceFileOperationRequest,
+): boolean {
+  const expected = operation.action === "READ"
+    ? []
+    : operation.action === "COPY"
+      ? [operation.destinationPath as string]
+      : operation.action === "MOVE" || operation.action === "RENAME"
+        ? [operation.path, operation.destinationPath as string]
+        : [operation.path];
+  return result.changedFiles.length === expected.length &&
+    result.changedFiles.every((path, index) => path === expected[index]);
 }
 
 function extractOperation(
@@ -241,6 +320,26 @@ export class FileExecutionAdapter
       };
     }
 
+    // The persisted request's declared action is part of the authorization
+    // envelope. Never authorize or execute an input operation that differs
+    // from that durable request identity.
+    if (operation.action !== request.action) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation does not match the persisted execution request action.",
+      };
+    }
+
+    // Reject incomplete or contradictory operation fields before looking up
+    // or consuming a one-time grant. This prevents malformed requests from
+    // burning valid approvals and keeps the digest contract unambiguous.
+    if (!hasValidOperationShape(operation)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation fields do not match the selected operation contract.",
+      };
+    }
+
     // Do not let a remote provider weaken the relative-path contract that
     // the local executor enforces itself.
     if (!isSafeRelativeWorkspacePath(operation.path) ||
@@ -294,6 +393,7 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
+          !hasExpectedChangedFiles(candidate, operation) ||
           (operation.action === "READ" && typeof candidate.content !== "string")) {
         return {
           ...baseResult(request, "FAILED", startedAt),
