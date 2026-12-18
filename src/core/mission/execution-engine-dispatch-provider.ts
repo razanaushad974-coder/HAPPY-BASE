@@ -94,7 +94,7 @@ export class ExecutionEngineDispatchProvider
     });
 
     if (claim.status === "COMPLETED") {
-      if (!this.isBoundObservation(claim.observation, providerRequestId)) {
+      if (!this.isBoundObservation(claim.observation, providerRequestId, request.id)) {
         throw new Error("EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
       }
       return claim.observation;
@@ -212,12 +212,24 @@ export class ExecutionEngineDispatchProvider
   private isBoundObservation(
     observation: ProviderDispatchObservation,
     expectedProviderRequestId: string,
+    expectedRequestId?: string,
   ): boolean {
     if (!observation || typeof observation !== "object" ||
         observation.provider !== this.providerId) return false;
     if (observation.kind === "ACKNOWLEDGED") {
+      const response = observation.response;
+      if (!response || typeof response !== "object" || Array.isArray(response)) return false;
+      const result = response as Record<string, unknown>;
       return typeof observation.providerRequestId === "string" &&
-        observation.providerRequestId === expectedProviderRequestId;
+        observation.providerRequestId === expectedProviderRequestId &&
+        typeof result.executionResultId === "string" && !!result.executionResultId.trim() &&
+        typeof result.requestId === "string" && !!result.requestId.trim() &&
+        (expectedRequestId === undefined || result.requestId === expectedRequestId) &&
+        Array.isArray(result.evidenceIds) &&
+        result.evidenceIds.every((id) => typeof id === "string" && !!id.trim()) &&
+        new Set(result.evidenceIds).size === result.evidenceIds.length &&
+        (result.completedAt === null ||
+          (typeof result.completedAt === "string" && Number.isFinite(Date.parse(result.completedAt))));
     }
     return observation.kind === "DEFINITIVE_FAILURE" &&
       typeof observation.providerRequestId === "string" &&
