@@ -37,6 +37,7 @@ export class AsyncPersistentMemoryService {
     if (!input.key.trim()) throw new Error("Memory key cannot be empty.");
     if (!input.value.trim()) throw new Error("Memory value cannot be empty.");
     if (!input.source.trim()) throw new Error("Memory source cannot be empty.");
+    this.assertOptionalTimestamp(input.expiresAt);
 
     const now = new Date().toISOString();
     const memory: HappyMemory = {
@@ -103,9 +104,11 @@ export class AsyncPersistentMemoryService {
     id: string,
     patch: Partial<Pick<HappyMemory, "value" | "confidence" | "expiresAt">>,
   ): Promise<HappyMemory> {
-    if (patch.value !== undefined && !patch.value.trim()) {
+    if (patch.value !== undefined &&
+      (typeof patch.value !== "string" || !patch.value.trim())) {
       throw new Error("Memory value cannot be empty.");
     }
+    if (patch.expiresAt !== undefined) this.assertOptionalTimestamp(patch.expiresAt);
     const existing = await this.repository.get(id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
 
@@ -157,7 +160,10 @@ export class AsyncPersistentMemoryService {
       memory.workspaceId !== this.scopeWorkspaceId ||
       typeof memory.key !== "string" || !memory.key.trim() ||
       typeof memory.value !== "string" || !memory.value.trim() ||
-      typeof memory.source !== "string" || !memory.source.trim()
+      typeof memory.source !== "string" || !memory.source.trim() ||
+      !Number.isFinite(Date.parse(memory.createdAt)) ||
+      !Number.isFinite(Date.parse(memory.updatedAt)) ||
+      (memory.expiresAt !== undefined && !Number.isFinite(Date.parse(memory.expiresAt)))
     ) {
       throw new TenantPersistenceError(
         "INVALID_RECORD_DATA",
@@ -168,6 +174,13 @@ export class AsyncPersistentMemoryService {
 
   // These are immutable values captured from the validated repository scope.
   // Kept private so callers cannot override tenant identity.
+  private assertOptionalTimestamp(value: string | undefined): void {
+    if (value !== undefined &&
+      (typeof value !== "string" || !value.trim() || !Number.isFinite(Date.parse(value)))) {
+      throw new Error("Memory expiry must be a valid timestamp.");
+    }
+  }
+
   private repositoryScopeUserId(): string {
     return this.scopeUserId;
   }
