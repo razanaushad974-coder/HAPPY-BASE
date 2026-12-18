@@ -236,3 +236,17 @@ A fresh GitHub check-run query confirms the current request-scoped FILE adapter 
 The PR #55 replay is an exact-head clean replay of the existing 32-migration chain and its currently configured security extensions. It does not add or validate a canonical FILE grant migration. The FILE lifecycle remains NOT CONNECTED / FAIL CLOSED; no migration 0033 exists on this head. The green legacy FILE transaction fixture is still explicitly legacy-only.
 
 No migration was applied to hosted Supabase, no AWS worker was activated, no deployment was promoted, and neither PR was merged. The next implementation gate remains a canonical migration plus a dedicated PG17 and real local Supabase Auth/PostgREST lifecycle fixture; a documentation update or green existing-chain replay cannot substitute for that evidence.
+
+
+## 14. Strict persisted FILE envelope wrapper validation — 2026-12-18
+
+The request-scoped adapter now rejects unknown keys on the outer persisted FILE input object before selecting a direct operation or the single-item `changes` / `fileChanges` form. This closes a parser gap where an outer wrapper field (for example a caller-selected `workspaceId`) could be ignored by the executor adapter while remaining present in the generic request digest.
+
+- PR #54 implementation commit: `d0bb3d3776ff1bc7e98b677742f9a74bef18b263`.
+- PR #54 regression test commit: `ad6ffb8d8eb05a35e6846f081e28c6dc344c29e1`.
+- PR #55 synchronized implementation commit: `51f07155bd04e044a0fb2fb9da7cf060e5061ee9`.
+- PR #55 synchronized regression test commit: `ce21c01f9b6c543d262a63db3acd59dbc55d90b1`.
+
+The regression case supplies a valid one-item `changes` array plus an unrecognized outer `workspaceId`; it must be rejected before either authorization or executor invocation. The accepted outer-envelope keys are explicitly enumerated and match the adapter's supported direct-operation and one-item-array contract.
+
+At the time of this note, PR #54 exact-head CI, PostgreSQL integration, and AWS worker validation have started but have not completed. PR #55's synchronized branch checks have not yet appeared. No test result is claimed for these new commits. This parser hardening does not implement the canonical FILE grant lifecycle: migration 0033, grant RPCs, canonical JWT lifecycle fixture, persistent tenant workspace provider and production dispatch remain outstanding. FILE remains NOT CONNECTED / FAIL CLOSED.
