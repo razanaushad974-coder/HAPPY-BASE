@@ -143,9 +143,10 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   }
 
   // Provision lazily, only after FileExecutionAdapter has validated the
-  // operation and the mutation authorizer has atomically consumed its grant.
+  // operation and the mutation authorizer has verified the exact grant plus
+  // approver authority, but before its atomic one-shot grant consumption.
   // This prevents unauthorised requests from allocating or mounting tenant
-  // storage merely by constructing an adapter.
+  // storage, while a provider outage does not burn an otherwise valid grant.
   let provisionedWorkspaceExecutor: WorkspaceFileExecutor | null = null;
   const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
     async executeOperation(operation) {
