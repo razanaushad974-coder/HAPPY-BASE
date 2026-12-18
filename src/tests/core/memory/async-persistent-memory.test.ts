@@ -89,6 +89,36 @@ async function main(): Promise<void> {
     }
   }
 
+  let accessorQueryExecuted = false;
+  const accessorQuery = Object.defineProperty({}, "type", {
+    enumerable: true,
+    get() { accessorQueryExecuted = true; return "FACT"; },
+  });
+  let rejectedAccessorQuery = false;
+  try { await owner.search(accessorQuery as never); }
+  catch (error) {
+    rejectedAccessorQuery = error instanceof Error &&
+      error.message === "Memory query cannot contain accessor properties.";
+  }
+  if (!rejectedAccessorQuery || accessorQueryExecuted) {
+    throw new Error("Async memory query invoked or accepted a caller-supplied getter.");
+  }
+
+  let accessorPatchExecuted = false;
+  const accessorPatch = Object.defineProperty({}, "value", {
+    enumerable: true,
+    get() { accessorPatchExecuted = true; return "hostile"; },
+  });
+  let rejectedAccessorPatch = false;
+  try { await owner.update(created.id, accessorPatch as never); }
+  catch (error) {
+    rejectedAccessorPatch = error instanceof Error &&
+      error.message === "Memory update patch cannot contain accessor properties.";
+  }
+  if (!rejectedAccessorPatch || accessorPatchExecuted) {
+    throw new Error("Async memory update invoked or accepted a caller-supplied getter.");
+  }
+
   const created = await owner.remember({
     type: "PREFERENCE",
     scope: "USER",
