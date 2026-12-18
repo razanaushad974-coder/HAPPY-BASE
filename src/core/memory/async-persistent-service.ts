@@ -87,6 +87,7 @@ export class AsyncPersistentMemoryService {
   }
 
   async search(query: MemoryQuery = {}): Promise<HappyMemory[]> {
+    this.assertMemoryQuery(query);
     // User/workspace filters can only narrow the already scoped result set.
     if (
       (query.userId && query.userId !== this.repositoryScopeUserId()) ||
@@ -167,6 +168,39 @@ export class AsyncPersistentMemoryService {
     const rows = await this.repository.list();
     for (const row of rows) this.assertPersistedRecord(row);
     return rows.length;
+  }
+
+  private assertMemoryQuery(query: MemoryQuery): void {
+    if (!query || typeof query !== "object" || Array.isArray(query)) {
+      throw new Error("Memory query must be an object.");
+    }
+    for (const [field, value] of [
+      ["userId", query.userId],
+      ["workspaceId", query.workspaceId],
+      ["projectId", query.projectId],
+      ["missionId", query.missionId],
+      ["taskId", query.taskId],
+      ["key", query.key],
+    ] as const) {
+      if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+        throw new Error(`Memory query ${field} must be a non-empty string.`);
+      }
+    }
+    if (query.text !== undefined && typeof query.text !== "string") {
+      throw new Error("Memory query text must be a string.");
+    }
+    if (query.type !== undefined &&
+      !["FACT", "PREFERENCE", "EPISODIC", "PROJECT", "MISSION", "TASK", "DECISION", "INSTRUCTION"].includes(query.type)) {
+      throw new Error("Memory query type is invalid.");
+    }
+    if (query.scope !== undefined &&
+      !["USER", "WORKSPACE", "PROJECT", "MISSION", "TASK", "SESSION"].includes(query.scope)) {
+      throw new Error("Memory query scope is invalid.");
+    }
+    if (query.limit !== undefined &&
+      (!Number.isSafeInteger(query.limit) || query.limit < 0 || query.limit > 1000)) {
+      throw new Error("Memory query limit must be an integer between 0 and 1000.");
+    }
   }
 
   /**
