@@ -903,8 +903,8 @@ BEGIN
      OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','UPDATE')
      OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.file_mutation_approval_events','DELETE')
      OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','input','UPDATE')
-     OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','status','DELETE')
-     OR has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.organizations','status','DELETE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','DELETE')
+     OR has_table_privilege('happy_file_grant_lifecycle_rpc_owner','private.organizations','DELETE')
      OR NOT has_column_privilege('happy_file_grant_lifecycle_rpc_owner','private.execution_requests','status','UPDATE') THEN
     RAISE EXCEPTION 'FILE lifecycle owner has unexpected request/identity privileges';
   END IF;
