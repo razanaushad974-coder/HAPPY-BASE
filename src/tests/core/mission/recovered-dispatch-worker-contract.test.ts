@@ -64,7 +64,7 @@ const candidate = Object.freeze({
   fencingToken: 9,
   attemptEpoch: 1,
   attemptExpiresAt: new Date((now - 10) * 1000).toISOString(),
-  idempotencyKey: "happy-dispatch:v1:recovery-test",
+  idempotencyKey: "happy-dispatch:v1:" + "c".repeat(64),
   payloadDigest: "sha256:" + "b".repeat(64),
   request: Object.freeze({
     id: "request-1",
@@ -228,6 +228,48 @@ async function run() {
   });
   assert(cyclicRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
     "cyclic persisted execution input must be rejected before recovery or provider execution");
+
+  let malformedCandidateRecoveryCalls = 0;
+  let malformedCandidateProviderCalls = 0;
+  for (const [label, override] of [
+    ["invalid idempotency key", { idempotencyKey: "not-a-real-key" }],
+    ["missing request identity", { request: { ...candidate.request, id: " " } }],
+  ] as const) {
+    const malformed = { ...candidate, ...override };
+    const denied = await runNextRecoveredDispatch({
+      broker: {
+        ...broker,
+        async listRecoverableDispatches() { return [malformed] as never; },
+        async recoverDispatchAttempt() {
+          malformedCandidateRecoveryCalls += 1;
+          return { status: "RECOVERED" as const, fence, capability };
+        },
+      },
+      tenantScope, leaseMilliseconds: 30_000, identityProvider,
+      provider: {
+        ...provider,
+        async dispatch() {
+          malformedCandidateProviderCalls += 1;
+          return { kind: "ACKNOWLEDGED" as const, provider: "provider-1",
+            providerRequestId: "should-not-run", response: {} };
+        },
+      },
+      now: () => now * 1000,
+    });
+    assert(denied.status === "RECOVERY_CLAIM_FAILED",
+      `malformed recovery candidate (${label}) must fail closed`);
+  }
+  assert(malformedCandidateRecoveryCalls === 0 && malformedCandidateProviderCalls === 0,
+    "invalid idempotency keys and request identities must be rejected before RPC/provider effects");
+
+  const symbolCandidate = { ...candidate, [Symbol("hidden")]: "untrusted" };
+  const symbolCandidateResult = await runNextRecoveredDispatch({
+    broker: { ...broker, async listRecoverableDispatches() { return [symbolCandidate] as never; } },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(symbolCandidateResult.status === "RECOVERY_DISCOVERY_FAILED" && getProviderCalls() === 0,
+    "symbol-keyed recovery metadata must be rejected before it can cross the broker boundary");
 
   const result = await runNextRecoveredDispatch({
     broker,
