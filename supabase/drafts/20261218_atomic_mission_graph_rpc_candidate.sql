@@ -640,6 +640,12 @@ create index if not exists mission_task_transition_events_scope_idx
   on private.mission_task_transition_events
     (organization_id, workspace_id, user_id, mission_id, occurred_at, event_id);
 
+-- A task version can produce at most one transition event in a tenant mission.
+-- This is a second idempotency boundary in addition to the row-version CAS.
+create unique index if not exists mission_task_transition_events_version_uidx
+  on private.mission_task_transition_events
+    (organization_id, workspace_id, mission_id, task_id, task_version_after);
+
 alter table private.mission_task_transition_events enable row level security;
 revoke all on private.mission_task_transition_events
   from public, anon, authenticated, service_role;
