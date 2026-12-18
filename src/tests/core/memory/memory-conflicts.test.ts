@@ -37,6 +37,11 @@ function main(): void {
   assert(conflicts[0].candidates.some((candidate) => candidate.id === "old"), "Older conflicting candidate was lost.");
   assert(!conflicts[0].candidates.some((candidate) => candidate.id === "expired"), "Expired memory must not participate.");
   assert(!conflicts.some((conflict) => conflict.projectId === "project-2"), "Different project bindings must not conflict.");
+  const tenantSeparatedConflicts = findMemoryConflicts([
+    memory({ id: "tenant-a-old", key: "tenant-setting", value: "one", userId: "user-a", workspaceId: "workspace-a" }),
+    memory({ id: "tenant-b-new", key: "tenant-setting", value: "two", userId: "user-b", workspaceId: "workspace-b", updatedAt: "2026-12-18T00:00:00.000Z" }),
+  ]);
+  assert(tenantSeparatedConflicts.length === 0, "Different tenant identities must never be grouped into one conflict.");
 
   const duplicates = findMemoryDuplicates([
     memory({ id: "copy-a", key: "release-channel", value: "staging" }),
@@ -47,6 +52,17 @@ function main(): void {
   ], Date.parse("2026-12-18T00:00:00.000Z"));
   assert(duplicates.length === 1, "Only identical scoped memory copies should be reported as duplicates.");
   assert(duplicates[0].memoryIds.join(",") === "copy-a,copy-b", "Duplicate detector must preserve exact matching record IDs.");
+  const tenantSeparatedDuplicates = findMemoryDuplicates([
+    memory({ id: "user-a-copy", key: "same", value: "same", userId: "user-a", workspaceId: "workspace-a" }),
+    memory({ id: "user-b-copy", key: "same", value: "same", userId: "user-b", workspaceId: "workspace-b" }),
+  ]);
+  assert(tenantSeparatedDuplicates.length === 0, "Different tenant identities must never be grouped as duplicates.");
+
+  const stableOrdering = findMemoryConflicts([
+    memory({ id: "invalid-date", key: "sort-key", value: "a", updatedAt: "not-a-date" }),
+    memory({ id: "valid-date", key: "sort-key", value: "b", updatedAt: "2026-12-18T00:00:00.000Z" }),
+  ]);
+  assert(stableOrdering[0].candidates[0].id === "valid-date", "Invalid timestamps must not destabilize candidate ordering.");
   console.log("Scoped memory conflict and duplicate detection: PASS");
 }
 
