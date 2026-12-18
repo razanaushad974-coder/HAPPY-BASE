@@ -144,6 +144,7 @@ async function main(): Promise<void> {
   }
 
   const verificationRequestId = `verification-${rootTaskId}`;
+  const verificationResultId = `verification-result-${verificationRequestId}`;
   const evidenceId = `evidence-${rootTaskId}`;
   if (rootTask.verificationRequired) {
     await persistence.transaction(scope, async (tx) => {
@@ -169,8 +170,10 @@ async function main(): Promise<void> {
         capturedAt: new Date().toISOString(),
         isPrimary: true,
       });
-      await tx.create(scope, "VERIFICATION", verificationRequestId, {
-        id: `verification-result-${verificationRequestId}`,
+      // AsyncVerificationService stores result rows by their generated result ID,
+      // not by the request ID. Mission completion must resolve the request binding.
+      await tx.create(scope, "VERIFICATION", verificationResultId, {
+        id: verificationResultId,
         requestId: verificationRequestId,
         status: "PASSED",
         confidence: "HIGH",
