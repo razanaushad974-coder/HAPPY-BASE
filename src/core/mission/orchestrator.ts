@@ -445,7 +445,9 @@ export class MissionOrchestrator {
           !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
           verification.data.status !== "PASSED" ||
           !Array.isArray(verification.data.evidenceIds) ||
-          verification.data.evidenceIds.length === 0) {
+          verification.data.evidenceIds.length === 0 ||
+          verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+          new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
       }
       const evidence = await Promise.all(
@@ -577,7 +579,9 @@ export class MissionOrchestrator {
             !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
             verification.data.status !== "PASSED" ||
             !Array.isArray(verification.data.evidenceIds) ||
-            verification.data.evidenceIds.length === 0) {
+            verification.data.evidenceIds.length === 0 ||
+            verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+            new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
         }
         const evidence = await Promise.all(
