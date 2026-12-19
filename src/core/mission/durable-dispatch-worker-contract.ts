@@ -682,7 +682,9 @@ export async function dispatchClaimedOutboxItem(
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
       (observation as { provider: string }).provider === provider.providerId &&
-      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&\n      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&\n      typeof (observation as { code?: unknown }).code === "string" &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
+      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&
+      typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
       !!(observation as { message: string }).message.trim()
