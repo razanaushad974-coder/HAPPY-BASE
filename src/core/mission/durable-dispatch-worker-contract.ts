@@ -1054,12 +1054,16 @@ export async function runNextRecoveredDispatch(input: {
       Math.max(1_000, heartbeatInterval * 2),
     );
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    const heartbeatOperation = input.broker.heartbeatRecoveredDispatchAttempt!({
-      tenantScope: input.tenantScope,
-      fence,
-      capability,
-      leaseMilliseconds: input.leaseMilliseconds,
-    });
+    // Defer invocation into the promise chain so both synchronous adapter
+    // throws and asynchronous RPC rejections follow the same fail-closed path.
+    const heartbeatOperation = Promise.resolve().then(() =>
+      input.broker.heartbeatRecoveredDispatchAttempt!({
+        tenantScope: input.tenantScope,
+        fence,
+        capability,
+        leaseMilliseconds: input.leaseMilliseconds,
+      }),
+    );
     const heartbeatTimeout = new Promise<never>((_resolve, reject) => {
       timeoutHandle = setTimeout(
         () => reject(new Error("RECOVERED_ATTEMPT_HEARTBEAT_TIMEOUT")),
