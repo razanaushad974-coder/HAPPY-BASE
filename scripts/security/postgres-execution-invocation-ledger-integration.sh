@@ -314,8 +314,8 @@ end
 $conflict$;
 SQL
 
-# Failure observations may omit providerRequestId; they still become durable
-# COMPLETED outcomes and must never be replayed.
+# Definitive failure observations remain bound to the provider request; they
+# become durable COMPLETED outcomes and must never be replayed.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_dispatch;
 select claim_token as failure_claim_token
@@ -334,7 +334,7 @@ select private.happy_worker_complete_execution_invocation(
   '30000000-0000-4000-8000-000000000003',
   '80000000-0000-4000-8000-000000000009',
   'key-2','sha256:'||repeat('b',64), :'failure_claim_token'::uuid,
-  '{"provider":"fixture","kind":"DEFINITIVE_FAILURE","error":"provider rejected request"}'::jsonb
+  '{"provider":"fixture","providerRequestId":"provider-2","kind":"DEFINITIVE_FAILURE","code":"PROVIDER_REJECTED","message":"provider rejected request"}'::jsonb
 );
 SQL
 
