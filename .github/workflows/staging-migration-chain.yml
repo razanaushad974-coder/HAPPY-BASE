@@ -24,6 +24,7 @@ on:
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
+      - docs/canonical-file-grant-lifecycle-reconciliation
       - agent/happy-completion-hardening-20261204
     paths:
       - "supabase/config.toml"
