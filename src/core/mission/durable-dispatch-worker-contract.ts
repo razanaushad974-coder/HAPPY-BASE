@@ -852,6 +852,7 @@ function readOwnDataArray(value: unknown): unknown[] | null {
 export type DurableRecoveryPollResult =
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
   | { readonly status: "RECOVERY_CONFIGURATION_INVALID" }
+  | { readonly status: "RECOVERY_BUSY"; readonly outboxId: string }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
@@ -926,9 +927,15 @@ export async function runNextRecoveredDispatch(input: {
   const candidateRow = normalizedRows.find((item) => item?.status === "RECOVERY_CANDIDATE");
   if (!candidateRow) {
     const reconciliation = normalizedRows.find((item) => item?.status === "RECONCILIATION_REQUIRED");
-    return reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()
-      ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
-      : { status: "NO_RECOVERABLE_DISPATCH" };
+    if (reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()) {
+      return { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId };
+    }
+    const busy = normalizedRows.find((item) => item?.status === "BUSY");
+    if (busy && typeof busy.outboxId === "string" && busy.outboxId.trim()) {
+      // A live competing recovery attempt is not an empty queue.
+      return { status: "RECOVERY_BUSY", outboxId: busy.outboxId };
+    }
+    return { status: "NO_RECOVERABLE_DISPATCH" };
   }
   const requestValue = copyJsonSafeValue(candidateRow.request);
   if (requestValue === INVALID_JSON_SAFE_VALUE || !requestValue ||
