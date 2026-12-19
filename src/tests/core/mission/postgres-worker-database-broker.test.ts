@@ -1,5 +1,6 @@
 import type { PgQueryable } from "../../../core/persistence/adapters/postgres-tenant-adapter";
 import { PostgresWorkerDatabaseBroker } from "../../../core/mission/postgres-worker-database-broker";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -9,6 +10,9 @@ const calls: Array<{ sql: string; values: readonly unknown[] }> = [];
 let transactionCount = 0;
 let noPendingDispatch = false;
 let recoveryPayloadOverride: unknown | undefined;
+let recoveryPayloadDigestOverride: string | undefined;
+const validRecoveryPayload = { id: "request-1", missionId: "mission-1", taskId: "task-1", capability: "FILE", action: "READ", input: { path: "report.txt" }, requiresApproval: true, approved: true, risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z" };
+const validRecoveryPayloadDigest = createExecutionPayloadDigest(validRecoveryPayload as never);
 
 const outboxRow = {
   outbox_id: "outbox-1",
@@ -78,13 +82,8 @@ const session = {
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
             lease_id: "lease-1", fencing_token: "4",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
-            idempotency_key: "idem-1", payload_digest: "sha256:" + "a".repeat(64),
-            payload: recoveryPayloadOverride ?? {
-              id: "request-1", missionId: "mission-1", taskId: "task-1",
-              capability: "FILE", action: "READ", input: { path: "report.txt" },
-              requiresApproval: true, approved: true, risk: "HIGH",
-              createdAt: "2026-11-22T00:00:00.000Z",
-            },
+            idempotency_key: "idem-1", payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
+            payload: recoveryPayloadOverride ?? validRecoveryPayload,
           }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
           rows = [{
@@ -262,6 +261,17 @@ async function run() {
   assert(foreignRecoveryTaskRejected,
     "PostgreSQL recovery mapper must reject a persisted request bound to another task");
   recoveryPayloadOverride = undefined;
+
+  recoveryPayloadDigestOverride = "sha256:" + "d".repeat(64);
+  let recoveryDigestMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryDigestMismatchRejected = true;
+  }
+  assert(recoveryDigestMismatchRejected,
+    "PostgreSQL recovery mapper must reject a payload whose canonical digest differs from the persisted digest");
+  recoveryPayloadDigestOverride = undefined;
 
   let postgresPayloadGetterInvoked = false;
   const hostilePostgresInput = Object.defineProperty({}, "path", {
