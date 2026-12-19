@@ -40,6 +40,7 @@ returns table (
   action text,
   lease_id uuid,
   fencing_token bigint,
+  attempt integer,
   attempt_epoch bigint,
   attempt_expires_at timestamptz,
   idempotency_key text,
@@ -79,6 +80,7 @@ begin
     o.action,
     o.lease_id,
     o.fencing_token,
+    o.attempt,
     a.epoch,
     a.expires_at,
     case when a.outbox_id is not null and a.provider_started_at is null
