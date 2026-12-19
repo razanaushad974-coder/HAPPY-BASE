@@ -12,6 +12,8 @@ let noPendingDispatch = false;
 let recoveryPayloadOverride: unknown | undefined;
 let recoveryPayloadDigestOverride: string | undefined;
 let recoveryIdempotencyKeyOverride: string | undefined;
+let recoveryCapabilityOverride: string | undefined;
+let recoveryActionOverride: string | undefined;
 const validRecoveryPayload = { id: "request-1", missionId: "mission-1", taskId: "task-1", capability: "FILE", action: "READ", input: { path: "report.txt" }, requiresApproval: true, approved: true, risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z" };
 const validRecoveryPayloadDigest = createExecutionPayloadDigest(validRecoveryPayload as never);
 
@@ -80,6 +82,7 @@ const session = {
         } else if (sql.includes("happy_worker_list_dispatch_recovery_candidates(")) {
           rows = [{
             candidate_status: "RECOVERY_CANDIDATE", outbox_id: "outbox-1",
+            capability: recoveryCapabilityOverride ?? "FILE", action: recoveryActionOverride ?? "READ",
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
             lease_id: "lease-1", fencing_token: "4",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
@@ -284,6 +287,28 @@ async function run() {
   assert(malformedRecoveryKeyRejected,
     "PostgreSQL recovery mapper must reject malformed persisted idempotency keys");
   recoveryIdempotencyKeyOverride = undefined;
+
+  recoveryCapabilityOverride = "DATABASE";
+  let recoveryCapabilityMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryCapabilityMismatchRejected = true;
+  }
+  assert(recoveryCapabilityMismatchRejected,
+    "PostgreSQL recovery mapper must reject a candidate capability that differs from its persisted request");
+  recoveryCapabilityOverride = undefined;
+
+  recoveryActionOverride = "WRITE";
+  let recoveryActionMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryActionMismatchRejected = true;
+  }
+  assert(recoveryActionMismatchRejected,
+    "PostgreSQL recovery mapper must reject a candidate action that differs from its persisted request");
+  recoveryActionOverride = undefined;
 
   let postgresPayloadGetterInvoked = false;
   const hostilePostgresInput = Object.defineProperty({}, "path", {
