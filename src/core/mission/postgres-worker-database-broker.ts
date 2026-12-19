@@ -612,6 +612,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         }
         const request = mapApprovedExecutionRequest(row.payload, missionId, taskId);
         if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId ||
+            request.capability !== row.capability || request.action !== row.action ||
             createExecutionPayloadDigest(request) !== row.payload_digest) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
