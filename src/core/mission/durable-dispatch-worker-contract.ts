@@ -851,6 +851,7 @@ function readOwnDataArray(value: unknown): unknown[] | null {
 
 export type DurableRecoveryPollResult =
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
+  | { readonly status: "RECOVERY_CONFIGURATION_INVALID" }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
@@ -900,7 +901,9 @@ export async function runNextRecoveredDispatch(input: {
       typeof input.broker.markRecoveredProviderStartIntent !== "function" ||
       typeof input.broker.heartbeatRecoveredDispatchAttempt !== "function" ||
       typeof input.broker.recordRecoveredDispatchOutcome !== "function") {
-    return { status: "NO_RECOVERABLE_DISPATCH" };
+    // Invalid worker configuration is an operational fault, never an empty queue.
+    // Keep it distinct so polling/monitoring cannot report false idleness.
+    return { status: "RECOVERY_CONFIGURATION_INVALID" };
   }
 
   let candidates: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>;
