@@ -141,6 +141,14 @@ async function run() {
     "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
     "recordRecoveredDispatchOutcome">;
 
+  const invalidConfiguration = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 4_999, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(invalidConfiguration.status === "RECOVERY_CONFIGURATION_INVALID" &&
+    getProviderCalls() === 0 && getOutcomes() === 0,
+    "invalid recovery lease configuration must be observable as a configuration fault, not a falsely empty recovery queue");
+
   let hostileRecoveryRpcCalls = 0;
   const hostileCandidate = Object.defineProperty({}, "status", {
     enumerable: true,
