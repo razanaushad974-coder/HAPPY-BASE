@@ -20,6 +20,14 @@ assert.match(sql, /a\\.provider_started_at is not null or a\\.outcome_status is 
 assert.match(sql, /a\\.expires_at <= clock_timestamp\\(\\)[\\s\\S]*'RECOVERY_CANDIDATE'/i);
 assert.match(sql, /r\\.approval_status = 'APPROVED'/i);
 assert.match(sql, /r\\.required_approval_role = 'FOUNDER'/i);
+const discoveryWhere = sql.slice(sql.indexOf("  where o.organization_id"), sql.indexOf("  order by o.updated_at"));
+assert.ok(discoveryWhere.length > 0, "recovery discovery WHERE clause must exist");
+assert.doesNotMatch(
+  discoveryWhere,
+  /and\\s*\\(\\s*a\\.outbox_id is null[\\s\\S]*a\\.expires_at <= clock_timestamp\\(\\)\\s*\\)/i,
+  "discovery must not filter out live attempt rows before classifying them as BUSY",
+);
+assert.match(sql, /else 'BUSY'/i, "live unstarted recovery attempts must be surfaced as BUSY");
 assert.match(sql, /order by o\\.updated_at asc, o\\.outbox_id asc[\\s\\S]*limit p_limit/i);
 assert.match(sql, /o\\.lease_id,[\\s\\S]*o\\.fencing_token/i);
 assert.match(sql, /then o\\.idempotency_key end,[\\s\\S]*then o\\.payload_digest end,[\\s\\S]*then o\\.payload end/i);
