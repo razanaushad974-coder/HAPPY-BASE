@@ -604,7 +604,8 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         if (status !== "RECOVERY_CANDIDATE") {
           return Object.freeze({ status, outboxId, missionId, taskId, executionRequestId, attemptEpoch, attemptExpiresAt });
         }
-        if (!row.idempotency_key || !row.payload_digest || !row.payload ||
+        if (!row.idempotency_key || !/^happy-dispatch:v1:[0-9a-f]{64}$/.test(row.idempotency_key) ||
+            !row.payload_digest || !row.payload ||
             typeof row.payload_digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(row.payload_digest) ||
             !row.lease_id || !row.fencing_token || attemptEpoch === null || attemptExpiresAt === null) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
