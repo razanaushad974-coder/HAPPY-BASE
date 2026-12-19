@@ -984,6 +984,7 @@ export async function runNextRecoveredDispatch(input: {
       candidate.request.requiresApproval !== true ||
       candidate.request.approved !== true ||
       candidate.request.risk !== "HIGH" ||
+      candidate.payloadDigest !== createExecutionPayloadDigest(candidate.request as ExecutionRequest) ||
       typeof candidate.request.createdAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.request.createdAt)) ||
       !("input" in candidate.request)) {
