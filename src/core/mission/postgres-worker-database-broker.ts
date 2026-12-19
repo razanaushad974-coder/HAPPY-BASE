@@ -574,6 +574,8 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         mission_id: string;
         task_id: string;
         execution_request_id: string;
+        capability: string;
+        action: string;
         lease_id: string;
         fencing_token: number | string;
         attempt_epoch: number | string | null;
