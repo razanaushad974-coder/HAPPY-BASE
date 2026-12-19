@@ -1,6 +1,6 @@
 import type { PgQueryable } from "../persistence/adapters/postgres-tenant-adapter";
 import type { ExecutionRequest } from "../execution/types";
-import { createExecutionPayloadDigest } from "./durable-scheduler-contract";
+import { createExecutionIdempotencyKeyForBinding, createExecutionPayloadDigest } from "./durable-scheduler-contract";
 import type {
   DispatchAttemptFence,
   DispatchAttemptClaimResult,
@@ -578,6 +578,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         action: string;
         lease_id: string;
         fencing_token: number | string;
+        attempt: number | string;
         attempt_epoch: number | string | null;
         attempt_expires_at: string | Date | null;
         idempotency_key: string | null;
@@ -615,7 +616,11 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         const request = mapApprovedExecutionRequest(row.payload, missionId, taskId);
         if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId ||
             request.capability !== row.capability || request.action !== row.action ||
-            createExecutionPayloadDigest(request) !== row.payload_digest) {
+            createExecutionPayloadDigest(request) !== row.payload_digest ||
+            createExecutionIdempotencyKeyForBinding(
+              { organizationId: input.tenantScope.organizationId, workspaceId: input.tenantScope.workspaceId, userId: input.tenantScope.userId },
+              missionId, taskId, positiveInteger(integer(row.attempt, "attempt"), "attempt"), request,
+            ) !== row.idempotency_key) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
         return Object.freeze({
