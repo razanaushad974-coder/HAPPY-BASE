@@ -1,5 +1,6 @@
 import type { PgQueryable } from "../persistence/adapters/postgres-tenant-adapter";
 import type { ExecutionRequest } from "../execution/types";
+import { createExecutionPayloadDigest } from "./durable-scheduler-contract";
 import type {
   DispatchAttemptFence,
   DispatchAttemptClaimResult,
@@ -609,7 +610,8 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
         const request = mapApprovedExecutionRequest(row.payload, missionId, taskId);
-        if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId) {
+        if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId ||
+            createExecutionPayloadDigest(request) !== row.payload_digest) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
         return Object.freeze({
