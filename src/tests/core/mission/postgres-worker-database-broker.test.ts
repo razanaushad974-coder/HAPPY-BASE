@@ -11,6 +11,7 @@ let transactionCount = 0;
 let noPendingDispatch = false;
 let recoveryPayloadOverride: unknown | undefined;
 let recoveryPayloadDigestOverride: string | undefined;
+let recoveryIdempotencyKeyOverride: string | undefined;
 const validRecoveryPayload = { id: "request-1", missionId: "mission-1", taskId: "task-1", capability: "FILE", action: "READ", input: { path: "report.txt" }, requiresApproval: true, approved: true, risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z" };
 const validRecoveryPayloadDigest = createExecutionPayloadDigest(validRecoveryPayload as never);
 
@@ -82,7 +83,7 @@ const session = {
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
             lease_id: "lease-1", fencing_token: "4",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
-            idempotency_key: "idem-1", payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
+            idempotency_key: recoveryIdempotencyKeyOverride ?? ("happy-dispatch:v1:" + "b".repeat(64)), payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
             payload: recoveryPayloadOverride ?? validRecoveryPayload,
           }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
@@ -272,6 +273,17 @@ async function run() {
   assert(recoveryDigestMismatchRejected,
     "PostgreSQL recovery mapper must reject a payload whose canonical digest differs from the persisted digest");
   recoveryPayloadDigestOverride = undefined;
+
+  recoveryIdempotencyKeyOverride = "not-a-canonical-idempotency-key";
+  let malformedRecoveryKeyRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    malformedRecoveryKeyRejected = true;
+  }
+  assert(malformedRecoveryKeyRejected,
+    "PostgreSQL recovery mapper must reject malformed persisted idempotency keys");
+  recoveryIdempotencyKeyOverride = undefined;
 
   let postgresPayloadGetterInvoked = false;
   const hostilePostgresInput = Object.defineProperty({}, "path", {
