@@ -149,6 +149,27 @@ async function run() {
     getProviderCalls() === 0 && getOutcomes() === 0,
     "invalid recovery lease configuration must be observable as a configuration fault, not a falsely empty recovery queue");
 
+  const busyCandidate = Object.freeze({
+    status: "BUSY" as const,
+    outboxId: "outbox-busy",
+    missionId: "mission-busy",
+    taskId: "task-busy",
+    executionRequestId: "request-busy",
+    attemptEpoch: 3,
+    attemptExpiresAt: new Date((now + 30) * 1000).toISOString(),
+  });
+  const busyResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [busyCandidate]; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(busyResult.status === "RECOVERY_BUSY" && busyResult.outboxId === "outbox-busy" &&
+    getProviderCalls() === 0 && getOutcomes() === 0,
+    "a live competing recovery attempt must be reported as busy, not as an empty recovery queue");
+
   let hostileRecoveryRpcCalls = 0;
   const hostileCandidate = Object.defineProperty({}, "status", {
     enumerable: true,
