@@ -181,6 +181,39 @@ async function main(): Promise<void> {
   assert(mismatchedObservationRejected,
     "ledger accepted a completed observation bound to another provider request");
 
+  const unboundFailureSessions = {
+    async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
+      const client = {
+        async query() {
+          return { rows: [{
+            claim_status: "COMPLETED",
+            provider_request_id: "happy-execution:requested-key",
+            observation: {
+              kind: "DEFINITIVE_FAILURE",
+              provider: "happy-execution-engine:v1",
+              code: "BLOCKED",
+              message: "provider rejected the request",
+            },
+          }] };
+        },
+      };
+      return operation(client as never);
+    },
+  } as unknown as WorkerDatabaseSessionProvider;
+  const unboundFailureLedger = new PostgresExecutionInvocationLedger(unboundFailureSessions, scope);
+  let unboundFailureRejected = false;
+  try {
+    await unboundFailureLedger.lookup({
+      idempotencyKey: "requested-key",
+      providerRequestId: "happy-execution:requested-key",
+    });
+  } catch (error) {
+    unboundFailureRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_OBSERVATION";
+  }
+  assert(unboundFailureRejected,
+    "ledger accepted a definitive failure without its provider request identity");
+
 
   const mismatchedClaimSessions = {
     async withTransaction<T>(operation: (client: never) => Promise<T>): Promise<T> {
