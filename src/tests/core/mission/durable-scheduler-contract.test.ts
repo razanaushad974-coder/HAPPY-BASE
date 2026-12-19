@@ -1,5 +1,5 @@
 import type { ExecutionRequest } from "../../../core/execution/types";
-import { assertCurrentMissionTaskLease, assertExecutionDispatchBinding, createExecutionIdempotencyKey, createExecutionPayloadDigest, MissionLeaseContractError, type MissionTaskLease } from "../../../core/mission/durable-scheduler-contract";
+import { assertCurrentMissionTaskLease, assertExecutionDispatchBinding, createExecutionIdempotencyKey, createExecutionIdempotencyKeyForBinding, createExecutionPayloadDigest, MissionLeaseContractError, type MissionTaskLease } from "../../../core/mission/durable-scheduler-contract";
 
 const lease: MissionTaskLease = {
   id: "lease-1",
@@ -28,6 +28,19 @@ const request: ExecutionRequest = {
   input: { resource: "example" }, requiresApproval: false, approved: false, risk: "LOW",
   createdAt: "2026-11-21T11:59:00.000Z",
 };
+const recoveredBindingKey = createExecutionIdempotencyKeyForBinding(
+  lease.scope, lease.missionId, lease.taskId, lease.attempt, request,
+);
+if (recoveredBindingKey !== createExecutionIdempotencyKey(lease, request)) {
+  throw new Error("Recovery idempotency binding helper diverged from the canonical lease helper.");
+}
+expectCode(() => createExecutionIdempotencyKeyForBinding(
+  lease.scope, lease.missionId, lease.taskId, lease.attempt + 1, request,
+), "DISPATCH_BINDING_MISMATCH");
+expectCode(() => createExecutionIdempotencyKeyForBinding(
+  { ...lease.scope, userId: "other-user" }, lease.missionId, lease.taskId, lease.attempt, request,
+), "DISPATCH_BINDING_MISMATCH");
+
 const intent = {
   id: "outbox-1", idempotencyKey: createExecutionIdempotencyKey(lease, request),
   executionRequestId: request.id, payloadDigest: createExecutionPayloadDigest(request), scope: lease.scope,
