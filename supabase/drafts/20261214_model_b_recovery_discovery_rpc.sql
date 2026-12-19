@@ -132,12 +132,10 @@ begin
     and r.decided_by is not null
     and r.decided_by not in (r.requester_user_id, r.executor_user_id)
     and r.decided_at is not null
-    and (
-      a.outbox_id is null
-      or a.provider_started_at is not null
-      or a.outcome_status is not null
-      or a.expires_at <= clock_timestamp()
-    )
+    -- Return every eligible dispatched row so the CASE expression above can
+    -- distinguish expired candidates, live BUSY attempts, and reconciliation
+    -- states. Filtering to expired/terminal attempts here would hide BUSY rows
+    -- and make the worker report a falsely empty recovery queue.
   order by o.updated_at asc, o.outbox_id asc
   limit p_limit;
 end;
