@@ -8,6 +8,7 @@ import {
   type VerifiedWorkerCredentialClaims,
 } from "../../../core/mission/trusted-worker-identity";
 import type { WorkerDatabaseBroker, WorkerTenantScope } from "../../../core/mission/worker-database-broker";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 import type { DispatchAttemptFence } from "../../../core/mission/dispatch-attempt-runtime-gate";
 
 const now = 1_800_000_000;
@@ -54,6 +55,18 @@ const capability = Object.freeze({
   token: "a".repeat(64),
   expiresAt: new Date((now + 300) * 1000).toISOString(),
 });
+const recoveredRequest = Object.freeze({
+  id: "request-1",
+  missionId: "mission-1",
+  taskId: "task-1",
+  capability: "API" as const,
+  action: "POST",
+  input: Object.freeze({ path: "/resource" }),
+  requiresApproval: true as const,
+  approved: true as const,
+  risk: "HIGH" as const,
+  createdAt: new Date((now - 100) * 1000).toISOString(),
+});
 const candidate = Object.freeze({
   status: "RECOVERY_CANDIDATE" as const,
   outboxId: "outbox-1",
@@ -65,19 +78,8 @@ const candidate = Object.freeze({
   attemptEpoch: 1,
   attemptExpiresAt: new Date((now - 10) * 1000).toISOString(),
   idempotencyKey: "happy-dispatch:v1:" + "c".repeat(64),
-  payloadDigest: "sha256:" + "b".repeat(64),
-  request: Object.freeze({
-    id: "request-1",
-    missionId: "mission-1",
-    taskId: "task-1",
-    capability: "API" as const,
-    action: "POST",
-    input: Object.freeze({ path: "/resource" }),
-    requiresApproval: true as const,
-    approved: true as const,
-    risk: "HIGH" as const,
-    createdAt: new Date((now - 100) * 1000).toISOString(),
-  }),
+  payloadDigest: createExecutionPayloadDigest(recoveredRequest as never),
+  request: recoveredRequest,
 });
 
 async function run() {
@@ -233,6 +235,7 @@ async function run() {
   let malformedCandidateProviderCalls = 0;
   for (const [label, override] of [
     ["invalid idempotency key", { idempotencyKey: "not-a-real-key" }],
+    ["mismatched payload digest", { payloadDigest: "sha256:" + "d".repeat(64) }],
     ["missing request identity", { request: { ...candidate.request, id: " " } }],
   ] as const) {
     const malformed = { ...candidate, ...override };
