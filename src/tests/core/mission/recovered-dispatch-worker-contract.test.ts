@@ -665,6 +665,50 @@ async function run() {
     heartbeatFailureOutcome === "AMBIGUOUS",
     "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement" + `: ${JSON.stringify({ result: heartbeatFailure, heartbeatFailureCalls, heartbeatFailureProviderCalls, heartbeatFailureOutcome })}`);
 
+  let synchronousHeartbeatFailureCalls = 0;
+  let synchronousHeartbeatFailureProviderCalls = 0;
+  let synchronousHeartbeatFailureOutcome: string | undefined;
+  const synchronousHeartbeatFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      heartbeatRecoveredDispatchAttempt() {
+        synchronousHeartbeatFailureCalls += 1;
+        throw new Error("SYNCHRONOUS_HEARTBEAT_ADAPTER_FAILURE");
+      },
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        synchronousHeartbeatFailureOutcome = input.status;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 2_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        synchronousHeartbeatFailureProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "provider-1",
+          providerRequestId: "synchronous-heartbeat-failure-request",
+          response: { ok: true },
+        };
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(synchronousHeartbeatFailure.status === "PROCESSED" &&
+    synchronousHeartbeatFailure.result.status === "RECORDED" &&
+    synchronousHeartbeatFailure.result.outcome === "AMBIGUOUS" &&
+    synchronousHeartbeatFailureCalls >= 1 &&
+    synchronousHeartbeatFailureProviderCalls === 1 &&
+    synchronousHeartbeatFailureOutcome === "AMBIGUOUS",
+    "a synchronously throwing heartbeat adapter must be caught, persist ambiguity, and never leak an unhandled timer exception");
+
   let hangingHeartbeatCalls = 0;
   let hangingHeartbeatProviderCalls = 0;
   let hangingHeartbeatOutcome: string | undefined;
