@@ -24,7 +24,7 @@ const discoveryWhere = sql.slice(sql.indexOf("  where o.organization_id"), sql.i
 assert.ok(discoveryWhere.length > 0, "recovery discovery WHERE clause must exist");
 assert.doesNotMatch(
   discoveryWhere,
-  /and\\s*\\(\\s*a\\.outbox_id is null[\\s\\S]*a\\.expires_at <= clock_timestamp\\(\\)\\s*\\)/i,
+  /and\s*\(\s*a\.outbox_id is null[\s\S]*a\.expires_at <= clock_timestamp\(\)\s*\)/i,
   "discovery must not filter out live attempt rows before classifying them as BUSY",
 );
 assert.match(sql, /else 'BUSY'/i, "live unstarted recovery attempts must be surfaced as BUSY");
@@ -65,17 +65,17 @@ for (const column of sqlColumns) {
   );
 }
 for (const binding of [
-  /nonEmpty\\(row\\.mission_id/,
-  /nonEmpty\\(row\\.task_id/,
-  /nonEmpty\\(row\\.execution_request_id/,
-  /row\\.capability/,
-  /row\\.action/,
-  /integer\\(row\\.attempt/,
-  /row\\.attempt_epoch/,
-  /row\\.attempt_expires_at/,
-  /row\\.idempotency_key/,
-  /row\\.payload_digest/,
-  /row\\.payload/,
+  /nonEmpty\(row\.mission_id/,
+  /nonEmpty\(row\.task_id/,
+  /nonEmpty\(row\.execution_request_id/,
+  /row\.capability/,
+  /row\.action/,
+  /integer\(row\.attempt/,
+  /row\.attempt_epoch/,
+  /row\.attempt_expires_at/,
+  /row\.idempotency_key/,
+  /row\.payload_digest/,
+  /row\.payload/,
 ]) {
   assert.match(brokerMethod, binding, "broker must consume every recovery discovery field by its explicit name");
 }
