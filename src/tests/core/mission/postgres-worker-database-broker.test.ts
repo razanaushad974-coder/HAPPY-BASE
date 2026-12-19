@@ -12,6 +12,7 @@ let noPendingDispatch = false;
 let recoveryPayloadOverride: unknown | undefined;
 let recoveryPayloadDigestOverride: string | undefined;
 let recoveryIdempotencyKeyOverride: string | undefined;
+let recoveryIdempotencyKeyMismatchOverride: string | undefined;
 let recoveryCapabilityOverride: string | undefined;
 let recoveryActionOverride: string | undefined;
 const validRecoveryPayload = { id: "request-1", missionId: "mission-1", taskId: "task-1", capability: "FILE", action: "READ", input: { path: "report.txt" }, requiresApproval: true, approved: true, risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z" };
@@ -84,9 +85,9 @@ const session = {
             candidate_status: "RECOVERY_CANDIDATE", outbox_id: "outbox-1",
             capability: recoveryCapabilityOverride ?? "FILE", action: recoveryActionOverride ?? "READ",
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
-            lease_id: "lease-1", fencing_token: "4",
+            lease_id: "lease-1", fencing_token: "4", attempt: "1",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
-            idempotency_key: recoveryIdempotencyKeyOverride ?? ("happy-dispatch:v1:" + "b".repeat(64)), payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
+            idempotency_key: recoveryIdempotencyKeyOverride ?? recoveryIdempotencyKeyMismatchOverride ?? ("happy-dispatch:v1:" + "b".repeat(64)), payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
             payload: recoveryPayloadOverride ?? validRecoveryPayload,
           }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
@@ -287,6 +288,17 @@ async function run() {
   assert(malformedRecoveryKeyRejected,
     "PostgreSQL recovery mapper must reject malformed persisted idempotency keys");
   recoveryIdempotencyKeyOverride = undefined;
+
+  recoveryIdempotencyKeyMismatchOverride = "happy-dispatch:v1:" + "c".repeat(64);
+  let recoveryKeyBindingMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryKeyBindingMismatchRejected = true;
+  }
+  assert(recoveryKeyBindingMismatchRejected,
+    "PostgreSQL recovery mapper must reject a well-formed idempotency key bound to another tenant or attempt");
+  recoveryIdempotencyKeyMismatchOverride = undefined;
 
   recoveryCapabilityOverride = "DATABASE";
   let recoveryCapabilityMismatchRejected = false;
