@@ -176,7 +176,13 @@ export function hasCompletePassedVerification(
   const passed = new Set(result.passedCriteria);
   const failed = new Set(result.failedCriteria);
   const partial = new Set(result.partialCriteria);
-  return requiredIds.every((id) => passed.has(id) && !failed.has(id) && !partial.has(id));
+  // A persisted PASSED result must represent a complete pass, not merely
+  // satisfy required criteria while recording failed or partial outcomes.
+  return failed.size === 0 &&
+    partial.size === 0 &&
+    passed.size === criterionIds.length &&
+    criterionIds.every((id) => passed.has(id)) &&
+    requiredIds.every((id) => passed.has(id));
 }
 
 export class MissionOrchestrator {
