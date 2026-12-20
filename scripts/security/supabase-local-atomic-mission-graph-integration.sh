@@ -278,11 +278,36 @@ INSERT INTO public.happy_tenant_records(
   organization_id,workspace_id,user_id,entity_type,record_id,version,data
 ) VALUES
   (:'org_id',:'workspace_id',:'user_id','VERIFICATION_REQUEST',:'verification_request_id',1,
-   jsonb_build_object('id',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id')),
+   jsonb_build_object(
+     'id',:'verification_request_id',
+     'missionId',:'mission_id',
+     'taskId',:'task_id',
+     'criteria',jsonb_build_array(jsonb_build_object(
+       'id','required-check',
+       'description','Verify the task output',
+       'expected','A persisted output is available',
+       'required',true
+     ))
+   )),
   (:'org_id',:'workspace_id',:'user_id','VERIFICATION',:'verification_request_id',1,
-   jsonb_build_object('requestId',:'verification_request_id','status','PASSED','evidenceIds',jsonb_build_array(:'evidence_id'))),
+   jsonb_build_object(
+     'id',:'verification_request_id',
+     'requestId',:'verification_request_id',
+     'verifiedAt',:'created_at',
+     'status','PASSED',
+     'confidence','HIGH',
+     'passedCriteria',jsonb_build_array('required-check'),
+     'failedCriteria','[]'::jsonb,
+     'partialCriteria','[]'::jsonb,
+     'evidenceIds',jsonb_build_array(:'evidence_id')
+   )),
   (:'org_id',:'workspace_id',:'user_id','EVIDENCE',:'evidence_id',1,
-   jsonb_build_object('verificationRequestId',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id'));
+   jsonb_build_object(
+     'id',:'evidence_id',
+     'verificationRequestId',:'verification_request_id',
+     'missionId',:'mission_id',
+     'taskId',:'task_id'
+   ));
 COMMIT;
 SQL
 
