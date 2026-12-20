@@ -179,7 +179,7 @@ async function main(): Promise<void> {
 
   const fetched = await adapter.get<typeof memory>(scope, "MEMORY", "mem-1");
   assert.deepEqual(fetched?.data, memory);
-  const getArgs = calls.find((call) => call.method === "happy_get_tenant_record")?.args[0] as Record<string, unknown>;
+  const getArgs = calls.find((call) => call.method === "happy_get_tenant_record" && (call.args[0] as Record<string, unknown>).p_record_id === "mem-1")?.args[0] as Record<string, unknown>;
   assert.deepEqual(getArgs, {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
     p_entity_type: "MEMORY", p_record_id: "mem-1",
