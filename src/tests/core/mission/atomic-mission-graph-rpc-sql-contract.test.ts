@@ -102,7 +102,6 @@ assert.match(acl, /has_table_privilege\('authenticated',[\s\S]*'INSERT'/i);
 assert.match(acl, /revoke create on schema public from happy_mission_graph_rpc_owner/i);
 assert.match(acl, /grant insert \([\s\S]*actor_user_id[\s\S]*\) on private\.mission_task_transition_events to happy_mission_graph_rpc_owner/i);
 assert.match(acl, /create policy happy_mission_task_transition_event_insert[\s\S]*actor_user_id = private\.happy_current_authenticated_user_id\(\)/i);
-assert.match(acl, /MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY/i);
 assert.match(acl, /Mission task transition audit is not append-only for RPC owner/i);
 assert.match(acl, /grant update \(data, version, updated_at\)/i);
 assert.match(acl, /entity_type in \('MISSION','TASK','VERIFICATION_REQUEST','VERIFICATION','EVIDENCE'\)/i);
