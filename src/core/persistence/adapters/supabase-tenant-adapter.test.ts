@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   const created = await adapter.create(scope, "MEMORY", "mem-1", memory);
   assert.equal(created.version, 1);
   assert.equal(created.userId, "user-1");
-  assert.deepEqual(rows[0].data, memory);
+  assert.deepEqual(rows.find((row) => row.record_id === "mem-1")?.data, memory);
 
   const fetched = await adapter.get<typeof memory>(scope, "MEMORY", "mem-1");
   assert.deepEqual(fetched?.data, memory);
