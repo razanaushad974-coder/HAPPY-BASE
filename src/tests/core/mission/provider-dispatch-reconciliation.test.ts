@@ -164,6 +164,36 @@ async function main(): Promise<void> {
     (immutableEvidence[0].observation as { result: { nested: { accepted: boolean } } }).result.nested.accepted,
     "persisted evidence must contain an immutable snapshot, not provider-owned references");
 
+  const cyclicResult: { self?: unknown } = {};
+  cyclicResult.self = cyclicResult;
+  const cyclicRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-cycle", result: cyclicResult };
+    },
+  }, store);
+  assert(cyclicRejected.status === "RECONCILIATION_REQUIRED",
+    "cyclic provider payloads must be rejected");
+
+  const symbolResult = { ok: true, [Symbol("hidden")]: "untrusted" };
+  const symbolRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-symbol", result: symbolResult };
+    },
+  }, store);
+  assert(symbolRejected.status === "RECONCILIATION_REQUIRED",
+    "symbol-keyed provider payload fields must be rejected");
+
+  const oversizedRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-large", result: { payload: "x".repeat(1_000_001) } };
+    },
+  }, store);
+  assert(oversizedRejected.status === "RECONCILIATION_REQUIRED",
+    "oversized provider result payloads must be rejected");
+
   console.log("Provider dispatch reconciliation contract tests: PASS");
 }
 void main();
