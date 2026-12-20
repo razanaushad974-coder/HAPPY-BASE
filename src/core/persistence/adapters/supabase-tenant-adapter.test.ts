@@ -185,7 +185,8 @@ async function main(): Promise<void> {
     p_entity_type: "MEMORY", p_record_id: "mem-1",
   });
   const listed = await adapter.list(scope, { entityType: "MEMORY", limit: 20 });
-  assert.equal(listed.length, 1);
+  assert.equal(listed.length, 2, "list must include both tenant-scoped MEMORY records created by this fixture");
+  assert.deepEqual(new Set(listed.map((record) => record.id)), new Set(["custom-to-json", "mem-1"]));
   const listArgs = calls.find((call) => call.method === "happy_list_tenant_records")?.args[0] as Record<string, unknown>;
   assert.deepEqual(listArgs, {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
