@@ -425,6 +425,7 @@ async function run() {
       "adapter must call only fixed private worker RPCs");
   }
 
+  const transactionCountBeforeInvalidScope = transactionCount;
   let rejected = false;
   try {
     await broker.claimTask({
@@ -435,7 +436,7 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 19,
+  assert(rejected && transactionCount === transactionCountBeforeInvalidScope,
     "invalid scope selectors must fail before opening a database transaction");
 
   const invalidRowSession = (row: unknown) => ({
