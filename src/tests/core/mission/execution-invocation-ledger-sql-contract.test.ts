@@ -22,7 +22,6 @@ assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'CON
 assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'VERIFY'/i);
 assert.match(candidate, /v_outbox\.status <> 'DISPATCHED'/i);
 assert.match(candidate, /v_existing\.provider_request_id <> p_provider_request_id/i);
-assert.match(candidate, /coalesce\(p_observation->>'providerRequestId',''\) = ''/i);
 assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'provider',''\)\)\) = 0/i);
 assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'providerRequestId',''\)\)\) = 0/i);
 assert.match(candidate, /i\.provider_request_id = p_observation->>'providerRequestId'/i);
