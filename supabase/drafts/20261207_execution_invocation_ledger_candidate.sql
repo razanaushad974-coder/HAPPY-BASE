@@ -87,6 +87,24 @@ create trigger happy_execution_invocation_guard
 before update or delete on private.happy_execution_invocations
 for each row execute function private.happy_guard_execution_invocation();
 
+-- Row-level UPDATE/DELETE guards do not intercept TRUNCATE. Protect the
+-- append-only ledger against accidental or privileged bulk truncation too.
+create or replace function private.happy_reject_execution_invocation_truncate()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $invocation_truncate_guard$
+begin
+  raise exception 'EXECUTION_INVOCATION_APPEND_ONLY' using errcode = '55000';
+end;
+$invocation_truncate_guard$;
+
+drop trigger if exists happy_execution_invocation_no_truncate
+  on private.happy_execution_invocations;
+create trigger happy_execution_invocation_no_truncate
+before truncate on private.happy_execution_invocations
+for each statement execute function private.happy_reject_execution_invocation_truncate();
+
 -- Atomic claim bound to one already-DISPATCHED outbox row. Scope and principal
 -- are re-derived from session_user by the existing helper; caller fields are
 -- selectors only.
