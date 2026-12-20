@@ -129,8 +129,11 @@ export class ExecutionEngineDispatchProvider
       result.capability !== request.capability ||
       (result.status !== "COMPLETED" && !terminalFailureStatuses.has(result.status)) ||
       (result.error !== undefined && typeof result.error !== "string") ||
+      (result.status === "COMPLETED" && result.completedAt !== undefined &&
+        (typeof result.completedAt !== "string" || !Number.isFinite(Date.parse(result.completedAt)))) ||
       !Array.isArray(result.evidenceIds) ||
-      result.evidenceIds.some((id) => typeof id !== "string" || !id.trim())
+      result.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+      new Set(result.evidenceIds).size !== result.evidenceIds.length
     ) {
       // READY/RUNNING/WAITING_APPROVAL and unknown statuses are not terminal
       // provider outcomes. Keep the invocation IN_PROGRESS for reconciliation;
