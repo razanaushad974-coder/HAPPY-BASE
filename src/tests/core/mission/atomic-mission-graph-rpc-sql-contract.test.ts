@@ -123,7 +123,7 @@ assert.match(approvalHarness, /REVOKE INSERT \([\s\S]*mission_task_transition_ev
 assert.match(approvalHarness, /verification_required=\"\$\{4:-false\}\"/i);
 assert.match(approvalHarness, /verification-result-generated-\$suffix/i);
 assert.match(approvalHarness, /record_id,version,data[\s\S]*'VERIFICATION'[\s\S]*:'result_id'/i);
-assert.match(approvalHarness, /data->>'requestId'[\s\S]*COMPLETED\|6\|COMPLETED\|5\|1/i);
+assert.match(approvalHarness, /'requestId',:'request_id'[\s\S]*COMPLETED\|6\|COMPLETED\|5\|1/i);
 assert.match(approvalHarness, /Generated verification-result ID must resolve through requestId/i);
 
 assert.match(approvalHarness, /Mission transition unexpectedly succeeded without audit INSERT privilege/i);
