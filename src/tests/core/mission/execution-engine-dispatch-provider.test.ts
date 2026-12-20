@@ -355,6 +355,27 @@ async function main(): Promise<void> {
         evidenceIds: [],
       }),
     },
+    {
+      key: "duplicate-evidence-identifiers",
+      result: (input) => ({
+        id: "result-duplicate-evidence",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: ["same-evidence", "same-evidence"],
+      }),
+    },
+    {
+      key: "malformed-completion-timestamp",
+      result: (input) => ({
+        id: "result-invalid-completion-time",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: [],
+        completedAt: "not-a-timestamp",
+      }),
+    },
   ];
   for (const invalid of invalidEngineResults) {
     const invalidResultProvider = new ExecutionEngineDispatchProvider({
