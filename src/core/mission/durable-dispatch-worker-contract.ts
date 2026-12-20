@@ -959,7 +959,7 @@ export async function runNextRecoveredDispatch(input: {
     return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
   }
   const candidate = {
-    status: candidateRow.status,
+    status: "RECOVERY_CANDIDATE" as const,
     outboxId: candidateRow.outboxId,
     missionId: candidateRow.missionId,
     taskId: candidateRow.taskId,
@@ -971,7 +971,7 @@ export async function runNextRecoveredDispatch(input: {
     idempotencyKey: candidateRow.idempotencyKey,
     payloadDigest: candidateRow.payloadDigest,
     request: requestRow,
-  } as unknown as NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>;
+  } as Extract<NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>, { status: "RECOVERY_CANDIDATE" }>;
   // Treat broker-returned rows as untrusted runtime data. A malformed row
   // must stop before it can select a recovery RPC or provider side effect.
   if (!candidate || typeof candidate.outboxId !== "string" || !candidate.outboxId.trim() ||
