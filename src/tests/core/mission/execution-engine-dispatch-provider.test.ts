@@ -314,6 +314,47 @@ async function main(): Promise<void> {
         evidenceIds: ["evidence-valid", 42],
       }),
     },
+    {
+      key: "running-is-not-terminal",
+      result: (input) => ({
+        id: "result-still-running",
+        requestId: input.id,
+        capability: input.capability,
+        status: "RUNNING",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "waiting-approval-is-not-terminal",
+      result: (input) => ({
+        id: "result-waiting-approval",
+        requestId: input.id,
+        capability: input.capability,
+        status: "WAITING_APPROVAL",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "unknown-status-is-not-terminal",
+      result: (input) => ({
+        id: "result-unknown-status",
+        requestId: input.id,
+        capability: input.capability,
+        status: "SUCCESS_MAYBE",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "malformed-failure-message",
+      result: (input) => ({
+        id: "result-malformed-failure",
+        requestId: input.id,
+        capability: input.capability,
+        status: "FAILED",
+        error: { trusted: false },
+        evidenceIds: [],
+      }),
+    },
   ];
   for (const invalid of invalidEngineResults) {
     const invalidResultProvider = new ExecutionEngineDispatchProvider({
