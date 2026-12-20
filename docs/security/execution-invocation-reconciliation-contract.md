@@ -150,3 +150,20 @@ or append-only audit evidence.
 ## 10. Runtime replay binding hardening
 
 Both `ACKNOWLEDGED` and `DEFINITIVE_FAILURE` provider observations carry a stable `providerRequestId`. The ExecutionEngine dispatch adapter derives this identifier from the idempotency key, persists it with terminal success and failure observations, and verifies exact equality before replay or reconciliation. Same-provider records with a different request ID are rejected as untrusted. Failure replay is permitted only after the exact provider-request binding check succeeds. This identifier is correlation evidence, not a substitute for a durable atomic ledger, unique idempotency constraints, or fenced claim completion.
+
+
+## Provider response snapshot boundary
+
+The runtime reconciliation adapter snapshots provider lookup responses before
+interpreting or appending them. It accepts only plain data objects with a
+closed status-specific field set; accessors, symbols, unexpected fields,
+proxies/hostile descriptors, non-JSON values, sparse arrays, cycles, excessive
+depth, excessive node counts, and oversized result payloads fail closed.
+Nested result values are copied and frozen so a provider-owned mutable object
+cannot change the evidence after validation. A malformed response is not
+appended to the evidence store and does not alter invocation or dispatch state.
+
+These runtime checks protect the adapter boundary; they do not prove provider
+account identity, remote payload digest, provider API semantics, or durable
+database authorization. Those remain mandatory provider-specific and
+database-side release gates.
