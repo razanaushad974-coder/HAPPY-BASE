@@ -194,6 +194,27 @@ async function main(): Promise<void> {
   assert(oversizedRejected.status === "RECONCILIATION_REQUIRED",
     "oversized provider result payloads must be rejected");
 
+  const aggregatePayload = Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => [`part-${index}`, "x".repeat(90_000)]),
+  );
+  const aggregateOversizedRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-aggregate", result: aggregatePayload };
+    },
+  }, store);
+  assert(aggregateOversizedRejected.status === "RECONCILIATION_REQUIRED",
+    "aggregate provider payload size must be bounded before serialization");
+
+  const oversizedIdentityRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "PROCESSING", providerRequestId: "r".repeat(513) };
+    },
+  }, store);
+  assert(oversizedIdentityRejected.status === "RECONCILIATION_REQUIRED",
+    "provider request identity metadata must have a strict length bound");
+
   console.log("Provider dispatch reconciliation contract tests: PASS");
 }
 void main();
