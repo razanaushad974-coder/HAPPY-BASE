@@ -333,45 +333,6 @@ SELECT public.happy_transition_mission_task_atomic(
 );
 COMMIT;
 SQL
-# Inspect the exact verification request through the mission RPC owner's RLS
-# context before the completion call. This makes request visibility/binding
-# failures diagnosable without weakening the SECURITY DEFINER boundary.
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
-  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
-  -v mission_id="$verification_mission" -v task_id="$verification_task" \
-  -v request_id="$verification_request" <<'SQL'
-BEGIN;
-SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
-SELECT set_config('request.jwt.claim.role', 'authenticated', true);
-SET LOCAL ROLE happy_mission_graph_rpc_owner;
-SELECT current_user AS rpc_owner,
-  (SELECT count(*) FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS visible_request_rows,
-  (SELECT data->>'id' FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS payload_request_id,
-  (SELECT data->>'missionId' FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS payload_mission_id,
-  (SELECT data->>'taskId' FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS payload_task_id,
-  (SELECT jsonb_typeof(data->'criteria') FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS criteria_type,
-  (SELECT jsonb_array_length(data->'criteria') FROM public.happy_tenant_records
-    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
-      AND user_id=:'requester_id' AND entity_type='VERIFICATION_REQUEST'
-      AND record_id=:'request_id') AS criteria_count;
-COMMIT;
-SQL
-
 # Seed through the disposable local database owner. The result record ID is
 # intentionally different from the verification request ID.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" -v mission_id="$verification_mission" -v task_id="$verification_task" -v request_id="$verification_request" -v result_id="$verification_result" -v evidence_id="$verification_evidence" -v verified_at="$verification_time" <<'SQL'
