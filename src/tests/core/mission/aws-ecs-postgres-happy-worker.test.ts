@@ -25,6 +25,9 @@ async function main(): Promise<void> {
     executionEngine: { execute: async () => { throw new Error("Untrusted engine must never run."); } },
     provider: { dispatch: async () => { throw new Error("Untrusted provider must never run."); } },
   } as never);
+  if (typeof composed.worker.runOneRecoveredDispatch !== "function") {
+    throw new Error("AWS worker composition did not expose recovered-dispatch polling.");
+  }
   const disconnectedRecovery = await composed.worker.runOneRecoveredDispatch({
     workerPrincipalId: "principal-unavailable",
     organizationId: "organization-unavailable",
