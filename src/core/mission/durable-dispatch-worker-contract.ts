@@ -971,7 +971,7 @@ export async function runNextRecoveredDispatch(input: {
     idempotencyKey: candidateRow.idempotencyKey,
     payloadDigest: candidateRow.payloadDigest,
     request: requestRow,
-  } as Extract<NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>, { status: "RECOVERY_CANDIDATE" }>;
+  } as unknown as Extract<NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>, { status: "RECOVERY_CANDIDATE" }>;
   // Treat broker-returned rows as untrusted runtime data. A malformed row
   // must stop before it can select a recovery RPC or provider side effect.
   if (!candidate || typeof candidate.outboxId !== "string" || !candidate.outboxId.trim() ||
