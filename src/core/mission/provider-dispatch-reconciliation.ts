@@ -68,8 +68,9 @@ function snapshotJson(value: unknown, depth: number, budget: JsonBudget): unknow
         return INVALID_JSON;
       }
       const descriptors = Object.getOwnPropertyDescriptors(value);
-      const length = descriptors.length && "value" in descriptors.length
-        ? descriptors.length.value
+      const lengthDescriptor = Reflect.getOwnPropertyDescriptor(value, "length");
+      const length = lengthDescriptor && "value" in lengthDescriptor
+        ? lengthDescriptor.value
         : undefined;
       if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0 || length > 10_000) {
         return INVALID_JSON;
@@ -169,7 +170,7 @@ function snapshotObservation(value: unknown): ProviderReconciliationObservation 
     if (status === "NOT_FOUND") return Object.freeze({ status });
     const reason = read("reason");
     if (reason !== undefined && typeof reason !== "string") return null;
-    return Object.freeze({ status, reason: isNonEmptyString(reason) ? reason : "PROVIDER_STATUS_UNKNOWN" });
+    return Object.freeze({ status: "UNKNOWN" as const, reason: isNonEmptyString(reason) ? reason : "PROVIDER_STATUS_UNKNOWN" });
   } catch {
     return null;
   }
