@@ -5,6 +5,8 @@ import type { EntityType } from "../../../core/persistence/types";
 import type {
   TenantPersistedRecord,
   TenantRecordQuery,
+  TenantRecordPageQuery,
+  TenantRecordPage,
 } from "../../../core/persistence/async-tenant-repository";
 
 class FullPageReadAdapter extends InMemoryTenantPersistenceAdapter {
@@ -65,6 +67,17 @@ class CrossScopeReadAdapter extends InMemoryTenantPersistenceAdapter {
   ): Promise<TenantPersistedRecord<T>[]> {
     const records = await super.list<T>(scope, query);
     return records.map((record) => ({ ...record, userId: "foreign-user" }));
+  }
+
+  override async listPage<T>(
+    scope: TenantScope & { userId: string },
+    query: TenantRecordPageQuery,
+  ): Promise<TenantRecordPage<T>> {
+    const page = await super.listPage<T>(scope, query);
+    return {
+      ...page,
+      records: page.records.map((record) => ({ ...record, userId: "foreign-user" })),
+    };
   }
 }
 
