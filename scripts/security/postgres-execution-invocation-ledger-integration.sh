@@ -284,6 +284,49 @@ select private.happy_worker_complete_execution_invocation(
 );
 SQL
 
+# Append-only guarantees cover row mutation and TRUNCATE, not only ordinary
+# worker RPC paths. Exercise all three guards with the disposable DB owner.
+"${psql[@]}" <<'SQL'
+do $append_only$
+declare
+  v_rejected boolean;
+begin
+  v_rejected := false;
+  begin
+    update private.happy_execution_invocations
+       set claim_token = '99999999-0000-4000-8000-000000000099'
+     where idempotency_key = 'key-1';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'immutable invocation binding unexpectedly updated';
+  end if;
+
+  v_rejected := false;
+  begin
+    delete from private.happy_execution_invocations
+     where idempotency_key = 'key-1';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'append-only invocation unexpectedly deleted';
+  end if;
+
+  v_rejected := false;
+  begin
+    execute 'truncate table private.happy_execution_invocations';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'append-only invocation ledger unexpectedly truncated';
+  end if;
+end
+$append_only$;
+SQL
+
 # The completed result is cached. A changed digest cannot reuse the same key.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_dispatch;
