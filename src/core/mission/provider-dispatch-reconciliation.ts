@@ -49,6 +49,7 @@ function isNonEmptyString(value: unknown): value is string {
 
 interface JsonBudget {
   nodes: number;
+  bytes: number;
 }
 
 const INVALID_JSON = Symbol("INVALID_JSON");
@@ -58,7 +59,11 @@ function snapshotJson(value: unknown, depth: number, budget: JsonBudget): unknow
   budget.nodes += 1;
   if (budget.nodes > 10_000 || depth > 32) return INVALID_JSON;
   if (value === null || typeof value === "boolean") return value;
-  if (typeof value === "string") return value.length <= 100_000 ? value : INVALID_JSON;
+  if (typeof value === "string") {
+    if (value.length > 100_000 || budget.bytes + value.length > 1_000_000) return INVALID_JSON;
+    budget.bytes += value.length;
+    return value;
+  }
   if (typeof value === "number") return Number.isFinite(value) ? value : INVALID_JSON;
   if (!value || typeof value !== "object") return INVALID_JSON;
 
@@ -67,6 +72,8 @@ function snapshotJson(value: unknown, depth: number, budget: JsonBudget): unknow
       if (Object.getPrototypeOf(value) !== Array.prototype || Object.getOwnPropertySymbols(value).length) {
         return INVALID_JSON;
       }
+      const ownKeys = Reflect.ownKeys(value);
+      if (ownKeys.length > 10_001) return INVALID_JSON;
       const descriptors = Object.getOwnPropertyDescriptors(value);
       const lengthDescriptor = Reflect.getOwnPropertyDescriptor(value, "length");
       const length = lengthDescriptor && "value" in lengthDescriptor
@@ -142,20 +149,22 @@ function snapshotObservation(value: unknown): ProviderReconciliationObservation 
       return descriptor.value;
     };
     if (status === "SUCCEEDED") {
-      if (!isNonEmptyString(read("providerRequestId")) || !Object.prototype.hasOwnProperty.call(descriptors, "result")) return null;
-      const result = snapshotJson(read("result"), 0, { nodes: 0 });
+      const providerRequestId = read("providerRequestId");
+      if (!isNonEmptyString(providerRequestId) || providerRequestId.length > 512 ||
+          !Object.prototype.hasOwnProperty.call(descriptors, "result")) return null;
+      const result = snapshotJson(read("result"), 0, { nodes: 0, bytes: 0 });
       if (result === INVALID_JSON) return null;
       const serialized = JSON.stringify(result);
       if (serialized === undefined || serialized.length > 1_000_000) return null;
-      return Object.freeze({ status, providerRequestId: read("providerRequestId") as string, result });
+      return Object.freeze({ status, providerRequestId, result });
     }
     if (status === "FAILED") {
       const providerRequestId = read("providerRequestId");
       const code = read("code");
       const message = read("message");
-      if (!isNonEmptyString(providerRequestId) ||
-          (code !== undefined && typeof code !== "string") ||
-          (message !== undefined && typeof message !== "string")) return null;
+      if (!isNonEmptyString(providerRequestId) || providerRequestId.length > 512 ||
+          (code !== undefined && (typeof code !== "string" || code.length > 256)) ||
+          (message !== undefined && (typeof message !== "string" || message.length > 4_096))) return null;
       return Object.freeze({
         status,
         providerRequestId,
@@ -165,11 +174,12 @@ function snapshotObservation(value: unknown): ProviderReconciliationObservation 
     }
     if (status === "PROCESSING") {
       const providerRequestId = read("providerRequestId");
-      return isNonEmptyString(providerRequestId) ? Object.freeze({ status, providerRequestId }) : null;
+      return isNonEmptyString(providerRequestId) && providerRequestId.length <= 512
+        ? Object.freeze({ status, providerRequestId }) : null;
     }
     if (status === "NOT_FOUND") return Object.freeze({ status });
     const reason = read("reason");
-    if (reason !== undefined && typeof reason !== "string") return null;
+    if (reason !== undefined && (typeof reason !== "string" || reason.length > 4_096)) return null;
     return Object.freeze({ status: "UNKNOWN" as const, reason: isNonEmptyString(reason) ? reason : "PROVIDER_STATUS_UNKNOWN" });
   } catch {
     return null;
@@ -190,16 +200,16 @@ export async function reconcileProviderDispatch(
 ): Promise<ReconciliationResult> {
   if (
     !target || typeof target !== "object" ||
-    !isNonEmptyString(target.outboxId) ||
-    !isNonEmptyString(target.idempotencyKey) ||
-    !isNonEmptyString(target.providerId) ||
+    !isNonEmptyString(target.outboxId) || target.outboxId.length > 160 ||
+    !isNonEmptyString(target.idempotencyKey) || target.idempotencyKey.length > 256 ||
+    !isNonEmptyString(target.providerId) || target.providerId.length > 128 ||
     !provider || typeof provider !== "object" ||
     !isNonEmptyString(provider.providerId) ||
     target.providerId !== provider.providerId ||
     typeof provider.lookupByIdempotencyKey !== "function" ||
     !evidenceStore || typeof evidenceStore !== "object" ||
     typeof evidenceStore.append !== "function" ||
-    !isNonEmptyString(observedAt) ||
+    !isNonEmptyString(observedAt) || observedAt.length > 64 ||
     !Number.isFinite(Date.parse(observedAt)) ||
     (target.originalOutcome !== "AMBIGUOUS" &&
       target.originalOutcome !== "RECONCILIATION_REQUIRED")
