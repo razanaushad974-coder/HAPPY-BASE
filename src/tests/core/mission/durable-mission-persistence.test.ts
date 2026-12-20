@@ -102,6 +102,11 @@ async function main(): Promise<void> {
     throw new Error("Incomplete outcome partition was accepted.");
   }
   if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required"], partialCriteria: ["optional"],
+  })) {
+    throw new Error("Optional partial criterion was accepted as complete verification.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
     ...passedVerification, passedCriteria: ["required", "foreign"],
   })) {
     throw new Error("Foreign verification criterion was accepted.");
