@@ -78,7 +78,7 @@ assert.match(sql, /revoke all on function public\.happy_create_mission_graph[\s\
 assert.match(sql, /create table if not exists private\.mission_task_transition_events/i);
 assert.match(sql, /before update or delete on private\.mission_task_transition_events/i);
 assert.match(sql, /before truncate on private\.mission_task_transition_events[\s\S]*for each statement/i);
-assert.match(acl, /MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY/i);
+assert.match(sql, /MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY/i);
 assert.match(sql, /revoke all on function private\.reject_mission_task_transition_event_mutation\(\)[\s\S]*from public, anon, authenticated, service_role/i);
 assert.match(sql, /insert into private\.mission_task_transition_events[\s\S]*p_expected_mission_version \+ 1[\s\S]*p_expected_task_version \+ 1/i);
 assert.match(sql, /Append immutable audit evidence in this same PostgreSQL transaction/i);
