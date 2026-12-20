@@ -756,7 +756,14 @@ async function main(): Promise<void> {
         durableScope,
         { entityType: "COMMAND" },
     );
-    const durableMemory = await durableTenantStore.list(
+    const durableMemory = await durableTenantStore.list<{
+        key: string;
+        value: string;
+        type: string;
+        scope: string;
+        missionId?: string;
+        source: string;
+    }>(
         durableScope,
         { entityType: "MEMORY" },
     );
