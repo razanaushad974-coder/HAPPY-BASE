@@ -18,6 +18,8 @@ assert.match(candidate, /status text not null check \(status in \('IN_PROGRESS',
 assert.match(candidate, /EXECUTION_INVOCATION_APPEND_ONLY/i);
 assert.match(candidate, /EXECUTION_INVOCATION_IMMUTABLE_BINDING/i);
 assert.match(candidate, /EXECUTION_INVOCATION_ILLEGAL_TRANSITION/i);
+assert.match(candidate, /before truncate on private\.happy_execution_invocations/i);
+assert.match(candidate, /EXECUTION_INVOCATION_APPEND_ONLY'[\s\S]*?before truncate/i);
 assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'CONTROL'/i);
 assert.match(candidate, /private\.happy_require_worker_tenant_scope\([\s\S]*'VERIFY'/i);
 assert.match(candidate, /v_outbox\.status <> 'DISPATCHED'/i);
