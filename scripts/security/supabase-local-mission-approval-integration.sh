@@ -59,23 +59,12 @@ member_mission="approval-member-$suffix"
 member_task="approval-member-task-$suffix"
 created_at="2026-12-14T00:00:00Z"
 
-cleanup() {
-  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
-DELETE FROM private.mission_approval_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.mission_task_transition_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.workspace_memberships WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.organization_memberships WHERE organization_id=:'org_id';
-DELETE FROM private.workspaces WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.organizations WHERE organization_id=:'org_id';
-SQL
-  for id in "$requester_id" "$founder_id" "$member_id"; do
-    curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$id" \
-      -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
-      >/dev/null || true
-  done
-}
-trap 'rc=$?; cleanup || true; rm -rf "$tmp_dir"; if [[ "$rc" -ne 0 ]]; then printf "ERROR: mission approval integration failed (exit %s)\n" "$rc" >&2; fi; exit "$rc"' EXIT
+# Successful approval/transition RPCs append immutable audit events with RESTRICT
+# tenant foreign keys. Keep the disposable tenant/Auth fixtures until the
+# workflow tears down the entire local Supabase stack; deleting them here would
+# violate the audit contract and mask the actual integration result.
+trap 'rm -rf "$tmp_dir"' EXIT
+
 
 # Seed three distinct principals: mission requester, founder approver, and
 # ordinary member. The test uses real local Supabase Auth user IDs.
@@ -361,7 +350,14 @@ SELECT set_config('request.jwt.claim.role', 'authenticated', true);
 SET LOCAL ROLE authenticated;
 SELECT public.happy_transition_mission_task_atomic(
   :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'task_id',5,4,
-  (SELECT jsonb_set(jsonb_set(data,'{status}','"COMPLETED"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+  (SELECT jsonb_set(
+       jsonb_set(
+         jsonb_set(
+           jsonb_set(jsonb_set(data,'{status}','"COMPLETED"'::jsonb),
+                     '{completedTaskIds}',jsonb_build_array(:'task_id')),
+           '{progressPercent}','100'::jsonb),
+         '{updatedAt}',to_jsonb(:'transition_time'::text)),
+       '{failedTaskIds}','[]'::jsonb)
      FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
       AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
   (SELECT jsonb_set(jsonb_set(data,'{status}','"COMPLETED"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
