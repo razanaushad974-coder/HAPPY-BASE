@@ -57,7 +57,8 @@ const INVALID_JSON = Symbol("INVALID_JSON");
 function snapshotJson(value: unknown, depth: number, budget: JsonBudget): unknown | typeof INVALID_JSON {
   budget.nodes += 1;
   if (budget.nodes > 10_000 || depth > 32) return INVALID_JSON;
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") return value.length <= 100_000 ? value : INVALID_JSON;
   if (typeof value === "number") return Number.isFinite(value) ? value : INVALID_JSON;
   if (!value || typeof value !== "object") return INVALID_JSON;
 
@@ -117,7 +118,7 @@ function snapshotObservation(value: unknown): ProviderReconciliationObservation 
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const statusDescriptor = descriptors.status;
     if (!statusDescriptor || !("value" in statusDescriptor) || statusDescriptor.get || statusDescriptor.set ||
-        typeof statusDescriptor.value !== "string") return null;
+        !statusDescriptor.enumerable || typeof statusDescriptor.value !== "string") return null;
     const status = statusDescriptor.value;
     const allowed = status === "SUCCEEDED"
       ? ["status", "providerRequestId", "result"]
@@ -143,6 +144,8 @@ function snapshotObservation(value: unknown): ProviderReconciliationObservation 
       if (!isNonEmptyString(read("providerRequestId")) || !Object.prototype.hasOwnProperty.call(descriptors, "result")) return null;
       const result = snapshotJson(read("result"), 0, { nodes: 0 });
       if (result === INVALID_JSON) return null;
+      const serialized = JSON.stringify(result);
+      if (serialized === undefined || serialized.length > 1_000_000) return null;
       return Object.freeze({ status, providerRequestId: read("providerRequestId") as string, result });
     }
     if (status === "FAILED") {
