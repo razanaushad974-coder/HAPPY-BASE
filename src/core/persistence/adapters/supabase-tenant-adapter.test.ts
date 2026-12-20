@@ -347,8 +347,8 @@ async function main(): Promise<void> {
     taskId: task.id,
     expectedMissionVersion: 1,
     expectedTaskVersion: 1,
-    nextMission: { ...mission, status: "RUNNING" },
-    nextTask: { ...task, status: "RUNNING" },
+    nextMission: { ...mission, status: "RUNNING" as const },
+    nextTask: { ...task, status: "RUNNING" as const },
   };
   Object.defineProperty(getterTransition, "missionId", {
     enumerable: true,
