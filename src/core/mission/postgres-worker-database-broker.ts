@@ -169,12 +169,14 @@ function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> 
         if (Object.getPrototypeOf(item) !== Array.prototype || Object.getOwnPropertySymbols(item).length) {
           return invalid();
         }
-        const descriptors = Object.getOwnPropertyDescriptors(item);
+        const descriptors = Object.getOwnPropertyDescriptors(item as object);
         const lengthDescriptor = descriptors.length;
-        if (!lengthDescriptor || !("value" in lengthDescriptor) ||
-            !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0 ||
-            lengthDescriptor.value > 20_000) return invalid();
-        const length = lengthDescriptor.value as number;
+        const rawLength = lengthDescriptor && "value" in lengthDescriptor
+          ? lengthDescriptor.value
+          : undefined;
+        if (typeof rawLength !== "number" || !Number.isSafeInteger(rawLength) ||
+            rawLength < 0 || rawLength > 20_000) return invalid();
+        const length = rawLength;
         const keys = Object.keys(descriptors).filter((key) => key !== "length");
         if (keys.length !== length) return invalid();
         ancestors.add(item);
