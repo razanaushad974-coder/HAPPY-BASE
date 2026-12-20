@@ -119,14 +119,22 @@ export class ExecutionEngineDispatchProvider
     // request/capability or malformed evidence list must never be persisted
     // as the successful outcome for this idempotency key. Leave the claim
     // IN_PROGRESS so recovery requires explicit reconciliation, not replay.
+    const terminalFailureStatuses = new Set([
+      "FAILED", "BLOCKED", "NOT_YET_CONNECTED", "CANCELLED",
+    ]);
     if (
       !result || typeof result !== "object" ||
       typeof result.id !== "string" || !result.id.trim() ||
       result.requestId !== request.id ||
       result.capability !== request.capability ||
+      (result.status !== "COMPLETED" && !terminalFailureStatuses.has(result.status)) ||
+      (result.error !== undefined && typeof result.error !== "string") ||
       !Array.isArray(result.evidenceIds) ||
       result.evidenceIds.some((id) => typeof id !== "string" || !id.trim())
     ) {
+      // READY/RUNNING/WAITING_APPROVAL and unknown statuses are not terminal
+      // provider outcomes. Keep the invocation IN_PROGRESS for reconciliation;
+      // never misreport a non-terminal engine state as a definitive failure.
       throw new Error("EXECUTION_ENGINE_RESULT_BINDING_INVALID");
     }
     const observation: ProviderDispatchObservation =
