@@ -939,6 +939,9 @@ export async function runNextRecoveredDispatch(input: {
     }
     return { status: "NO_RECOVERABLE_DISPATCH" };
   }
+  if (candidateRow.status !== "RECOVERY_CANDIDATE") {
+    return { status: "RECOVERY_DISCOVERY_FAILED" };
+  }
   const requestValue = copyJsonSafeValue(candidateRow.request);
   if (requestValue === INVALID_JSON_SAFE_VALUE || !requestValue ||
       typeof requestValue !== "object" || Array.isArray(requestValue)) {
