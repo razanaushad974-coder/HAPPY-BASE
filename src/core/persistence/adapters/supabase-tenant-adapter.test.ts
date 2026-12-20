@@ -251,6 +251,11 @@ async function main(): Promise<void> {
   });
   assert.deepEqual(pageCalls[1].args[0], {
     p_organization_id: "org-1", p_workspace_id: "workspace-1",
+    p_entity_type: "MEMORY", p_cursor_entity_type: null,
+    p_cursor_record_id: null, p_limit: 2,
+  });
+  assert.deepEqual(pageCalls[2].args[0], {
+    p_organization_id: "org-1", p_workspace_id: "workspace-1",
     p_entity_type: "MEMORY", p_cursor_entity_type: "MEMORY",
     p_cursor_record_id: "custom-to-json", p_limit: 2,
   });
