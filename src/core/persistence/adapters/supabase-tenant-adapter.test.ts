@@ -309,8 +309,8 @@ async function main(): Promise<void> {
   await adapter.transitionMissionTask(scope, {
     missionId: mission.id, taskId: task.id,
     expectedMissionVersion: 1, expectedTaskVersion: 1,
-    nextMission: { ...mission, status: "RUNNING" },
-    nextTask: { ...task, status: "RUNNING" },
+    nextMission: { ...mission, status: "RUNNING" as const },
+    nextTask: { ...task, status: "RUNNING" as const },
   });
   const transitionArgs = calls.find((call) => call.method === "happy_transition_mission_task_atomic")?.args[0] as Record<string, unknown>;
   assert.equal(transitionArgs.p_expected_mission_version, 1);
