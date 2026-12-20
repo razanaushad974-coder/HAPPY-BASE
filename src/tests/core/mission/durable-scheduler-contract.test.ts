@@ -34,11 +34,20 @@ const recoveredBindingKey = createExecutionIdempotencyKeyForBinding(
 if (recoveredBindingKey !== createExecutionIdempotencyKey(lease, request)) {
   throw new Error("Recovery idempotency binding helper diverged from the canonical lease helper.");
 }
-expectCode(() => createExecutionIdempotencyKeyForBinding(
+const nextAttemptKey = createExecutionIdempotencyKeyForBinding(
   lease.scope, lease.missionId, lease.taskId, lease.attempt + 1, request,
-), "DISPATCH_BINDING_MISMATCH");
-expectCode(() => createExecutionIdempotencyKeyForBinding(
+);
+if (nextAttemptKey === recoveredBindingKey) {
+  throw new Error("A new dispatch attempt must receive a distinct idempotency key.");
+}
+const otherPrincipalKey = createExecutionIdempotencyKeyForBinding(
   { ...lease.scope, userId: "other-user" }, lease.missionId, lease.taskId, lease.attempt, request,
+);
+if (otherPrincipalKey === recoveredBindingKey) {
+  throw new Error("A different authenticated principal must receive a distinct idempotency key.");
+}
+expectCode(() => createExecutionIdempotencyKeyForBinding(
+  lease.scope, "other-mission", lease.taskId, lease.attempt, request,
 ), "DISPATCH_BINDING_MISMATCH");
 
 const intent = {
