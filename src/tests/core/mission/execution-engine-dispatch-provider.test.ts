@@ -266,7 +266,7 @@ async function main(): Promise<void> {
   const misboundResultLedger = new TestLedger();
   let misboundResultExecutions = 0;
   const misboundResultProvider = new ExecutionEngineDispatchProvider({
-    async execute(input) {
+    async execute(input: ExecutionRequest) {
       misboundResultExecutions += 1;
       return {
         id: "foreign-engine-result",
@@ -317,7 +317,7 @@ async function main(): Promise<void> {
   ];
   for (const invalid of invalidEngineResults) {
     const invalidResultProvider = new ExecutionEngineDispatchProvider({
-      async execute(input) {
+      async execute(input: ExecutionRequest) {
         return invalid.result(input) as unknown as Awaited<ReturnType<ExecutionEngine["execute"]>>;
       },
     } as unknown as ExecutionEngine, new TestLedger());
