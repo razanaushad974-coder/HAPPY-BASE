@@ -61,7 +61,11 @@ export function createAwsEcsPostgresHappyWorker(
       return composition.broker.listAuthorizedTenantScopes();
     },
 
-    runOneRecoveredDispatch(scope: WorkerTenantScope) {
+    async runOneRecoveredDispatch(scope: WorkerTenantScope) {
+      // Check trusted worker identity before constructing a provider or opening
+      // a tenant-scoped invocation ledger. Disconnected runtimes must be inert.
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("list_recoverable_dispatches");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
       const dispatch = resolveProvider(scope);
       return orchestrator.runNextRecoveredWorkerDispatch({
         tenantScope: scope,
@@ -70,7 +74,9 @@ export function createAwsEcsPostgresHappyWorker(
       });
     },
 
-    runOneReadyTask(scope: WorkerTenantScope) {
+    async runOneReadyTask(scope: WorkerTenantScope) {
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("claim_task");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
       const tenantScope: TenantScope = {
         organizationId: scope.organizationId,
         workspaceId: scope.workspaceId,
@@ -88,7 +94,9 @@ export function createAwsEcsPostgresHappyWorker(
       });
     },
 
-    runOnePendingDispatch(scope: WorkerTenantScope) {
+    async runOnePendingDispatch(scope: WorkerTenantScope) {
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("claim_next_dispatch");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
       const dispatch = resolveProvider(scope);
       return orchestrator.runNextWorkerDispatch({
         tenantScope: scope,
