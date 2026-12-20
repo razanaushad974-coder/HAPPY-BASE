@@ -33,6 +33,8 @@ on:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
+      - "scripts/security/supabase-local-mission-approval-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
 
 permissions:
