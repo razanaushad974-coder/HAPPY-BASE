@@ -113,6 +113,57 @@ async function main(): Promise<void> {
   const nullProvider = await reconcileProviderDispatch(target, null as never, store);
   assert(nullProvider.status === "RECONCILIATION_REQUIRED", "null provider must fail closed");
 
+  let getterInvoked = false;
+  const getterResponse = Object.defineProperty({}, "status", {
+    enumerable: true,
+    get() { getterInvoked = true; return "SUCCEEDED"; },
+  });
+  const evidenceBeforeHostile = evidence.length;
+  const getterRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return getterResponse as unknown as Awaited<ReturnType<ProviderStatusReader["lookupByIdempotencyKey"]>>;
+    },
+  }, store);
+  assert(getterRejected.status === "RECONCILIATION_REQUIRED" && !getterInvoked,
+    "provider response accessors must be rejected without invocation");
+  assert(evidence.length === evidenceBeforeHostile, "hostile provider response must not be persisted");
+
+  const nestedGetter = Object.defineProperty({}, "secret", {
+    enumerable: true,
+    get() { getterInvoked = true; return "must-not-run"; },
+  });
+  const nestedRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-getter", result: nestedGetter };
+    },
+  }, store);
+  assert(nestedRejected.status === "RECONCILIATION_REQUIRED" && !getterInvoked,
+    "nested provider payload accessors must be rejected without invocation");
+
+  const extraFieldRejected = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "NOT_FOUND", trusted: true } as unknown as Awaited<ReturnType<ProviderStatusReader["lookupByIdempotencyKey"]>>;
+    },
+  }, store);
+  assert(extraFieldRejected.status === "RECONCILIATION_REQUIRED",
+    "provider response schemas must reject unexpected fields");
+
+  const mutableResult = { nested: { accepted: true } };
+  const immutableEvidence: ProviderReconciliationEvidence[] = [];
+  const immutableResult = await reconcileProviderDispatch(target, {
+    ...succeeded,
+    async lookupByIdempotencyKey() {
+      return { status: "SUCCEEDED", providerRequestId: "remote-immutable", result: mutableResult };
+    },
+  }, { async append(item) { immutableEvidence.push(item); } });
+  mutableResult.nested.accepted = false;
+  assert(immutableResult.status === "RECORDED" &&
+    (immutableEvidence[0].observation as { result: { nested: { accepted: boolean } } }).result.nested.accepted,
+    "persisted evidence must contain an immutable snapshot, not provider-owned references");
+
   console.log("Provider dispatch reconciliation contract tests: PASS");
 }
 void main();
