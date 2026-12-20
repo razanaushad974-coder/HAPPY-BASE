@@ -747,7 +747,7 @@ function readOwnDataRecord(value: unknown): Record<string, unknown> | null {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return null;
     if (Object.getOwnPropertySymbols(value).length) return null;
-    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
     const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [key, descriptor] of Object.entries(descriptors)) {
       if (!("value" in descriptor) || descriptor.get || descriptor.set) return null;
@@ -775,7 +775,7 @@ function copyJsonSafeValue(
     const prototype = Object.getPrototypeOf(value);
     if (Array.isArray(value)) {
       if (prototype !== Array.prototype || Object.getOwnPropertySymbols(value).length) return invalid;
-      const descriptors = Object.getOwnPropertyDescriptors(value);
+      const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
       const lengthDescriptor = descriptors.length;
       if (!lengthDescriptor || !("value" in lengthDescriptor) ||
           !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0 ||
@@ -804,7 +804,7 @@ function copyJsonSafeValue(
     }
     if (prototype !== Object.prototype && prototype !== null ||
         Object.getOwnPropertySymbols(value).length) return invalid;
-    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
     ancestors.add(value);
     const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [key, descriptor] of Object.entries(descriptors)) {
@@ -833,7 +833,7 @@ function readOwnDataArray(value: unknown): unknown[] | null {
   try {
     if (Object.getPrototypeOf(value) !== Array.prototype ||
         Object.getOwnPropertySymbols(value).length) return null;
-    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
     const lengthDescriptor = descriptors.length;
     if (!lengthDescriptor || !("value" in lengthDescriptor) ||
         !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0) return null;
