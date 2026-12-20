@@ -71,10 +71,10 @@ function normalizePageQuery(query: TenantRecordPageQuery): TenantRecordPageQuery
       }
       if (!("value" in descriptors[key])) throw new Error("page query accessors are not allowed");
     }
-    const limit = descriptors.limit?.value;
+    const rawLimit = descriptors.limit?.value;
     const entityType = descriptors.entityType?.value as EntityType | undefined;
     const cursorValue = descriptors.cursor?.value;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+    if (typeof rawLimit !== "number" || !Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 500) {
       throw new Error("invalid page size");
     }
     if (entityType !== undefined) validateEntity(entityType);
@@ -101,7 +101,7 @@ function normalizePageQuery(query: TenantRecordPageQuery): TenantRecordPageQuery
       }
       cursor = { entityType: cursorEntityType, recordId };
     }
-    return { limit, ...(entityType ? { entityType } : {}), ...(cursor ? { cursor } : {}) };
+    return { limit: rawLimit, ...(entityType ? { entityType } : {}), ...(cursor ? { cursor } : {}) };
   } catch {
     throw new TenantPersistenceError(
       "INVALID_RECORD_DATA",
