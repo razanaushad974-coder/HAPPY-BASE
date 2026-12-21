@@ -60,8 +60,14 @@ jobs:
         with:
           version: 3.2.0
 
-      - name: Verify existing canonical migration checksums before extension
-        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+      - name: Verify immutable 32-migration baseline before reconciling additive 0033
+        run: |
+          baseline_checksums="$(mktemp)"
+          awk '$2 != "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql" { print }' \\
+            docs/security/supabase-staging-migration-checksums.sha256 > "$baseline_checksums"
+          test "$(wc -l < "$baseline_checksums" | tr -d ' ')" = "32"
+          sha256sum --check "$baseline_checksums"
+          rm -f "$baseline_checksums"
 
       - name: Validate migration generator shell syntax
         run: bash -n scripts/security/generate-staging-migration-chain.sh
