@@ -1,6 +1,6 @@
 import { NamedExecutorFileMutationAuthorizer } from "../approval/named-executor-file-mutation-authorizer";
 import type { ExecutionRequest } from "./types";
-import { FileExecutionAdapter } from "./file-execution-adapter";
+import { FileExecutionAdapter, type FileReadAuthorizer } from "./file-execution-adapter";
 import {
   NotConnectedTenantWorkspaceProvisioner,
   resolveTenantWorkspaceExecutor,
@@ -88,6 +88,8 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   request: ExecutionRequest,
   options: {
     workspaceProvisioner?: TenantWorkspaceProvisioner;
+    /** Trusted server-owned path-scoped policy; never derive this from request input. */
+    readAuthorizer?: FileReadAuthorizer;
   } = {},
 ): Promise<FileExecutionCompositionResult> {
   if (!client || !request || request.capability !== "FILE") {
@@ -129,11 +131,10 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   );
   if (!tenant) return unavailable("Canonical organization/workspace membership could not be verified.", "BLOCKED");
 
-  // The current composition has no path-scoped FILE READ authorizer. Do not
-  // provision a persistent workspace or report READY for a request that this
-  // composition is structurally unable to authorize. READ remains a separate,
-  // default-deny capability until its own server-owned policy is wired.
-  if (request.action === "READ") {
+  // READ is admitted only when the caller supplies a trusted server-owned,
+  // path-scoped policy. It is never inferred from targetReference or caller
+  // approval booleans, and it never enters the mutation-grant lifecycle.
+  if (request.action === "READ" && !options.readAuthorizer) {
     return unavailable("FILE READ is not connected: a server-verified path-scoped read authorizer is required.");
   }
 
@@ -208,7 +209,7 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   // A separate path-scoped read policy must be supplied before READ is exposed.
   return {
     status: "READY",
-    adapter: new FileExecutionAdapter(authorizedWorkspaceExecutor, authorizer),
+    adapter: new FileExecutionAdapter(authorizedWorkspaceExecutor, authorizer, options.readAuthorizer),
     tenant,
   };
 }
