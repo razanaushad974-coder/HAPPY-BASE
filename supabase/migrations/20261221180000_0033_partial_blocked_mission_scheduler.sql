@@ -161,7 +161,12 @@ begin
 
   update public.happy_tenant_records
      set data = jsonb_set(
-           jsonb_set(data, '{status}', '"RUNNING"'::jsonb, false),
+           jsonb_set(
+             data,
+             '{status}',
+             to_jsonb(case when v_mission->>'status' = 'BLOCKED' then 'BLOCKED' else 'RUNNING' end),
+             false
+           ),
            '{updatedAt}', to_jsonb(v_updated_at_iso), false
          ),
          version = version + 1,
