@@ -255,6 +255,7 @@ begin
   end if;
 end
 $in_progress$;
+select set_config('happy.test.invocation_claim_token', :'invocation_claim_token', false);
 do $malformed_observation$
 begin
   begin
@@ -264,7 +265,7 @@ begin
       '20000000-0000-4000-8000-000000000002',
       '30000000-0000-4000-8000-000000000003',
       '80000000-0000-4000-8000-000000000008',
-      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
       '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"foreign-request","evidenceIds":[],"completedAt":null}}'::jsonb
     );
     raise exception 'misbound acknowledgement request unexpectedly accepted';
@@ -278,7 +279,7 @@ begin
       '20000000-0000-4000-8000-000000000002',
       '30000000-0000-4000-8000-000000000003',
       '80000000-0000-4000-8000-000000000008',
-      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
       '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":["evidence-1","evidence-1"],"completedAt":null}}'::jsonb
     );
     raise exception 'duplicate acknowledgement evidence IDs unexpectedly accepted';
@@ -292,7 +293,7 @@ begin
       '20000000-0000-4000-8000-000000000002',
       '30000000-0000-4000-8000-000000000003',
       '80000000-0000-4000-8000-000000000008',
-      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
       '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":"not-a-timestamp"}}'::jsonb
     );
     raise exception 'invalid acknowledgement timestamp unexpectedly accepted';
@@ -324,7 +325,7 @@ select private.happy_worker_complete_execution_invocation(
   '20000000-0000-4000-8000-000000000002',
   '30000000-0000-4000-8000-000000000003',
   '80000000-0000-4000-8000-000000000008',
-  'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+  'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
   '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":null}}'::jsonb
 );
 SQL
