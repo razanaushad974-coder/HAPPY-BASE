@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
 import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { MissionEngine } from "../../../core/mission/mission-engine";
 import { hasCompletePassedVerification } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import type { AtomicMissionGraphPersistence } from "../../../core/mission/atomic-mission-graph-persistence";
@@ -139,6 +140,33 @@ async function main(): Promise<void> {
     ],
   };
   const branching = orchestrator.create(branchingPlan);
+  const missionEngine = new MissionEngine();
+  const schedulableMission = missionEngine.createMission(branchingPlan);
+  const firstIndependentTask = schedulableMission.taskIds[0];
+  const secondIndependentTask = schedulableMission.taskIds[1];
+  if (!firstIndependentTask || !secondIndependentTask) {
+    throw new Error("Branching mission did not create two independent root tasks.");
+  }
+  const firstBlocked = missionEngine.updateTaskStatus(
+    schedulableMission,
+    schedulableMission.taskIds.map((id, index) => ({
+      ...branching.graph.tasks[index],
+      id,
+      missionId: schedulableMission.id,
+    })),
+    firstIndependentTask,
+    "BLOCKED",
+  );
+  const secondRunning = missionEngine.updateTaskStatus(
+    firstBlocked.mission,
+    firstBlocked.tasks,
+    secondIndependentTask,
+    "RUNNING",
+  );
+  if (firstBlocked.mission.status !== "BLOCKED" ||
+      secondRunning.tasks.find((task) => task.id === secondIndependentTask)?.status !== "RUNNING") {
+    throw new Error("A blocked root task prevented an independent dependency-ready root from running.");
+  }
   const [stepA, stepB, stepC] = branching.graph.tasks;
   if (!stepA || !stepB || !stepC ||
       stepA.dependencyIds.length !== 0 || stepB.dependencyIds.length !== 0 ||
