@@ -566,7 +566,8 @@ async function main(): Promise<void> {
     );
     const rootTask = persistedTaskRecords.find(
         (record) =>
-            (record.data?.dependencyIds ?? []).length === 0,
+            (record.data?.dependencyIds ?? []).length === 0 &&
+            (record.data?.status === "BLOCKED" || record.data?.status === "FAILED"),
     );
 
     assert(
@@ -574,8 +575,8 @@ async function main(): Promise<void> {
         "Resolved project target was not preserved in the persisted mission task graph.",
     );
     assert(
-        (rootTask?.data?.status === "BLOCKED" || rootTask?.data?.status === "FAILED"),
-        "The root task was not held after execution or verification failed.",
+        rootTask !== undefined,
+        "No failed or blocked root task was found after execution or verification failed.",
     );
     // The planner supplies explicit dependencies. A project-target task is
     // not necessarily downstream of the first root; independent roots may
