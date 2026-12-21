@@ -27,6 +27,14 @@ assert.match(candidate, /v_existing\.provider_request_id <> p_provider_request_i
 assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'provider',''\)\)\) = 0/i);
 assert.match(candidate, /length\(btrim\(coalesce\(p_observation->>'providerRequestId',''\)\)\) = 0/i);
 assert.match(candidate, /i\.provider_request_id = p_observation->>'providerRequestId'/i);
+assert.match(candidate, /p_observation->'response'->>'requestId' is distinct from v_execution_request_id/i);
+assert.match(candidate, /jsonb_typeof\(p_observation->'response'->'evidenceIds'\) is distinct from 'array'/i);
+assert.match(candidate, /count\(distinct evidence_id\)/i);
+assert.match(candidate, /pg_input_is_valid\(p_observation->'response'->>'completedAt', 'timestamptz'\)/i);
+assert.match(candidate, /INVALID_EXECUTION_INVOCATION_ACKNOWLEDGEMENT/i);
+assert.match(candidate, /INVALID_EXECUTION_INVOCATION_EVIDENCE_IDS/i);
+assert.match(candidate, /INVALID_EXECUTION_INVOCATION_FAILURE/i);
+
 assert.match(candidate, /revoke all on function private\.happy_worker_claim_execution_invocation/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_complete_execution_invocation/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_lookup_execution_invocation/i);
