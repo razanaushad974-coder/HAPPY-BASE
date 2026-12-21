@@ -78,6 +78,21 @@ async function main(): Promise<void> {
   assert(actorOrganizationMismatch.status === "NOT_YET_CONNECTED", "Actor membership arrays must match the canonical organization.");
   assert(provisionCalls === 0, "Provisioner was called with an actor whose organization membership did not match.");
 
+  let failedReleaseCalls = 0;
+  const unavailableAfterAllocation = await resolveTenantWorkspaceExecutor(context, {
+    async provision() { return { status: "NOT_YET_CONNECTED", reason: "mount unavailable" }; },
+    async release() { failedReleaseCalls += 1; },
+  });
+  assert(unavailableAfterAllocation.status === "NOT_YET_CONNECTED", "A provider without an executor must remain disconnected.");
+  assert(failedReleaseCalls === 1, "A partial temporary lease must be released when provisioning returns NOT_YET_CONNECTED.");
+
+  const throwingProvider = await resolveTenantWorkspaceExecutor(context, {
+    async provision() { throw new Error("mount failed after allocation"); },
+    async release() { failedReleaseCalls += 1; },
+  });
+  assert(throwingProvider.status === "NOT_YET_CONNECTED", "A throwing provider must fail closed.");
+  assert(failedReleaseCalls === 2, "A possibly partial temporary lease must be released when provisioning throws.");
+
   const root = mkdtempSync(join(tmpdir(), "happy-tenant-workspace-"));
   try {
     const executor = new WorkspaceCodeExecutor(root);
