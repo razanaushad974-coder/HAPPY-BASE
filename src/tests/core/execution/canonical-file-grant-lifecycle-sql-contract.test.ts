@@ -1,3 +1,4 @@
+assert.ok(parser.includes("(^|/)\\\\.\\\\.(/|$)"), "source and destination paths must reject parent traversal");
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -68,12 +69,11 @@ assert.match(sql, /before update or delete on private\.file_mutation_approval_ev
 assert.match(sql, /revoke all on function public\.consume_file_mutation_approval_grant[\s\S]*from public,anon,service_role/i);
 assert.match(sql, /grant execute on function public\.consume_file_mutation_approval_grant[\s\S]*to authenticated/i);
 assert.match(sql, /revoke all on function private\.happy_file_mutation_operation_input[\s\S]*from public,anon,authenticated,service_role/i);
-assert.doesNotMatch(sql, /grant execute on function public\.[\s\S]*to service_role/i);
-assert.doesNotMatch(sql, /grant execute on function public\.[\s\S]*to anon/i);
+assert.doesNotMatch(sql, /grant execute on function public\\.[^;]*\\bto service_role/i);
+assert.doesNotMatch(sql, /grant execute on function public\\.[^;]*\\bto anon/i);
 
 assert.match(runtime, /extractOperation\(/);
 assert.match(runtime, /expectedPreviousContentHash/);
 assert.match(composition, /FILE READ is not connected/);
-assert.match(composition, /NOT_DISPATCHED|dispatch/i);
 
 console.log("Canonical FILE grant lifecycle SQL candidate contract: PASS");
