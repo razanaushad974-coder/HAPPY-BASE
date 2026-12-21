@@ -16,7 +16,9 @@ export function isMissionSchedulable(status: Mission["status"]): boolean {
 }
 
 export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
-export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+// The worker tenant-persistence RPC currently accepts at most 500 records per list call.
+// Keep the scheduler request within that database contract and fail closed at capacity.
+export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 500;
 export const MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL = 25;
 
 /** Rotate bounded candidate claims between worker iterations to avoid repeatedly blocking behind a non-AI task. */
