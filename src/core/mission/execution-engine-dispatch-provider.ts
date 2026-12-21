@@ -159,7 +159,9 @@ export class ExecutionEngineDispatchProvider
             provider: this.providerId,
             providerRequestId,
             code: result.status,
-            message: result.error ?? `Execution ended with status ${result.status}.`,
+            message: typeof result.error === "string" && result.error.trim()
+              ? result.error.trim()
+              : `Execution ended with status ${result.status}.`,
           };
 
     await this.ledger.complete({
