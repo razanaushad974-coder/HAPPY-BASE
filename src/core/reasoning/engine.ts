@@ -196,35 +196,40 @@ export class ReasoningEngine {
     request: ReasoningRequest,
     risk: PlanRisk,
   ): ExecutionPlan {
+    // The deterministic fallback is deliberately sequential: understand and
+    // research precede implementation, which precedes tests and verification.
+    // MissionEngine now preserves this declared graph rather than inventing
+    // order-based dependencies, so declare the intended edges explicitly.
+    const stepIds = Array.from({ length: 5 }, () => createId("plan-step"));
     const steps: PlanStep[] = [
       {
-        id: createId("plan-step"),
+        id: stepIds[0],
         order: 1,
         action: "UNDERSTAND",
         title:
           "Understand the requested goal",
         description:
           "Resolve the user's goal, context, constraints, facts and unresolved references before execution.",
-        dependencies: [],
+        dependencies: [stepIds[0]],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
       },
       {
-        id: createId("plan-step"),
+        id: stepIds[1],
         order: 2,
         action: "RESEARCH",
         title:
           "Collect required knowledge",
         description:
           "Identify and use the knowledge required for the goal.",
-        dependencies: [],
+        dependencies: [stepIds[1]],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
       },
       {
-        id: createId("plan-step"),
+        id: stepIds[2],
         order: 3,
         action: "BUILD",
         title:
@@ -233,32 +238,32 @@ export class ReasoningEngine {
           "Hand the approved implementation work to the appropriate capability.",
         targetReference:
           request.resolvedReferences[0],
-        dependencies: [],
+        dependencies: [stepIds[1]],
         requiresApproval:
           risk !== "LOW",
         risk,
         verificationRequired: true,
       },
       {
-        id: createId("plan-step"),
+        id: stepIds[3],
         order: 4,
         action: "TEST",
         title: "Test the result",
         description:
           "Run validation before completion.",
-        dependencies: [],
+        dependencies: [stepIds[2]],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
       },
       {
-        id: createId("plan-step"),
+        id: stepIds[4],
         order: 5,
         action: "VERIFY",
         title: "Verify the outcome",
         description:
           "Verify the actual result and require evidence.",
-        dependencies: [],
+        dependencies: [stepIds[3]],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
