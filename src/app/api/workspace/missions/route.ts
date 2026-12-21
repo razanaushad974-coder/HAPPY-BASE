@@ -220,22 +220,50 @@ function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
 
+function hasExactKeys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
+  const allowed = new Set([...required, ...optional]);
+  return required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
+    Object.keys(value).every((key) => allowed.has(key));
+}
+
+function isStringArray(value: unknown, maximumItems = 100, maximumLength = 4_000): value is string[] {
+  return Array.isArray(value) && value.length <= maximumItems &&
+    value.every((item) => isNonEmptyString(item, maximumLength));
+}
+
+function isResolvedReference(value: unknown): value is NonNullable<PlanStep["targetReference"]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const reference = value as Record<string, unknown>;
+  return hasExactKeys(reference, ["token", "entityType", "entityId", "confidence", "source"]) &&
+    isNonEmptyString(reference.token, 256) &&
+    ["PROJECT", "MISSION", "TASK", "FILE", "DATABASE"].includes(String(reference.entityType)) &&
+    isNonEmptyString(reference.entityId, 256) &&
+    ["HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(String(reference.confidence)) &&
+    ["ACTIVE_CONTEXT", "PERSISTED_MEMORY"].includes(String(reference.source));
+}
+
 function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const plan = value as Record<string, unknown>;
-  if (!isNonEmptyString(plan.id, 128) ||
+  if (!hasExactKeys(plan, [
+        "id", "reasoningRequestId", "goal", "status", "risk", "resolvedReferences",
+        "assumptions", "unresolvedQuestions", "requiredCapabilities", "steps",
+        "expectedOutputs", "failureConditions", "verificationRequirements", "createdAt",
+      ]) ||
+      !isNonEmptyString(plan.id, 128) ||
       !isNonEmptyString(plan.reasoningRequestId, 128) ||
       !isNonEmptyString(plan.goal, 4_000) ||
       !["READY", "WAITING_APPROVAL"].includes(String(plan.status)) ||
       !ALLOWED_RISKS.has(plan.risk as PlanRisk) ||
       !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 100 ||
       !Array.isArray(plan.resolvedReferences) || plan.resolvedReferences.length > 100 ||
-      !Array.isArray(plan.assumptions) || plan.assumptions.length > 100 ||
-      !Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length > 100 ||
-      !Array.isArray(plan.requiredCapabilities) || plan.requiredCapabilities.length > 100 ||
-      !Array.isArray(plan.expectedOutputs) || plan.expectedOutputs.length > 100 ||
-      !Array.isArray(plan.failureConditions) || plan.failureConditions.length > 100 ||
-      !Array.isArray(plan.verificationRequirements) || plan.verificationRequirements.length > 100 ||
+      !plan.resolvedReferences.every(isResolvedReference) ||
+      !isStringArray(plan.assumptions) ||
+      !isStringArray(plan.unresolvedQuestions) ||
+      !isStringArray(plan.requiredCapabilities) ||
+      !isStringArray(plan.expectedOutputs) ||
+      !isStringArray(plan.failureConditions) ||
+      !isStringArray(plan.verificationRequirements) ||
       !isNonEmptyString(plan.createdAt, 64) || !Number.isFinite(Date.parse(plan.createdAt))) {
     return null;
   }
@@ -244,18 +272,20 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   for (const item of plan.steps) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const step = item as Record<string, unknown>;
-    if (!isNonEmptyString(step.id, 128) ||
+    if (!hasExactKeys(step, [
+          "id", "order", "action", "title", "description", "dependencies",
+          "requiresApproval", "risk", "verificationRequired",
+        ], ["targetReference"]) ||
+        !isNonEmptyString(step.id, 128) ||
         !Number.isSafeInteger(step.order) || Number(step.order) < 1 ||
         !ALLOWED_ACTIONS.has(step.action as PlanStepAction) ||
         !isNonEmptyString(step.title, 500) ||
         !isNonEmptyString(step.description, 4_000) ||
-        !Array.isArray(step.dependencies) || step.dependencies.length > 100 ||
-        step.dependencies.some((dependency) => !isNonEmptyString(dependency, 128)) ||
+        !isStringArray(step.dependencies, 100, 128) ||
         typeof step.requiresApproval !== "boolean" ||
         !ALLOWED_RISKS.has(step.risk as PlanRisk) ||
         typeof step.verificationRequired !== "boolean" ||
-        (step.targetReference !== undefined &&
-          (!step.targetReference || typeof step.targetReference !== "object" || Array.isArray(step.targetReference)))) {
+        (step.targetReference !== undefined && !isResolvedReference(step.targetReference))) {
       return null;
     }
     steps.push({
