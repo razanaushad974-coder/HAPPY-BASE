@@ -270,6 +270,34 @@ begin
     raise exception 'misbound acknowledgement request unexpectedly accepted';
   exception when sqlstate '22023' then null;
   end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":["evidence-1","evidence-1"],"completedAt":null}}'::jsonb
+    );
+    raise exception 'duplicate acknowledgement evidence IDs unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":"not-a-timestamp"}}'::jsonb
+    );
+    raise exception 'invalid acknowledgement timestamp unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
 end
 $malformed_observation$;
 do $fencing$
