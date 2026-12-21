@@ -446,7 +446,7 @@ async function main(): Promise<void> {
         requestId: input.id,
         capability: input.capability,
         status: "BLOCKED",
-        error: "adapter rejected the request",
+        error: "   ",
         evidenceIds: [],
         startedAt: new Date().toISOString(),
         completedAt: new Date().toISOString(),
@@ -456,7 +456,9 @@ async function main(): Promise<void> {
   const failedProvider = new ExecutionEngineDispatchProvider(new ExecutionEngine(failedRegistry), new TestLedger());
   const failed = await failedProvider.dispatch(request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" });
   assert(failed.kind === "DEFINITIVE_FAILURE" &&
-    failed.providerRequestId === "happy-execution:failed-key" && failureExecutions === 1,
+    failed.providerRequestId === "happy-execution:failed-key" &&
+    failed.kind === "DEFINITIVE_FAILURE" &&
+    failed.message === "Execution ended with status BLOCKED." && failureExecutions === 1,
     "non-completed engine result was not persisted with its stable provider request ID");
   const failedReplay = await failedProvider.dispatch(
     request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" },
