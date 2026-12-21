@@ -352,8 +352,11 @@ const independentRootProgress = missionEngine.updateTaskStatus(
   readySnapshot.graph.tasks.find((task) => task.dependencyIds.length === 0)!.id,
   "RUNNING",
 );
-if (independentRootProgress.status !== "RUNNING") {
-  throw new Error("MissionEngine blocked an independent ready root in a partially blocked mission.");
+if (
+  independentRootProgress.tasks.find((task) => task.id === readySnapshot.graph.tasks.find((item) => item.dependencyIds.length === 0)!.id)?.status !== "RUNNING" ||
+  independentRootProgress.mission.status !== "BLOCKED"
+) {
+  throw new Error("MissionEngine must run an independent ready root while preserving the mission's remaining BLOCKED state.");
 }
 let blockedDependentDenied = false;
 try {
