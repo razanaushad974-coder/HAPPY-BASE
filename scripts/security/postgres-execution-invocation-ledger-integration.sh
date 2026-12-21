@@ -255,6 +255,23 @@ begin
   end if;
 end
 $in_progress$;
+do $malformed_observation$
+begin
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"foreign-request","evidenceIds":[],"completedAt":null}}'::jsonb
+    );
+    raise exception 'misbound acknowledgement request unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
+end
+$malformed_observation$;
 do $fencing$
 begin
   begin
@@ -266,7 +283,7 @@ begin
       '80000000-0000-4000-8000-000000000008',
       'key-1','sha256:'||repeat('a',64),
       '99999999-0000-4000-8000-000000000099',
-      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED"}'::jsonb
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":null}}'::jsonb
     );
     raise exception 'stale claim token unexpectedly completed invocation';
   exception when sqlstate '55000' then null;
@@ -280,7 +297,7 @@ select private.happy_worker_complete_execution_invocation(
   '30000000-0000-4000-8000-000000000003',
   '80000000-0000-4000-8000-000000000008',
   'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
-  '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED"}'::jsonb
+  '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":null}}'::jsonb
 );
 SQL
 
@@ -447,7 +464,7 @@ begin
      '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
      '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),
      '99999999-0000-4000-8000-000000000099',
-     '{"provider":"fixture","providerRequestId":"provider-3","kind":"ACKNOWLEDGED"}'::jsonb
+     '{"provider":"fixture","providerRequestId":"provider-3","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-3","requestId":"request-3","evidenceIds":[],"completedAt":null}}'::jsonb
     );
     raise exception 'VERIFY unexpectedly completed CONTROL invocation';
   exception when insufficient_privilege then null;
