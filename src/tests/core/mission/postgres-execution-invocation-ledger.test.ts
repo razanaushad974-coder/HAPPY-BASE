@@ -421,6 +421,29 @@ async function main(): Promise<void> {
   assert(tokenlessClaim.status === "CONFLICT",
     "claim adapter accepted ACQUIRED without a database-issued claim token");
 
+
+  let blankFailureMessageRejected = false;
+  try {
+    await invalidAcknowledgementResponseLedger.complete({
+      outboxId: "outbox-blank-failure",
+      idempotencyKey: "blank-failure",
+      payloadDigest: "sha256:" + "6".repeat(64),
+      claimToken: "claim-token-blank-failure",
+      observation: {
+        kind: "DEFINITIVE_FAILURE",
+        provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:blank-failure",
+        code: "PROVIDER_REJECTED",
+        message: "   ",
+      },
+    });
+  } catch (error) {
+    blankFailureMessageRejected = error instanceof Error &&
+      error.message === "EXECUTION_LEDGER_INVALID_OBSERVATION";
+  }
+  assert(blankFailureMessageRejected,
+    "ledger accepted a definitive failure with a blank message");
+
   console.log("PostgreSQL execution invocation ledger adapter tests: PASS");
 }
 
