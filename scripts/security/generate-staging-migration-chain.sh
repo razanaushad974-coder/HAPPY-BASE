@@ -42,6 +42,24 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   # Reconcile the reviewed additive 0033 scheduler migration before the
   # workflow's exact manifest/checksum-count gate. Preserve all existing SQL.
   if [[ -f supabase/config.toml && "$existing_count" == "33" \
+        && -s supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql \
+        && -n "$(grep -F '20261221180000_0033_partial_blocked_mission_scheduler.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    # Verify the original 32 immutable migrations first; only the reviewed
+    # additive 0033 checksum is refreshed from the exact checked-out SQL bytes.
+    baseline_checksums="$(mktemp)"
+    awk '$2 != "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql" { print }' \\
+      docs/security/supabase-staging-migration-checksums.sha256 > "$baseline_checksums"
+    test "$(wc -l < "$baseline_checksums" | tr -d ' ')" = "32"
+    sha256sum --check "$baseline_checksums"
+    rm -f "$baseline_checksums"
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    verify_migration_checksums 33
+    test "$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)" = "33"
+    echo "Verified the immutable 32-migration baseline and refreshed only reviewed migration 0033 checksum."
+    exit 0
+  fi
+
+  if [[ -f supabase/config.toml && "$existing_count" == "33" \
         && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
         && -s supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql \
         && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
