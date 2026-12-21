@@ -69,7 +69,7 @@ function mapObservation(value: unknown): ProviderDispatchObservation {
   if (row.kind === "DEFINITIVE_FAILURE" && typeof row.provider === "string" && row.provider.trim() &&
       typeof row.providerRequestId === "string" && row.providerRequestId.trim() &&
       typeof row.code === "string" && row.code.trim() &&
-      typeof row.message === "string") {
+      typeof row.message === "string" && row.message.trim()) {
     return Object.freeze({ kind: "DEFINITIVE_FAILURE", provider: row.provider,
       providerRequestId: row.providerRequestId, code: row.code, message: row.message });
   }
