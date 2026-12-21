@@ -34,6 +34,36 @@ assert.match(candidate, /pg_input_is_valid\(p_observation->'response'->>'complet
 assert.match(candidate, /INVALID_EXECUTION_INVOCATION_ACKNOWLEDGEMENT/i);
 assert.match(candidate, /INVALID_EXECUTION_INVOCATION_EVIDENCE_IDS/i);
 assert.match(candidate, /INVALID_EXECUTION_INVOCATION_FAILURE/i);
+const completionFunction = candidate.match(
+  /create or replace function private\.happy_worker_complete_execution_invocation\([\s\S]*?as \$complete_invocation\$([\s\S]*?)\$complete_invocation\$;/i,
+);
+assert.ok(completionFunction, "completion function must have a complete, balanced dollar-quoted body");
+assert.match(
+  completionFunction[1],
+  /p_payload_digest is null or p_payload_digest !~ '\^sha256:\[a-f0-9\]\{64\}\
+
+assert.match(candidate, /revoke all on function private\.happy_worker_claim_execution_invocation/i);
+assert.match(candidate, /revoke all on function private\.happy_worker_complete_execution_invocation/i);
+assert.match(candidate, /revoke all on function private\.happy_worker_lookup_execution_invocation/i);
+assert.match(candidate, /from public, anon, authenticated, service_role/i);
+assert.doesNotMatch(candidate, /grant execute on function/i);
+assert.doesNotMatch(candidate, /auth\.uid\(\)|current_setting\(/i);
+
+assert.match(adapter, /completedObservation/);
+assert.match(adapter, /typeof row\.providerRequestId === "string" && row\.providerRequestId\.trim\(\)/);
+assert.match(adapter, /EXECUTION_LEDGER_INVALID_OBSERVATION/);
+assert.match(adapter, /EXECUTION_LEDGER_PROVIDER_REQUEST_ID_MISMATCH/);
+assert.equal(
+  (adapter.match(/completedObservation\(row\.provider_request_id, row\.observation\)/g) ?? []).length,
+  2,
+  "claim replay and lookup must both bind observations to the stored provider request id",
+);
+
+console.log("Execution invocation ledger SQL candidate contract: PASS");
+/,
+  "completion function must preserve the full SHA-256 digest constraint",
+);
+
 
 assert.match(candidate, /revoke all on function private\.happy_worker_claim_execution_invocation/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_complete_execution_invocation/i);
