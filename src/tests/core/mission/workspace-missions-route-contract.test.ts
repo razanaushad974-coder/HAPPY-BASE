@@ -60,6 +60,12 @@ assert.doesNotMatch(route, /body\.role|body\.userId|body\.approverId|service_rol
 assert.match(route, /function hasExactKeys\(/);
 assert.match(route, /function isResolvedReference\(/);
 assert.match(route, /function hasValidPlanStepGraph\(/);
+assert.match(route, /function hasBoundPlanReferences\(/);
+assert.match(route, /byToken\.has\(reference\.token\)/);
+assert.match(route, /declared\.entityType === target\.entityType/);
+assert.match(route, /declared\.entityId === target\.entityId/);
+assert.match(route, /!hasBoundPlanReferences\(/);
+
 assert.match(route, /plan\.resolvedReferences\.every\(isResolvedReference\)/);
 assert.match(route, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
 assert.match(route, /if \(!hasValidPlanStepGraph\(steps\)\) return null/);
