@@ -242,6 +242,40 @@ function isResolvedReference(value: unknown): value is NonNullable<PlanStep["tar
     ["ACTIVE_CONTEXT", "PERSISTED_MEMORY"].includes(String(reference.source));
 }
 
+function hasValidPlanStepGraph(steps: readonly PlanStep[]): boolean {
+  const byId = new Map<string, PlanStep>();
+  const orders = new Set<number>();
+  for (const step of steps) {
+    if (byId.has(step.id) || orders.has(step.order)) return false;
+    byId.set(step.id, step);
+    orders.add(step.order);
+  }
+
+  for (const step of steps) {
+    const dependencies = new Set<string>();
+    for (const dependency of step.dependencies) {
+      if (dependencies.has(dependency) || dependency === step.id || !byId.has(dependency)) {
+        return false;
+      }
+      dependencies.add(dependency);
+    }
+  }
+
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string): boolean => {
+    if (visiting.has(id)) return false;
+    if (visited.has(id)) return true;
+    visiting.add(id);
+    const step = byId.get(id);
+    if (!step || step.dependencies.some((dependency) => !visit(dependency))) return false;
+    visiting.delete(id);
+    visited.add(id);
+    return true;
+  };
+  return [...byId.keys()].every(visit);
+}
+
 function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const plan = value as Record<string, unknown>;
@@ -301,6 +335,11 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       ...(step.targetReference ? { targetReference: step.targetReference as PlanStep["targetReference"] } : {}),
     });
   }
+
+  // Reject ambiguous or unsafe dependency graphs before any durable write:
+  // step IDs and order values must be unique, dependencies must resolve inside
+  // this plan, and cycles/self-dependencies are not executable.
+  if (!hasValidPlanStepGraph(steps)) return null;
 
   const parsed: ExecutionPlan = {
     id: plan.id,
