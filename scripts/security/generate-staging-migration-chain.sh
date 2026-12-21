@@ -59,6 +59,15 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   # The current branch carries the reviewed 32-migration chain. Preserve every
   # SQL file; validate the exact manifest and checksums before accepting it or
   # appending a separately reviewed migration 0033 candidate.
+  if [[ -f supabase/config.toml && "$existing_count" == "33" \
+        && -s supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql \
+        && -n "$(grep -F '20261221180000_0033_partial_blocked_mission_scheduler.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    verify_migration_checksums 33
+    test "$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)" = "33"
+    echo "Validated the exact 33-migration chain; preserve SQL and checksums."
+    exit 0
+  fi
+
   if [[ -f supabase/config.toml && "$existing_count" == "32" \
         && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
         && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
