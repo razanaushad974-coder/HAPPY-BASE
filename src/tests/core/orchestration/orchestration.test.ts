@@ -577,9 +577,34 @@ async function main(): Promise<void> {
         (rootTask?.data?.status === "BLOCKED" || rootTask?.data?.status === "FAILED"),
         "The root task was not held after execution or verification failed.",
     );
+    // The planner supplies explicit dependencies. A project-target task is
+    // not necessarily downstream of the first root; independent roots may
+    // proceed while another root is blocked. Check actual descendants.
+    const blockedRootId = rootTask ? restoredTasks.find((record) =>
+        (record as PersistedTaskRecord).data === rootTask.data)?.id : undefined;
+    const blockedDescendantIds = new Set<string>();
+    let expanded = true;
+    while (expanded && blockedRootId) {
+        expanded = false;
+        for (const record of persistedTaskRecords) {
+            const id = restoredTasks.find((candidate) =>
+                (candidate as PersistedTaskRecord).data === record.data)?.id;
+            if (id && !blockedDescendantIds.has(id) &&
+                (record.data?.dependencyIds ?? []).some((dependencyId) =>
+                    dependencyId === blockedRootId || blockedDescendantIds.has(dependencyId))) {
+                blockedDescendantIds.add(id);
+                expanded = true;
+            }
+        }
+    }
     assert(
-        targetTask?.data?.status === "PENDING",
-        "A dependent task ran before its prerequisite passed verification.",
+        [...blockedDescendantIds].every((id) =>
+            persistedTaskRecords.find((record) =>
+                restoredTasks.find((candidate) =>
+                    (candidate as PersistedTaskRecord).data === record.data)?.id === id
+            )?.data?.status === "PENDING"
+        ),
+        "A descendant task ran before its blocked prerequisite passed verification.",
     );
     const restoredVerification =
         approvedCase.verificationRequestId
