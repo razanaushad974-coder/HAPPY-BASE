@@ -55,6 +55,13 @@ async function main(): Promise<void> {
     join(process.cwd(), "src/core/mission/orchestrator.ts"),
     "utf8",
   );
+  const schedulerMigration = readFileSync(
+    join(process.cwd(), "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql"),
+    "utf8",
+  );
+  if (!schedulerMigration.includes("case when v_mission->>'status' = 'BLOCKED' then 'BLOCKED' else 'RUNNING' end")) {
+    throw new Error("Claiming an independent task must preserve a partially BLOCKED mission status.");
+  }
   for (const contract of [
     'verificationRequest.id !== verificationRequestId',
     'verificationRequest.entityType !== "VERIFICATION_REQUEST"',
