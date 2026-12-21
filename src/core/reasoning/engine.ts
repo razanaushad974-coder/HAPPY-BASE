@@ -206,11 +206,10 @@ export class ReasoningEngine {
         id: stepIds[0],
         order: 1,
         action: "UNDERSTAND",
-        title:
-          "Understand the requested goal",
+        title: "Understand the requested goal",
         description:
           "Resolve the user's goal, context, constraints, facts and unresolved references before execution.",
-        dependencies: [stepIds[0]],
+        dependencies: [],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
@@ -219,11 +218,9 @@ export class ReasoningEngine {
         id: stepIds[1],
         order: 2,
         action: "RESEARCH",
-        title:
-          "Collect required knowledge",
-        description:
-          "Identify and use the knowledge required for the goal.",
-        dependencies: [stepIds[1]],
+        title: "Collect required knowledge",
+        description: "Identify and use the knowledge required for the goal.",
+        dependencies: [stepIds[0]],
         requiresApproval: false,
         risk: "LOW",
         verificationRequired: true,
@@ -232,15 +229,12 @@ export class ReasoningEngine {
         id: stepIds[2],
         order: 3,
         action: "BUILD",
-        title:
-          "Execute the planned work",
+        title: "Execute the planned work",
         description:
           "Hand the approved implementation work to the appropriate capability.",
-        targetReference:
-          request.resolvedReferences[0],
+        targetReference: request.resolvedReferences[0],
         dependencies: [stepIds[1]],
-        requiresApproval:
-          risk !== "LOW",
+        requiresApproval: risk !== "LOW",
         risk,
         verificationRequired: true,
       },
@@ -249,8 +243,7 @@ export class ReasoningEngine {
         order: 4,
         action: "TEST",
         title: "Test the result",
-        description:
-          "Run validation before completion.",
+        description: "Run validation before completion.",
         dependencies: [stepIds[2]],
         requiresApproval: false,
         risk: "LOW",
@@ -261,8 +254,7 @@ export class ReasoningEngine {
         order: 5,
         action: "VERIFY",
         title: "Verify the outcome",
-        description:
-          "Verify the actual result and require evidence.",
+        description: "Verify the actual result and require evidence.",
         dependencies: [stepIds[3]],
         requiresApproval: false,
         risk: "LOW",
