@@ -47,8 +47,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     # Verify the original 32 immutable migrations first; only the reviewed
     # additive 0033 checksum is refreshed from the exact checked-out SQL bytes.
     baseline_checksums="$(mktemp)"
-    awk '$2 != "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql" { print }' \\
-      docs/security/supabase-staging-migration-checksums.sha256 > "$baseline_checksums"
+    awk '$2 != "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql" { print }' docs/security/supabase-staging-migration-checksums.sha256 > "$baseline_checksums"
     test "$(wc -l < "$baseline_checksums" | tr -d ' ')" = "32"
     sha256sum --check "$baseline_checksums"
     rm -f "$baseline_checksums"
