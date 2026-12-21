@@ -10,6 +10,11 @@ import type {
 
 import { MissionEngine } from "./mission-engine";
 
+/** A partially blocked mission may still contain independent ready roots. */
+export function isMissionSchedulable(status: Mission["status"]): boolean {
+  return status === "READY" || status === "RUNNING" || status === "BLOCKED";
+}
+
 export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
 export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
 export const MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL = 25;
@@ -388,7 +393,7 @@ export class MissionOrchestrator {
     }
 
     const candidates = missions
-      .filter((record) => record.data.status === "READY" || record.data.status === "RUNNING")
+      .filter((record) => isMissionSchedulable(record.data.status))
       .flatMap((record) => {
         const missionTasks = tasksByMission.get(record.data.id) ?? [];
         const byId = new Map(missionTasks.map((task) => [task.id, task]));
