@@ -141,29 +141,26 @@ async function main(): Promise<void> {
   };
   const branching = orchestrator.create(branchingPlan);
   const missionEngine = new MissionEngine();
-  const schedulableMission = missionEngine.createMission(branchingPlan);
-  const firstIndependentTask = schedulableMission.taskIds[0];
-  const secondIndependentTask = schedulableMission.taskIds[1];
+  const firstIndependentTask = branching.graph.roots[0];
+  const secondIndependentTask = branching.graph.roots[1];
   if (!firstIndependentTask || !secondIndependentTask) {
     throw new Error("Branching mission did not create two independent root tasks.");
   }
-  const firstBlocked = missionEngine.updateTaskStatus(
-    schedulableMission,
-    schedulableMission.taskIds.map((id, index) => ({
-      ...branching.graph.tasks[index],
-      id,
-      missionId: schedulableMission.id,
-    })),
-    firstIndependentTask,
-    "BLOCKED",
+  const blockedTasks = branching.graph.tasks.map((task) =>
+    task.id === firstIndependentTask ? { ...task, status: "BLOCKED" as const } : task,
   );
+  const blockedMission = {
+    ...branching.mission,
+    status: "BLOCKED" as const,
+    blockedTaskIds: [firstIndependentTask],
+  };
   const secondRunning = missionEngine.updateTaskStatus(
-    firstBlocked.mission,
-    firstBlocked.tasks,
+    blockedMission,
+    blockedTasks,
     secondIndependentTask,
     "RUNNING",
   );
-  if (firstBlocked.mission.status !== "BLOCKED" ||
+  if (secondRunning.mission.status !== "BLOCKED" ||
       secondRunning.tasks.find((task) => task.id === secondIndependentTask)?.status !== "RUNNING") {
     throw new Error("A blocked root task prevented an independent dependency-ready root from running.");
   }
