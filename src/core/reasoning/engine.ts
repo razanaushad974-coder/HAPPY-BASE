@@ -343,7 +343,7 @@ LOW, MEDIUM, HIGH, CRITICAL
 
 Rules:
 - Every step must require verification.
-- dependsOn is an array of 1-based step order numbers that must complete before this step; use [] only for independent root steps.
+- dependsOn is an array of 1-based step positions that must complete before this step; use [] only for independent root steps.
 - Only reference earlier steps. Never reference the current step or a later step.
 - HIGH or CRITICAL actions require approval.
 - Never invent execution evidence.
