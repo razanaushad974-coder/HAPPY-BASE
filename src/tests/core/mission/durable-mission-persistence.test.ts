@@ -127,13 +127,15 @@ async function main(): Promise<void> {
   const plan = reasoning.createExecutionPlan({ goal: "Create a durable mission record." });
   if (plan.status !== "READY") throw new Error("Expected a READY plan for durable creation.");
 
+  const baseStep = plan.steps[0];
+  if (!baseStep) throw new Error("Reasoning plan did not contain a seed step.");
   const branchingPlan = {
     ...plan,
     id: "branching-plan-contract",
     steps: [
-      { ...plan.steps[0], id: "step-a", order: 1, dependencies: [] },
-      { ...plan.steps[0], id: "step-b", order: 2, dependencies: [] },
-      { ...plan.steps[0], id: "step-c", order: 3, dependencies: ["step-a"] },
+      { ...baseStep, id: "step-a", order: 1, dependencies: [] },
+      { ...baseStep, id: "step-b", order: 2, dependencies: [] },
+      { ...baseStep, id: "step-c", order: 3, dependencies: ["step-a"] },
     ],
   };
   const branching = orchestrator.create(branchingPlan);
