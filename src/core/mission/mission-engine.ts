@@ -210,7 +210,11 @@ export class MissionEngine {
       target.status !== "RUNNING" &&
       mission.status !== "READY" &&
       mission.status !== "RUNNING" &&
-      mission.status !== "VERIFYING"
+      mission.status !== "VERIFYING" &&
+      // A BLOCKED mission may still have independent dependency-ready tasks.
+      // Keep approval/failure/cancellation terminal gates closed, while the
+      // dependency check below prevents blocked descendants from starting.
+      mission.status !== "BLOCKED"
     ) {
       throw new Error(
         `Mission ${mission.id} is not executable while in status ${mission.status}.`,
