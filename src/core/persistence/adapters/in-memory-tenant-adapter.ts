@@ -11,6 +11,13 @@ import {
 
 type CompleteScope = TenantScope & { userId: string };
 
+function compareUtf8Binary(left: string, right: string): number {
+  // Match PostgreSQL COLLATE "C" ordering byte-for-byte. JavaScript's native
+  // string comparison uses UTF-16 code units and can order non-BMP IDs
+  // differently from PostgreSQL's UTF-8 byte ordering.
+  return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}
+
 function key(
   scope: CompleteScope,
   entityType: EntityType,
@@ -80,11 +87,12 @@ export class InMemoryTenantPersistenceAdapter implements AsyncTenantPersistenceA
           (!query.entityType || record.entityType === query.entityType);
       })
       .map(([, record]) => structuredClone(record as TenantPersistedRecord<T>))
-      .sort((a, b) => a.entityType < b.entityType ? -1 :
-        a.entityType > b.entityType ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      .sort((a, b) => compareUtf8Binary(a.entityType, b.entityType) ||
+        compareUtf8Binary(a.id, b.id))
       .filter((record) => !query.cursor ||
-        record.entityType > query.cursor.entityType ||
-        (record.entityType === query.cursor.entityType && record.id > query.cursor.recordId));
+        compareUtf8Binary(record.entityType, query.cursor.entityType) > 0 ||
+        (record.entityType === query.cursor.entityType &&
+          compareUtf8Binary(record.id, query.cursor.recordId) > 0));
     const selected = rows.slice(0, query.limit + 1);
     const hasMore = selected.length > query.limit;
     const records = selected.slice(0, query.limit);
