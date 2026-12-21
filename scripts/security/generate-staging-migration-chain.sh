@@ -51,7 +51,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
     test "$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)" = "32"
     test "$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/' docs/security/supabase-staging-migration-checksums.sha256)" = "32"
     sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
-    printf '%s\\n' '| 33 | `20261221180000_0033_partial_blocked_mission_scheduler.sql` | `direct reviewed partial-blocked mission scheduler eligibility correction` |' >> docs/security/supabase-staging-migration-chain.md
+    printf '%s\n' '| 33 | `20261221180000_0033_partial_blocked_mission_scheduler.sql` | `direct reviewed partial-blocked mission scheduler eligibility correction` |' >> docs/security/supabase-staging-migration-chain.md
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Reconciled reviewed additive migration 0033 with the ordered manifest and SHA-256 registry."
     exit 0
