@@ -266,7 +266,13 @@ async function main() {
     },
   );
   assert.equal(scopedReadComposition.status, "READY");
+  const scopedReadProvisionBefore = provisionCalls;
+  const scopedReadReleaseBefore = releaseCalls;
   const scopedReadResult = await scopedReadComposition.adapter.execute(readRequest);
+  assert.equal(provisionCalls, scopedReadProvisionBefore + 1,
+    "authorized READ must provision a tenant workspace after path authorization");
+  assert.equal(releaseCalls, scopedReadReleaseBefore + 1,
+    "authorized READ must release its temporary workspace lease");
   assert.equal(scopedReadResult.status, "COMPLETED");
   assert.equal((scopedReadResult.output as { content?: string }).content, "scoped-read-content");
   assert.equal(scopedReadClient.calls.includes("resolve_authenticated_file_mutation_approval_grant"), false);
