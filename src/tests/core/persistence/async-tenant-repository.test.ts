@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
   AsyncTenantScopedRepository,
   TenantBoundTransactionAdapter,
@@ -141,6 +143,39 @@ async function main(): Promise<void> {
     if (!malformedScopeDenied) {
       throw new Error("A malformed runtime tenant scope must fail closed with INVALID_TENANT_SCOPE.");
     }
+  }
+
+  // Keyset cursors must use the same byte ordering in memory and PostgreSQL.
+  // U+10000 sorts before U+E000 in UTF-16, but after it in UTF-8/C collation.
+  const unicodeAdapter = new InMemoryTenantPersistenceAdapter();
+  await unicodeAdapter.create(scopeA, "MISSION", "\u{10000}", { value: "non-BMP" });
+  await unicodeAdapter.create(scopeA, "MISSION", "\uE000", { value: "BMP" });
+  const unicodePage = await unicodeAdapter.listPage(scopeA, {
+    entityType: "MISSION",
+    limit: 2,
+  });
+  const expectedBinaryOrder = ["\uE000", "\u{10000}"];
+  if (JSON.stringify(unicodePage.records.map((record) => record.id)) !==
+      JSON.stringify(expectedBinaryOrder)) {
+    throw new Error("In-memory keyset order must match PostgreSQL UTF-8 C collation for Unicode IDs.");
+  }
+  const unicodeContinuation = await unicodeAdapter.listPage(scopeA, {
+    entityType: "MISSION",
+    limit: 1,
+    cursor: { entityType: "MISSION", recordId: expectedBinaryOrder[0] },
+  });
+  if (unicodeContinuation.records.length !== 1 ||
+      unicodeContinuation.records[0].id !== expectedBinaryOrder[1]) {
+    throw new Error("Unicode keyset cursor continuation must not skip or reorder records.");
+  }
+
+  const keysetSql = readFileSync(
+    "supabase/drafts/20261218_tenant_record_keyset_pagination_candidate.sql",
+    "utf8",
+  );
+  if (!/r\.entity_type COLLATE "C"[\s\S]*r\.record_id COLLATE "C"[\s\S]*>\s*\([\s\S]*p_cursor_entity_type COLLATE "C"[\s\S]*p_cursor_record_id COLLATE "C"/.test(keysetSql) ||
+      !/ORDER BY r\.entity_type COLLATE "C" ASC, r\.record_id COLLATE "C" ASC/.test(keysetSql)) {
+    throw new Error("Tenant keyset SQL must apply PostgreSQL C collation to both cursor comparison and ordering.");
   }
 
   console.log("Async tenant repository contract: PASS");
