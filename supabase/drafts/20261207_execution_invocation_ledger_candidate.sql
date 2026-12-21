@@ -234,18 +234,140 @@ set search_path = pg_catalog
 as $complete_invocation$
 declare
   v_actor uuid;
+  v_execution_request_id text;
+  v_evidence_count bigint;
+  v_distinct_evidence_count bigint;
 begin
   v_actor := private.happy_require_worker_tenant_scope(
     p_worker_principal_id, p_organization_id, p_workspace_id, p_user_id, 'CONTROL'
   );
   if v_actor is null or p_outbox_id is null or p_claim_token is null
      or p_idempotency_key is null or length(btrim(p_idempotency_key)) = 0
-     or p_payload_digest is null or p_payload_digest !~ '^sha256:[a-f0-9]{64}$'
+     or p_payload_digest is null or p_payload_digest !~ '^sha256:[a-f0-9]{64}
+$complete_invocation$;
+
+create or replace function private.happy_worker_lookup_execution_invocation(
+  p_worker_principal_id uuid,
+  p_organization_id uuid,
+  p_workspace_id uuid,
+  p_user_id uuid,
+  p_idempotency_key text,
+  p_provider_request_id text
+)
+returns table (
+  claim_status text,
+  provider_request_id text,
+  observation jsonb
+)
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $lookup_invocation$
+declare
+  v_actor uuid;
+  v_existing private.happy_execution_invocations%rowtype;
+begin
+  v_actor := private.happy_require_worker_tenant_scope(
+    p_worker_principal_id, p_organization_id, p_workspace_id, p_user_id, 'VERIFY'
+  );
+  if v_actor is null or p_idempotency_key is null
+     or length(btrim(p_idempotency_key)) = 0
+     or p_provider_request_id is null or length(btrim(p_provider_request_id)) = 0 then
+    raise exception 'INVALID_EXECUTION_INVOCATION_LOOKUP' using errcode = '22023';
+  end if;
+
+  select * into v_existing
+    from private.happy_execution_invocations i
+   where i.organization_id = p_organization_id
+     and i.workspace_id = p_workspace_id
+     and i.user_id = v_actor
+     and i.idempotency_key = p_idempotency_key
+   for share;
+
+  if not found then
+    return query select 'NOT_FOUND'::text, p_provider_request_id, null::jsonb;
+  elsif v_existing.provider_request_id <> p_provider_request_id then
+    return query select 'CONFLICT'::text, v_existing.provider_request_id, null::jsonb;
+  elsif v_existing.status = 'COMPLETED' then
+    return query select 'COMPLETED'::text, v_existing.provider_request_id, v_existing.observation;
+  else
+    return query select 'IN_PROGRESS'::text, v_existing.provider_request_id, null::jsonb;
+  end if;
+end;
+$lookup_invocation$;
+
+revoke all on function private.happy_worker_claim_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,text,text)
+  from public, anon, authenticated, service_role;
+revoke all on function private.happy_worker_complete_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,uuid,jsonb)
+  from public, anon, authenticated, service_role;
+revoke all on function private.happy_worker_lookup_execution_invocation(uuid,uuid,uuid,uuid,text,text)
+  from public, anon, authenticated, service_role;
+
+commit;
+
      or p_observation is null or jsonb_typeof(p_observation) is distinct from 'object'
      or length(btrim(coalesce(p_observation->>'provider',''))) = 0
      or coalesce(p_observation->>'kind','') not in ('ACKNOWLEDGED','DEFINITIVE_FAILURE')
      or length(btrim(coalesce(p_observation->>'providerRequestId',''))) = 0 then
     raise exception 'INVALID_EXECUTION_INVOCATION_COMPLETION' using errcode = '22023';
+  end if;
+
+  -- Validate the complete terminal observation against the immutable request
+  -- binding before the one-way IN_PROGRESS -> COMPLETED transition.
+  select i.execution_request_id into v_execution_request_id
+    from private.happy_execution_invocations i
+   where i.organization_id = p_organization_id
+     and i.workspace_id = p_workspace_id
+     and i.user_id = v_actor
+     and i.outbox_id = p_outbox_id
+     and i.idempotency_key = p_idempotency_key
+     and i.payload_digest = p_payload_digest
+     and i.claim_token = p_claim_token
+     and i.provider_request_id = p_observation->>'providerRequestId'
+     and i.status = 'IN_PROGRESS'
+   for update;
+
+  if not found then
+    raise exception 'EXECUTION_INVOCATION_FENCING_CONFLICT' using errcode = '55000';
+  end if;
+
+  if p_observation->>'kind' = 'ACKNOWLEDGED' then
+    if jsonb_typeof(p_observation->'response') is distinct from 'object'
+       or length(btrim(coalesce(p_observation->'response'->>'executionResultId',''))) = 0
+       or p_observation->'response'->>'requestId' is distinct from v_execution_request_id
+       or jsonb_typeof(p_observation->'response'->'evidenceIds') is distinct from 'array'
+       or not (p_observation->'response' ? 'completedAt')
+       or not (
+         jsonb_typeof(p_observation->'response'->'completedAt') = 'null'
+         or (
+           jsonb_typeof(p_observation->'response'->'completedAt') = 'string'
+           and pg_input_is_valid(p_observation->'response'->>'completedAt', 'timestamptz')
+         )
+       ) then
+      raise exception 'INVALID_EXECUTION_INVOCATION_ACKNOWLEDGEMENT' using errcode = '22023';
+    end if;
+
+    select count(*), count(distinct evidence_id)
+      into v_evidence_count, v_distinct_evidence_count
+      from (
+        select evidence.value #>> '{}' as evidence_id
+          from jsonb_array_elements(p_observation->'response'->'evidenceIds') evidence(value)
+      ) evidence_rows
+     where evidence_id is not null;
+
+    if v_evidence_count <> jsonb_array_length(p_observation->'response'->'evidenceIds')
+       or v_evidence_count <> v_distinct_evidence_count
+       or exists (
+         select 1
+           from jsonb_array_elements(p_observation->'response'->'evidenceIds') evidence(value)
+          where jsonb_typeof(evidence.value) is distinct from 'string'
+             or length(btrim(evidence.value #>> '{}')) = 0
+       ) then
+      raise exception 'INVALID_EXECUTION_INVOCATION_EVIDENCE_IDS' using errcode = '22023';
+    end if;
+  elsif length(btrim(coalesce(p_observation->>'code',''))) = 0
+        or jsonb_typeof(p_observation->'message') is distinct from 'string' then
+    raise exception 'INVALID_EXECUTION_INVOCATION_FAILURE' using errcode = '22023';
   end if;
 
   update private.happy_execution_invocations i
