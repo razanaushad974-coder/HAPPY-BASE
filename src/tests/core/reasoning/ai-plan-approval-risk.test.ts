@@ -19,6 +19,7 @@ async function main(): Promise<void> {
             action: "GET",
             title: "Read current state",
             description: "Read-only lookup.",
+            dependsOn: [],
             requiresApproval: false,
             risk: "LOW",
           },
@@ -27,6 +28,7 @@ async function main(): Promise<void> {
             action: "DELETE",
             title: "Delete production record",
             description: "Destructive operation.",
+            dependsOn: [1],
             requiresApproval: false,
             risk: "LOW",
           },
@@ -35,6 +37,7 @@ async function main(): Promise<void> {
             action: "DB_UPDATE",
             title: "Update production row",
             description: "Mutating database operation.",
+            dependsOn: [1],
             requiresApproval: false,
             risk: "LOW",
           },
@@ -61,6 +64,16 @@ async function main(): Promise<void> {
   assert(deletion?.requiresApproval === true && deletion.risk === "HIGH", "Model LOW risk must not downgrade DELETE.");
   assert(update?.requiresApproval === true && update.risk === "HIGH", "Model LOW risk must not downgrade DB_UPDATE.");
   assert(plan.status === "WAITING_APPROVAL", "Any sensitive step must hold the complete plan for approval.");
+  assert(
+    deletion?.dependencies.length === 1 &&
+      deletion.dependencies[0] === read?.id,
+    "AI-declared prerequisite must be preserved by generated step ID.",
+  );
+  assert(
+    update?.dependencies.length === 1 &&
+      update.dependencies[0] === read?.id,
+    "Independent downstream branches must preserve their declared prerequisite.",
+  );
 
   console.log("AI plan approval-risk regression test: PASS");
 }
