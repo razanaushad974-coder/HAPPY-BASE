@@ -110,7 +110,17 @@ jobs:
       - name: Worker scheduler draft contract
         run: bash scripts/security/worker-scheduler-draft-contract.sh
       - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+        run: |
+          # The hosted runner can carry a Microsoft apt feed that intermittently
+          # returns 403 and aborts apt-get update. PostgreSQL client packages
+          # come from Ubuntu; disable only that unrelated feed for this job.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
       - name: PostgreSQL RLS and CAS integration
         run: bash scripts/security/postgres-tenant-persistence-integration.sh
       - name: PostgreSQL worker principal registry integration
