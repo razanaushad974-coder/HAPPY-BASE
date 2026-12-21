@@ -458,7 +458,7 @@ Rules:
             effectiveRisk !== "LOW";
 
           return {
-            id: createId("plan-step"),
+            id: stepIds[index],
             order:
               typeof step.order ===
               "number"
