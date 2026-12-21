@@ -60,7 +60,7 @@ for (const rpc of [
   "consume_file_mutation_approval_grant",
   "list_authenticated_pending_file_mutation_approval_grants",
 ]) {
-  assert.ok(sql.includes(`function public.${rpc}(`), `missing FILE lifecycle RPC: ${rpc}`);
+  assert.ok(normalizedSql.includes(`function public.${rpc}(`), `missing FILE lifecycle RPC: ${rpc}`);
 }
 assert.match(sql, /v_request\.status<>'READY'[\s\S]*v_request\.approval_status<>'APPROVED'/i);
 assert.match(sql, /v_request\.capability<>'FILE'/i);
