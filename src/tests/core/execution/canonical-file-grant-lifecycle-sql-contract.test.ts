@@ -27,8 +27,9 @@ assert.match(sql, /happy_file_grant_no_self_approval/i);
 assert.match(sql, /required_role text not null default 'FOUNDER' check \(required_role='FOUNDER'\)/i);
 assert.match(sql, /status in \('PENDING','APPROVED','REJECTED','REVOKED','CONSUMED'\)/i);
 
-const parserStart = sql.indexOf("create or replace function private.happy_file_mutation_operation_input(");
-const parserEnd = sql.indexOf("create or replace function private.happy_file_mutation_operation_digest_v2(", parserStart);
+const normalizedSql = sql.toLowerCase();
+const parserStart = normalizedSql.indexOf("create or replace function private.happy_file_mutation_operation_input(");
+const parserEnd = normalizedSql.indexOf("create or replace function private.happy_file_mutation_operation_digest_v2(", parserStart);
 assert.ok(parserStart >= 0 && parserEnd > parserStart, "persisted operation parser boundaries must exist");
 const parser = sql.slice(parserStart, parserEnd);
 assert.match(parser, /jsonb_object_keys\(p_input\)/i);
@@ -40,8 +41,8 @@ assert.match(parser, /left\(v_operation->>'path',1\)/i);
 assert.match(parser, /\^\[A-Za-z\]:/i);
 assert.match(parser, /\.\./i);
 
-const digestStart = sql.indexOf("create or replace function private.happy_file_mutation_operation_digest_v2(");
-const digestEnd = sql.indexOf("DO $identity_policies$", digestStart);
+const digestStart = normalizedSql.indexOf("create or replace function private.happy_file_mutation_operation_digest_v2(");
+const digestEnd = normalizedSql.indexOf("do $identity_policies$", digestStart);
 assert.ok(digestStart >= 0 && digestEnd > digestStart, "V2 digest function boundaries must exist");
 const digest = sql.slice(digestStart, digestEnd);
 assert.match(digest, /HAPPY_FILE_MUTATION_OPERATION_V2/);
