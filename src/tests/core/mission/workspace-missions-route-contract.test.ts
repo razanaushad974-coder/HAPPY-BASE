@@ -56,4 +56,14 @@ assert.match(route, /INVALID_MISSION_APPROVAL/);
 assert.match(route, /expectedMissionVersion/);
 assert.doesNotMatch(route, /body\.role|body\.userId|body\.approverId|service_role/i);
 
+
+assert.match(route, /function hasExactKeys\(/);
+assert.match(route, /function isResolvedReference\(/);
+assert.match(route, /function hasValidPlanStepGraph\(/);
+assert.match(route, /plan\.resolvedReferences\.every\(isResolvedReference\)/);
+assert.match(route, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
+assert.match(route, /if \(!hasValidPlanStepGraph\(steps\)\) return null/);
+assert.match(route, /dependency === step\.id/);
+assert.match(route, /!byId\.has\(dependency\)/);
+
 console.log("Authenticated workspace mission route contract: PASS");
