@@ -39,7 +39,9 @@ assert.doesNotMatch(parser, /'READ'/i);
 assert.match(parser, /\[\[:cntrl:\]\]/i);
 assert.match(parser, /left\(v_operation->>'path',1\)/i);
 assert.match(parser, /\^\[A-Za-z\]:/i);
-assert.match(parser, /\.\./i);
+assert.match(parser, /replace\(v_operation->>'path'/i);
+assert.match(parser, /replace\(v_operation->>'destinationPath'/i);
+assert.match(parser, /~ '\(\^\|\/\)\\\.\\\.\(\/\|\$\)'/i, "normalized path traversal segments must be rejected");
 
 const digestStart = normalizedSql.indexOf("create or replace function private.happy_file_mutation_operation_digest_v2(");
 const digestEnd = normalizedSql.indexOf("do $identity_policies$", digestStart);
