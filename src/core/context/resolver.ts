@@ -93,7 +93,7 @@ export function buildContext(
             "persistentMemory",
             input.memorySummary,
             "MEMORY",
-            "HIGH",
+            "LOW",
           ),
         ]
       : [],

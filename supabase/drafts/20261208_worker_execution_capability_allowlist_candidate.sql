@@ -14,10 +14,9 @@ as $allowed$
     and p_organization_id is not null and p_workspace_id is not null
     and p_user_id is not null
     and p_execution_capability is not null
-    and p_execution_capability = any(array[
-      'CODE','FILE','API','BROWSER','SHELL','DATABASE','AI',
-      'DEPLOYMENT','PUBLISH','AUTOMATION'
-    ]::text[])
+    -- This ECS staging image is intentionally AI-only. Widening this
+    -- fixed capability set requires a separately reviewed worker release.
+    and p_execution_capability = 'AI'
     and exists (
       select 1 from private.happy_worker_principal_registry p
       join private.happy_worker_tenant_grants g

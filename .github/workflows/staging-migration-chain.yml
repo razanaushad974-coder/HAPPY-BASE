@@ -1,10 +1,11 @@
-name: HAPPY Supabase canonical migration and ledger replay
+name: HAPPY Supabase canonical migration and security-extension replay
 
 on:
   pull_request:
     branches:
       - platform/full-happy-audit-and-integration
       - feat/dispatch-recovery-capability-runtime-contract
+      - feat/file-execution-request-scoped-composition
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
@@ -16,12 +17,14 @@ on:
       - "scripts/security/postgres-model-b-recovery-rpc-integration.sh"
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
+      - "supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
       - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
       - "scripts/security/supabase-local-mission-approval-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
+      - docs/canonical-file-grant-lifecycle-reconciliation
       - agent/happy-completion-hardening-20261204
     paths:
       - "supabase/config.toml"
@@ -30,6 +33,8 @@ on:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
+      - "scripts/security/supabase-local-mission-approval-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
 
 permissions:
@@ -41,7 +46,7 @@ concurrency:
 
 jobs:
   replay:
-    name: Replay canonical migrations plus invocation ledger on local Supabase PostgreSQL 17
+    name: Replay canonical migrations plus pending security extensions on local Supabase PostgreSQL 17
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -55,17 +60,33 @@ jobs:
         with:
           version: 3.2.0
 
-      - name: Verify existing canonical migration checksums before extension
-        run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+      - name: Verify immutable 32-migration baseline before reconciling additive 0033
+        run: |
+          baseline_checksums="$(mktemp)"
+          awk '$2 != "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql" { print }' docs/security/supabase-staging-migration-checksums.sha256 > "$baseline_checksums"
+          test "$(wc -l < "$baseline_checksums" | tr -d ' ')" = "32"
+          sha256sum --check "$baseline_checksums"
+          rm -f "$baseline_checksums"
 
       - name: Validate migration generator shell syntax
         run: bash -n scripts/security/generate-staging-migration-chain.sh
+
+      - name: Reconcile and generate reviewed migration chain metadata
+        run: bash scripts/security/generate-staging-migration-chain.sh
+
+      - name: Verify exact migration manifest and checksum coverage
+        run: |
+          migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          manifest_count="$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)"
+          checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/' docs/security/supabase-staging-migration-checksums.sha256)"
+          test "$migration_count" = "$manifest_count"
+          test "$migration_count" = "$checksum_count"
       - name: Validate atomic mission graph harness shell syntax
         run: bash -n scripts/security/supabase-local-atomic-mission-graph-integration.sh
       - name: Validate mission approval harness shell syntax
         run: bash -n scripts/security/supabase-local-mission-approval-integration.sh
 
-      - name: Generate three additive ledger migrations through Supabase CLI
+      - name: Generate the next reviewed migration through Supabase CLI
         run: bash scripts/security/generate-staging-migration-chain.sh
 
       - name: Verify complete migration-chain checksums
@@ -88,6 +109,12 @@ jobs:
 
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
+
+      - name: Apply draft canonical FILE grant lifecycle on disposable local Supabase only
+        run: |
+          eval "$(supabase status --output env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
 
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
@@ -129,6 +156,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The replay job disables local SMTP in supabase/config.toml only for
+          # its disposable stack. Never carry that test-only edit into a commit
+          # or leave it unstaged across the branch rebase.
+          git restore -- supabase/config.toml
           git add supabase/migrations/*.sql docs/security/supabase-staging-migration-chain.md docs/security/supabase-staging-migration-checksums.sha256
           if git diff --cached --quiet; then
             echo "All CLI-generated migrations are already committed."

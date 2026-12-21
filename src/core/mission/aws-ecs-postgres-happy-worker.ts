@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { ExecutionEngine } from "../execution/engine";
 import type { TenantScope } from "../state/types";
-import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { WorkerTenantScope } from "./worker-database-broker";
+import { createAiOnlyExecutionEngine } from "../execution/ai-only-worker-engine";
 import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import { MissionOrchestrator } from "./orchestrator";
 import type { AwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
@@ -12,8 +11,6 @@ import type { DurableWorkerLoopResult } from "./durable-worker-loop";
 
 export interface AwsEcsPostgresHappyWorkerInput {
   readonly runtime: AwsEcsPostgresWorkerRuntime;
-  readonly executionEngine?: ExecutionEngine;
-  readonly provider?: IdempotentDispatchProvider;
   readonly reconciliationProvider?: ProviderStatusReader;
   readonly leaseMilliseconds?: number;
 }
@@ -25,13 +22,15 @@ export interface AwsEcsPostgresHappyWorker {
 
 /**
  * Connects the verified AWS runtime to HAPPY's existing MissionOrchestrator.
- * Exactly one real ExecutionEngine or idempotent provider must be supplied;
- * this factory never installs a fake/default execution adapter.
+ * The worker constructs its own AI-only engine. Callers cannot inject a wider
+ * ExecutionEngine or arbitrary dispatch provider that could run non-AI work
+ * under the database AI-only capability grant.
  */
 export function createAwsEcsPostgresHappyWorker(
   input: AwsEcsPostgresHappyWorkerInput,
 ): AwsEcsPostgresHappyWorker {
-  if (!input?.runtime?.tenantPersistence || (!!input.executionEngine === !!input.provider)) {
+  if (!input?.runtime?.tenantPersistence ||
+      typeof input.runtime.dependencies?.createExecutionInvocationLedger !== "function") {
     throw new TypeError("AWS_ECS_HAPPY_WORKER_DEPENDENCIES_INVALID");
   }
   const leaseMilliseconds = input.leaseMilliseconds ?? 60_000;
@@ -41,15 +40,15 @@ export function createAwsEcsPostgresHappyWorker(
 
   const dependencies = input.runtime.dependencies;
   const orchestrator = new MissionOrchestrator(dependencies);
+  // Pin the actual executable adapter set at the worker composition boundary,
+  // not merely in the SQL task-capability predicate.
+  const executionEngine = createAiOnlyExecutionEngine();
   const resolveProvider = (scope: WorkerTenantScope) => {
-    if (input.executionEngine) {
-      const provider = new ExecutionEngineDispatchProvider(
-        input.executionEngine,
-        dependencies.createExecutionInvocationLedger(scope),
-      );
-      return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };
-    }
-    return { provider: input.provider!, reconciliationProvider: input.reconciliationProvider };
+    const provider = new ExecutionEngineDispatchProvider(
+      executionEngine,
+      dependencies.createExecutionInvocationLedger(scope),
+    );
+    return { provider, reconciliationProvider: input.reconciliationProvider ?? provider };
   };
 
   const worker = Object.freeze({
@@ -62,7 +61,22 @@ export function createAwsEcsPostgresHappyWorker(
       return composition.broker.listAuthorizedTenantScopes();
     },
 
-    runOneReadyTask(scope: WorkerTenantScope) {
+    async runOneRecoveredDispatch(scope: WorkerTenantScope) {
+      // Check trusted worker identity before constructing a provider or opening
+      // a tenant-scoped invocation ledger. Disconnected runtimes must be inert.
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("list_recoverable_dispatches");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
+      const dispatch = resolveProvider(scope);
+      return orchestrator.runNextRecoveredWorkerDispatch({
+        tenantScope: scope,
+        leaseMilliseconds,
+        provider: dispatch.provider,
+      });
+    },
+
+    async runOneReadyTask(scope: WorkerTenantScope) {
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("claim_task");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
       const tenantScope: TenantScope = {
         organizationId: scope.organizationId,
         workspaceId: scope.workspaceId,
@@ -80,7 +94,9 @@ export function createAwsEcsPostgresHappyWorker(
       });
     },
 
-    runOnePendingDispatch(scope: WorkerTenantScope) {
+    async runOnePendingDispatch(scope: WorkerTenantScope) {
+      const readiness = await orchestrator.prepareWorkerRuntimeOperation("claim_next_dispatch");
+      if (readiness.status !== "COMPOSITION_AVAILABLE") return readiness;
       const dispatch = resolveProvider(scope);
       return orchestrator.runNextWorkerDispatch({
         tenantScope: scope,

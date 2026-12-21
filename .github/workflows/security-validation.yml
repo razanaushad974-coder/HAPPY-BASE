@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/file-execution-request-scoped-composition
       - security/file-mutation-authorizer
       - happy/server-verified-pipeline-approval
       - security/durable-file-mutation-grants
@@ -47,6 +48,7 @@ on:
     branches:
       - security/durable-file-mutation-grants
       - platform/full-happy-audit-and-integration
+      - docs/canonical-file-grant-lifecycle-reconciliation
       - agent/happy-completion-hardening-20261204
 
 permissions:
@@ -104,11 +106,21 @@ jobs:
       - name: PostgreSQL reconciliation evidence store contract
         run: npx --yes tsx@4.23.15 src/tests/core/persistence/postgres-provider-reconciliation-evidence-store.test.ts
       - name: Validate PostgreSQL harness shell syntax
-        run: bash -n scripts/security/postgres-tenant-persistence-integration.sh scripts/security/postgres-tenant-cas-concurrency.sh scripts/security/postgres-reconciliation-evidence-concurrency.sh scripts/security/postgres-worker-principal-registry-integration.sh scripts/security/worker-scheduler-draft-contract.sh
+        run: bash -n scripts/security/generate-staging-migration-chain.sh scripts/security/postgres-tenant-persistence-integration.sh scripts/security/postgres-tenant-cas-concurrency.sh scripts/security/postgres-reconciliation-evidence-concurrency.sh scripts/security/postgres-worker-principal-registry-integration.sh scripts/security/worker-scheduler-draft-contract.sh
       - name: Worker scheduler draft contract
         run: bash scripts/security/worker-scheduler-draft-contract.sh
       - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+        run: |
+          # The hosted runner can carry a Microsoft apt feed that intermittently
+          # returns 403 and aborts apt-get update. PostgreSQL client packages
+          # come from Ubuntu; disable only that unrelated feed for this job.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
       - name: PostgreSQL RLS and CAS integration
         run: bash scripts/security/postgres-tenant-persistence-integration.sh
       - name: PostgreSQL worker principal registry integration

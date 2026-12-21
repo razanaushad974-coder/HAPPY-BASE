@@ -1,5 +1,6 @@
 import type { PgQueryable } from "../persistence/adapters/postgres-tenant-adapter";
 import type { ExecutionRequest } from "../execution/types";
+import { createExecutionIdempotencyKeyForBinding, createExecutionPayloadDigest } from "./durable-scheduler-contract";
 import type {
   DispatchAttemptFence,
   DispatchAttemptClaimResult,
@@ -153,7 +154,8 @@ function one<Row>(rows: readonly Row[]): Row {
  */
 function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> {
   let visited = 0;
-  const invalid = () => {
+  const ancestors = new Set<object>();
+  const invalid = (): never => {
     throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
   };
   const copyJson = (item: unknown, depth: number): unknown => {
@@ -161,32 +163,70 @@ function immutableJsonRecord(value: unknown): Readonly<Record<string, unknown>> 
     if (visited > 20_000 || depth > 64) return invalid();
     if (item === null || typeof item === "string" || typeof item === "boolean") return item;
     if (typeof item === "number") return Number.isFinite(item) ? item : invalid();
-    if (Array.isArray(item)) {
-      return Object.freeze(item.map((entry) => copyJson(entry, depth + 1)));
+    if (!item || typeof item !== "object" || ancestors.has(item)) return invalid();
+    try {
+      if (Array.isArray(item)) {
+        if (Object.getPrototypeOf(item) !== Array.prototype || Object.getOwnPropertySymbols(item).length) {
+          return invalid();
+        }
+        const descriptors = Object.getOwnPropertyDescriptors(item as object);
+        const lengthDescriptor = descriptors.length;
+        const rawLength = lengthDescriptor && "value" in lengthDescriptor
+          ? lengthDescriptor.value
+          : undefined;
+        if (typeof rawLength !== "number" || !Number.isSafeInteger(rawLength) ||
+            rawLength < 0 || rawLength > 20_000) return invalid();
+        const length = rawLength;
+        const keys = Object.keys(descriptors).filter((key) => key !== "length");
+        if (keys.length !== length) return invalid();
+        ancestors.add(item);
+        const output: unknown[] = [];
+        for (let index = 0; index < length; index += 1) {
+          const descriptor = descriptors[String(index)];
+          if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set ||
+              !descriptor.enumerable) {
+            ancestors.delete(item);
+            return invalid();
+          }
+          output.push(copyJson(descriptor.value, depth + 1));
+        }
+        ancestors.delete(item);
+        return Object.freeze(output);
+      }
+      const prototype = Object.getPrototypeOf(item);
+      if ((prototype !== Object.prototype && prototype !== null) ||
+          Object.getOwnPropertySymbols(item).length) return invalid();
+      const descriptors = Object.getOwnPropertyDescriptors(item);
+      ancestors.add(item);
+      const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+      for (const [key, descriptor] of Object.entries(descriptors)) {
+        if (!("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+          ancestors.delete(item);
+          return invalid();
+        }
+        copy[key] = copyJson(descriptor.value, depth + 1);
+      }
+      ancestors.delete(item);
+      return Object.freeze(copy);
+    } catch {
+      return invalid();
     }
-    if (typeof item !== "object") return invalid();
-    const prototype = Object.getPrototypeOf(item);
-    if (prototype !== Object.prototype && prototype !== null) return invalid();
-    const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-    for (const [key, entry] of Object.entries(item)) {
-      copy[key] = copyJson(entry, depth + 1);
-    }
-    return Object.freeze(copy);
   };
 
   if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
   return copyJson(value, 0) as Readonly<Record<string, unknown>>;
 }
 
-function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
-  }
-  const row = value as Record<string, unknown>;
+function mapApprovedExecutionRequest(
+  value: unknown,
+  expectedMissionId: string,
+  expectedTaskId: string,
+): ExecutionRequest {
+  const row = immutableJsonRecord(value);
   const capabilities = ["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"];
   if (typeof row.id !== "string" || !row.id.trim() ||
-      typeof row.missionId !== "string" || !row.missionId.trim() ||
-      typeof row.taskId !== "string" || !row.taskId.trim() ||
+      typeof row.missionId !== "string" || row.missionId !== expectedMissionId ||
+      typeof row.taskId !== "string" || row.taskId !== expectedTaskId ||
       typeof row.capability !== "string" || !capabilities.includes(row.capability) ||
       typeof row.action !== "string" || !row.action.trim() ||
       !row.input || typeof row.input !== "object" || Array.isArray(row.input) ||
@@ -202,8 +242,8 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
     taskId: row.taskId,
     capability: row.capability as ExecutionRequest["capability"],
     action: row.action,
-    input: immutableJsonRecord(row.input),
-    ...(row.targetReference ? { targetReference: immutableJsonRecord(row.targetReference) as unknown as ExecutionRequest["targetReference"] } : {}),
+    input: row.input,
+    ...(row.targetReference ? { targetReference: row.targetReference as ExecutionRequest["targetReference"] } : {}),
     requiresApproval: true,
     approved: true,
     risk: "HIGH",
@@ -211,14 +251,18 @@ function mapApprovedExecutionRequest(value: unknown): ExecutionRequest {
   });
 }
 
-function mapLease(row: LeaseRow): WorkerTaskLease {
+function mapLease(
+  row: LeaseRow,
+  expectedMissionId: string,
+  expectedTaskId: string,
+): WorkerTaskLease {
   return Object.freeze({
     leaseId: nonEmpty(row.lease_id, "lease_id"),
     attempt: positiveInteger(integer(row.attempt, "attempt"), "attempt"),
     fencingToken: positiveInteger(integer(row.fencing_token, "fencing_token"), "fencing_token"),
     expiresAt: iso(row.expires_at, "expires_at"),
     taskVersion: positiveInteger(integer(row.task_version, "task_version"), "task_version"),
-    executionRequest: mapApprovedExecutionRequest(row.execution_request),
+    executionRequest: mapApprovedExecutionRequest(row.execution_request, expectedMissionId, expectedTaskId),
   });
 }
 
@@ -309,7 +353,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         "select * from private.happy_worker_claim_mission_task($1,$2,$3,$4,$5,$6,$7,$8)",
         [...scope, input.missionId, input.taskId, input.ownerId, input.leaseMilliseconds],
       );
-      return mapLease(one(result.rows));
+      return mapLease(one(result.rows), input.missionId, input.taskId);
     });
   }
 
@@ -532,8 +576,11 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         mission_id: string;
         task_id: string;
         execution_request_id: string;
+        capability: string;
+        action: string;
         lease_id: string;
         fencing_token: number | string;
+        attempt: number | string;
         attempt_epoch: number | string | null;
         attempt_expires_at: string | Date | null;
         idempotency_key: string | null;
@@ -562,13 +609,20 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         if (status !== "RECOVERY_CANDIDATE") {
           return Object.freeze({ status, outboxId, missionId, taskId, executionRequestId, attemptEpoch, attemptExpiresAt });
         }
-        if (!row.idempotency_key || !row.payload_digest || !row.payload ||
+        if (!row.idempotency_key || !/^happy-dispatch:v1:[0-9a-f]{64}$/.test(row.idempotency_key) ||
+            !row.payload_digest || !row.payload ||
             typeof row.payload_digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(row.payload_digest) ||
             !row.lease_id || !row.fencing_token || attemptEpoch === null || attemptExpiresAt === null) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
-        const request = mapApprovedExecutionRequest(row.payload);
-        if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId) {
+        const request = mapApprovedExecutionRequest(row.payload, missionId, taskId);
+        if (request.id !== executionRequestId || request.missionId !== missionId || request.taskId !== taskId ||
+            request.capability !== row.capability || request.action !== row.action ||
+            createExecutionPayloadDigest(request) !== row.payload_digest ||
+            createExecutionIdempotencyKeyForBinding(
+              { organizationId: input.tenantScope.organizationId, workspaceId: input.tenantScope.workspaceId, userId: input.tenantScope.userId },
+              missionId, taskId, positiveInteger(integer(row.attempt, "attempt"), "attempt"), request,
+            ) !== row.idempotency_key) {
           throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
         }
         return Object.freeze({

@@ -21,7 +21,7 @@ import {
 
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
-  | { kind: "DEFINITIVE_FAILURE"; provider: string; code: string; message: string };
+  | { kind: "DEFINITIVE_FAILURE"; provider: string; providerRequestId: string; code: string; message: string };
 
 export interface IdempotentDispatchProvider {
   readonly providerId: string;
@@ -682,6 +682,8 @@ export async function dispatchClaimedOutboxItem(
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
       (observation as { provider: string }).provider === provider.providerId &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
+      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&
       typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
@@ -690,7 +692,7 @@ export async function dispatchClaimedOutboxItem(
       const failure = observation as Extract<ProviderDispatchObservation, { kind: "DEFINITIVE_FAILURE" }>;
       outcome = {
         status: "FAILED",
-        outcome: { provider: failure.provider, code: failure.code, message: failure.message },
+        outcome: { provider: failure.provider, providerRequestId: failure.providerRequestId, code: failure.code, message: failure.message },
       };
     } else {
       // An unknown or malformed response cannot prove either success or failure.
@@ -739,8 +741,120 @@ export async function dispatchClaimedOutboxItem(
 }
 
 
+function readOwnDataRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    if (Object.getOwnPropertySymbols(value).length) return null;
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set) return null;
+      output[key] = descriptor.value;
+    }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
+function copyJsonSafeValue(
+  value: unknown,
+  ancestors: Set<object> = new Set(),
+  depth = 0,
+  budget: { nodes: number } = { nodes: 0 },
+): unknown | typeof INVALID_JSON_SAFE_VALUE {
+  const invalid = INVALID_JSON_SAFE_VALUE;
+  budget.nodes += 1;
+  if (budget.nodes > 10_000 || depth > 32) return invalid;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : invalid;
+  if (!value || typeof value !== "object" || ancestors.has(value)) return invalid;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (Array.isArray(value)) {
+      if (prototype !== Array.prototype || Object.getOwnPropertySymbols(value).length) return invalid;
+      const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
+      const lengthDescriptor = descriptors.length;
+      if (!lengthDescriptor || !("value" in lengthDescriptor) ||
+          !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0 ||
+          lengthDescriptor.value > 10_000) return invalid;
+      const length = lengthDescriptor.value as number;
+      const keys = Object.keys(descriptors).filter((key) => key !== "length");
+      if (keys.length !== length) return invalid;
+      ancestors.add(value);
+      const output: unknown[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = descriptors[String(index)];
+        if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set ||
+            !descriptor.enumerable) {
+          ancestors.delete(value);
+          return invalid;
+        }
+        const copied = copyJsonSafeValue(descriptor.value, ancestors, depth + 1, budget);
+        if (copied === invalid) {
+          ancestors.delete(value);
+          return invalid;
+        }
+        output.push(copied);
+      }
+      ancestors.delete(value);
+      return output;
+    }
+    if (prototype !== Object.prototype && prototype !== null ||
+        Object.getOwnPropertySymbols(value).length) return invalid;
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
+    ancestors.add(value);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+        ancestors.delete(value);
+        return invalid;
+      }
+      const copied = copyJsonSafeValue(descriptor.value, ancestors, depth + 1, budget);
+      if (copied === invalid) {
+        ancestors.delete(value);
+        return invalid;
+      }
+      output[key] = copied;
+    }
+    ancestors.delete(value);
+    return output;
+  } catch {
+    return invalid;
+  }
+}
+
+const INVALID_JSON_SAFE_VALUE = Symbol("INVALID_JSON_SAFE_VALUE");
+
+function readOwnDataArray(value: unknown): unknown[] | null {
+  if (!Array.isArray(value)) return null;
+  try {
+    if (Object.getPrototypeOf(value) !== Array.prototype ||
+        Object.getOwnPropertySymbols(value).length) return null;
+    const descriptors: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value as object);
+    const lengthDescriptor = descriptors.length;
+    if (!lengthDescriptor || !("value" in lengthDescriptor) ||
+        !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0) return null;
+    const length = lengthDescriptor.value as number;
+    if (Object.keys(descriptors).length !== length + 1) return null;
+    const output: unknown[] = [];
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = descriptors[String(index)];
+      if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set) return null;
+      output.push(descriptor.value);
+    }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
 export type DurableRecoveryPollResult =
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
+  | { readonly status: "RECOVERY_CONFIGURATION_INVALID" }
+  | { readonly status: "RECOVERY_BUSY"; readonly outboxId: string }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
@@ -790,7 +904,9 @@ export async function runNextRecoveredDispatch(input: {
       typeof input.broker.markRecoveredProviderStartIntent !== "function" ||
       typeof input.broker.heartbeatRecoveredDispatchAttempt !== "function" ||
       typeof input.broker.recordRecoveredDispatchOutcome !== "function") {
-    return { status: "NO_RECOVERABLE_DISPATCH" };
+    // Invalid worker configuration is an operational fault, never an empty queue.
+    // Keep it distinct so polling/monitoring cannot report false idleness.
+    return { status: "RECOVERY_CONFIGURATION_INVALID" };
   }
 
   let candidates: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>;
@@ -804,14 +920,61 @@ export async function runNextRecoveredDispatch(input: {
     // so operators can detect infrastructure failure instead of false idleness.
     return { status: "RECOVERY_DISCOVERY_FAILED" };
   }
-  if (!Array.isArray(candidates)) return { status: "RECOVERY_DISCOVERY_FAILED" };
-  const candidate = candidates.find((item) => item && item.status === "RECOVERY_CANDIDATE");
-  if (!candidate) {
-    const reconciliation = candidates.find((item) => item && item.status === "RECONCILIATION_REQUIRED");
-    return reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()
-      ? { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId }
-      : { status: "NO_RECOVERABLE_DISPATCH" };
+  const candidateRows = readOwnDataArray(candidates);
+  if (!candidateRows) return { status: "RECOVERY_DISCOVERY_FAILED" };
+  const normalizedRows = candidateRows.map(readOwnDataRecord);
+  if (normalizedRows.some((row) => row === null)) {
+    return { status: "RECOVERY_DISCOVERY_FAILED" };
   }
+  const candidateRow = normalizedRows.find((item) => item?.status === "RECOVERY_CANDIDATE");
+  if (!candidateRow) {
+    const reconciliation = normalizedRows.find((item) => item?.status === "RECONCILIATION_REQUIRED");
+    if (reconciliation && typeof reconciliation.outboxId === "string" && reconciliation.outboxId.trim()) {
+      return { status: "RECONCILIATION_REQUIRED", outboxId: reconciliation.outboxId };
+    }
+    const busy = normalizedRows.find((item) => item?.status === "BUSY");
+    if (busy && typeof busy.outboxId === "string" && busy.outboxId.trim()) {
+      // A live competing recovery attempt is not an empty queue.
+      return { status: "RECOVERY_BUSY", outboxId: busy.outboxId };
+    }
+    return { status: "NO_RECOVERABLE_DISPATCH" };
+  }
+  if (candidateRow.status !== "RECOVERY_CANDIDATE") {
+    return { status: "RECOVERY_DISCOVERY_FAILED" };
+  }
+  const requestValue = copyJsonSafeValue(candidateRow.request);
+  if (requestValue === INVALID_JSON_SAFE_VALUE || !requestValue ||
+      typeof requestValue !== "object" || Array.isArray(requestValue)) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  }
+  const requestRow = requestValue as Record<string, unknown>;
+  const allowedRequestKeys = new Set([
+    "id", "missionId", "taskId", "capability", "action", "input",
+    "targetReference", "requiresApproval", "approved", "risk", "createdAt",
+  ]);
+  const allowedCandidateKeys = new Set([
+    "status", "outboxId", "missionId", "taskId", "executionRequestId",
+    "leaseId", "fencingToken", "attemptEpoch", "attemptExpiresAt",
+    "idempotencyKey", "payloadDigest", "request",
+  ]);
+  if (Object.keys(requestRow).some((key) => !allowedRequestKeys.has(key)) ||
+      Object.keys(candidateRow).some((key) => !allowedCandidateKeys.has(key))) {
+    return { status: "RECOVERY_CLAIM_FAILED", outboxId: "unknown" };
+  }
+  const candidate = {
+    status: "RECOVERY_CANDIDATE" as const,
+    outboxId: candidateRow.outboxId,
+    missionId: candidateRow.missionId,
+    taskId: candidateRow.taskId,
+    executionRequestId: candidateRow.executionRequestId,
+    leaseId: candidateRow.leaseId,
+    fencingToken: candidateRow.fencingToken,
+    attemptEpoch: candidateRow.attemptEpoch,
+    attemptExpiresAt: candidateRow.attemptExpiresAt,
+    idempotencyKey: candidateRow.idempotencyKey,
+    payloadDigest: candidateRow.payloadDigest,
+    request: requestRow,
+  } as unknown as Extract<NonNullable<Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>[number]>, { status: "RECOVERY_CANDIDATE" }>;
   // Treat broker-returned rows as untrusted runtime data. A malformed row
   // must stop before it can select a recovery RPC or provider side effect.
   if (!candidate || typeof candidate.outboxId !== "string" || !candidate.outboxId.trim() ||
@@ -819,13 +982,15 @@ export async function runNextRecoveredDispatch(input: {
       typeof candidate.taskId !== "string" || !candidate.taskId.trim() ||
       typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
       typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
-      typeof candidate.idempotencyKey !== "string" || !candidate.idempotencyKey.trim() ||
+      typeof candidate.idempotencyKey !== "string" ||
+      !/^happy-dispatch:v1:[0-9a-f]{64}$/.test(candidate.idempotencyKey) ||
       typeof candidate.payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(candidate.payloadDigest) ||
       !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
       !Number.isSafeInteger(candidate.attemptEpoch) || candidate.attemptEpoch < 1 ||
       typeof candidate.attemptExpiresAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.attemptExpiresAt)) ||
       !candidate.request || typeof candidate.request !== "object" ||
+      typeof candidate.request.id !== "string" || !candidate.request.id.trim() ||
       candidate.request.id !== candidate.executionRequestId ||
       candidate.request.missionId !== candidate.missionId ||
       candidate.request.taskId !== candidate.taskId ||
@@ -834,6 +999,7 @@ export async function runNextRecoveredDispatch(input: {
       candidate.request.requiresApproval !== true ||
       candidate.request.approved !== true ||
       candidate.request.risk !== "HIGH" ||
+      candidate.payloadDigest !== createExecutionPayloadDigest(candidate.request as ExecutionRequest) ||
       typeof candidate.request.createdAt !== "string" ||
       !Number.isFinite(Date.parse(candidate.request.createdAt)) ||
       !("input" in candidate.request)) {
@@ -903,12 +1069,16 @@ export async function runNextRecoveredDispatch(input: {
       Math.max(1_000, heartbeatInterval * 2),
     );
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    const heartbeatOperation = input.broker.heartbeatRecoveredDispatchAttempt!({
-      tenantScope: input.tenantScope,
-      fence,
-      capability,
-      leaseMilliseconds: input.leaseMilliseconds,
-    });
+    // Defer invocation into the promise chain so both synchronous adapter
+    // throws and asynchronous RPC rejections follow the same fail-closed path.
+    const heartbeatOperation = Promise.resolve().then(() =>
+      input.broker.heartbeatRecoveredDispatchAttempt!({
+        tenantScope: input.tenantScope,
+        fence,
+        capability,
+        leaseMilliseconds: input.leaseMilliseconds,
+      }),
+    );
     const heartbeatTimeout = new Promise<never>((_resolve, reject) => {
       timeoutHandle = setTimeout(
         () => reject(new Error("RECOVERED_ATTEMPT_HEARTBEAT_TIMEOUT")),

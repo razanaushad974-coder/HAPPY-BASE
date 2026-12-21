@@ -78,6 +78,45 @@ async function main(): Promise<void> {
       "FILE adapter must await and consume a trusted remote workspace executor result.",
     );
 
+    const mutationContentLeakAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          content: "unexpected-private-file-content",
+          changedFiles: [operation.path],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mutationContentLeak = await mutationContentLeakAdapter.execute({
+      id: "file-mutation-content-leak-test",
+      taskId: "task-mutation-content-leak",
+      missionId: "mission-mutation-content-leak",
+      capability: "FILE",
+      action: "CREATE",
+      input: { operation: "CREATE", path: "remote/new.txt", content: "approved content" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mutationContentLeak.status === "FAILED" &&
+        mutationContentLeak.error === "Tenant workspace executor returned an invalid or mismatched operation result.",
+      "A mutation executor must not return file contents as a side channel.",
+    );
+
     const throwingRemoteAdapter = new FileExecutionAdapter({
       async executeOperation() {
         throw new Error("provider secret details must not escape");
@@ -612,6 +651,59 @@ async function main(): Promise<void> {
         typeof (authorizedRead.output as { content?: string }).content === "string" &&
         (authorizedRead.output as { content: string }).content.includes("export const fileAdapter = true;") ,
       "Scoped FILE READ authorizer did not allow the expected read.",
+    );
+
+    // A request-scoped adapter can be invoked concurrently by duplicate
+    // delivery. Serialize authorization + execution so one request cannot
+    // overwrite or release another request's prepared workspace lease.
+    let activeAuthorizations = 0;
+    let maximumConcurrentAuthorizations = 0;
+    let concurrentExecutions = 0;
+    const serializedAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        concurrentExecutions += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [operation.path],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() {
+        activeAuthorizations += 1;
+        maximumConcurrentAuthorizations = Math.max(
+          maximumConcurrentAuthorizations,
+          activeAuthorizations,
+        );
+        await Promise.resolve();
+        activeAuthorizations -= 1;
+        return true;
+      },
+    });
+    const concurrentRequest = (id: string) => ({
+      id,
+      taskId: "task-concurrent",
+      missionId: "mission-concurrent",
+      capability: "FILE" as const,
+      action: "CREATE" as const,
+      input: { operation: "CREATE", path: `${id}.txt`, content: "serialized" },
+      targetReference: target,
+      requiresApproval: true,
+      approved: true,
+      risk: "HIGH" as const,
+      createdAt: new Date().toISOString(),
+    });
+    const concurrentResults = await Promise.all([
+      serializedAdapter.execute(concurrentRequest("file-concurrent-one")),
+      serializedAdapter.execute(concurrentRequest("file-concurrent-two")),
+    ]);
+    assert(
+      concurrentResults.every((item) => item.status === "COMPLETED") &&
+        maximumConcurrentAuthorizations === 1 &&
+        concurrentExecutions === 2,
+      "Concurrent duplicate delivery raced the request-scoped authorization/execution lease.",
     );
 
     const throwingAdapter =

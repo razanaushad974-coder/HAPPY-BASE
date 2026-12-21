@@ -266,6 +266,8 @@ export class FileExecutionAdapter
   implements ExecutionAdapter
 {
   public readonly capability = "FILE" as const;
+  /** Serialize operations per request-scoped adapter so approval leases cannot race. */
+  private executionQueue: Promise<void> = Promise.resolve();
 
   constructor(
     /**
@@ -300,7 +302,18 @@ export class FileExecutionAdapter
     );
   }
 
-  async execute(
+  execute(
+    request: ExecutionRequest,
+  ): Promise<ExecutionResult> {
+    const run = this.executionQueue.then(
+      () => this.executeExclusive(request),
+      () => this.executeExclusive(request),
+    );
+    this.executionQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async executeExclusive(
     request: ExecutionRequest,
   ): Promise<ExecutionResult> {
     const startedAt =
@@ -412,7 +425,8 @@ export class FileExecutionAdapter
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
           !hasExpectedChangedFiles(candidate, operation) ||
-          (operation.action === "READ" && typeof candidate.content !== "string")) {
+          (operation.action === "READ" && typeof candidate.content !== "string") ||
+          (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
           ...baseResult(request, "FAILED", startedAt),
           error: "Tenant workspace executor returned an invalid or mismatched operation result.",

@@ -6,7 +6,8 @@ import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contr
 
 async function main(): Promise<void> {
   assert.equal(schedulerScanReachedCapacity(0, 0), false);
-  assert.equal(schedulerScanReachedCapacity(199, 999), false);
+  assert.equal(schedulerScanReachedCapacity(199, 499), false);
+  assert.equal(schedulerScanReachedCapacity(199, 500), true);
   assert.equal(schedulerScanReachedCapacity(200, 10), true);
   assert.equal(schedulerScanReachedCapacity(10, 1_000), true);
   const candidateIds = ["task-a", "task-b", "task-c", "task-d", "task-e"];

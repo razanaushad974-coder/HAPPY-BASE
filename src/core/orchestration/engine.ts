@@ -7,6 +7,7 @@ import {
 } from "../context/resolver";
 import { PersistentMemoryService } from "../memory/persistent-service";
 import { AsyncPersistentMemoryService } from "../memory/async-persistent-service";
+import { findMemoryConflicts, findMemoryDuplicates } from "../memory/conflicts";
 import { AsyncEvidenceService } from "../evidence/async-service";
 import { AsyncVerificationService } from "../verification/async-service";
 import { ReasoningOrchestrator } from "../reasoning/orchestrator";
@@ -359,23 +360,112 @@ export class HappyOrchestrationEngine {
                     "PIPELINE_COMMAND",
             });
 
-        const memoryContext =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                limit:
-                    20,
-            });
+        // Build context from the active mission and project first. A broad
+        // workspace search is retained only for memories with no project,
+        // mission, or task binding; this prevents unrelated project history
+        // from contaminating the current command while preserving shared facts.
+        const [taskMemories, missionMemories, projectMemories, workspaceMemories] = await Promise.all([
+            request.activeTaskId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    taskId: request.activeTaskId,
+                    limit: 10,
+                })
+                : Promise.resolve([]),
+            request.activeMissionId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    missionId: request.activeMissionId,
+                    limit: 10,
+                })
+                : Promise.resolve([]),
+            request.activeProjectId
+                ? persistentMemory.search({
+                    userId: request.userId,
+                    workspaceId: request.workspaceId,
+                    projectId: request.activeProjectId,
+                    limit: 10,
+                })
+                : Promise.resolve([]),
+            persistentMemory.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                limit: 10,
+            }),
+        ]);
+
+        const memoryContextById = new Map<
+            string,
+            Awaited<ReturnType<typeof persistentMemory.search>>[number]
+        >();
+        for (const memory of taskMemories) memoryContextById.set(memory.id, memory);
+        for (const memory of missionMemories) memoryContextById.set(memory.id, memory);
+        for (const memory of projectMemories) memoryContextById.set(memory.id, memory);
+        for (const memory of workspaceMemories) {
+            if (!memory.projectId && !memory.missionId && !memory.taskId) {
+                memoryContextById.set(memory.id, memory);
+            }
+        }
+        // Each scope has a bounded ten-record budget, with the most specific
+        // active scope inserted first and shared workspace facts last.
+        const memoryContext = [...memoryContextById.values()].slice(0, 40);
+
+        const memoryConflicts = findMemoryConflicts(memoryContext);
+        const memoryDuplicates = findMemoryDuplicates(memoryContext);
+        const memoryDuplicateFacts = memoryDuplicates.map((duplicate) =>
+            JSON.stringify({
+                kind: "DUPLICATE_PERSISTED_MEMORY",
+                key: duplicate.key.slice(0, 160),
+                type: duplicate.type,
+                scope: duplicate.scope,
+                userId: duplicate.userId,
+                workspaceId: duplicate.workspaceId,
+                projectId: duplicate.projectId,
+                missionId: duplicate.missionId,
+                taskId: duplicate.taskId,
+                value: duplicate.value,
+                memoryIds: duplicate.memoryIds.slice(0, 8),
+            }),
+        );
+        const memoryConflictFacts = memoryConflicts.map((conflict) =>
+            JSON.stringify({
+                kind: "UNRESOLVED_PERSISTED_MEMORY_CONFLICT",
+                key: conflict.key.slice(0, 160),
+                type: conflict.type,
+                scope: conflict.scope,
+                userId: conflict.userId,
+                workspaceId: conflict.workspaceId,
+                projectId: conflict.projectId,
+                missionId: conflict.missionId,
+                taskId: conflict.taskId,
+                candidates: conflict.candidates.slice(0, 8),
+            }),
+        );
+
+        const memoryPlanningFacts = [
+            ...memoryContext.map((memory) =>
+            JSON.stringify({
+                kind: "UNTRUSTED_PERSISTED_MEMORY",
+                type: memory.type,
+                scope: memory.scope,
+                confidence: memory.confidence,
+                key: memory.key.slice(0, 160),
+                value: memory.value.slice(0, 1200),
+                source: memory.source.slice(0, 120),
+                projectId: memory.projectId,
+                missionId: memory.missionId,
+                taskId: memory.taskId,
+                updatedAt: memory.updatedAt,
+            }),
+            ),
+            ...memoryConflictFacts,
+            ...memoryDuplicateFacts,
+        ];
 
         const memorySummary =
-            memoryContext
-                .map(
-                    (memory) =>
-                        `${memory.key}: ${memory.value}`,
-                )
-                .join("\n");
+            memoryPlanningFacts.join("\n");
 
         const memoryCount =
             await persistentMemory.count();
@@ -463,7 +553,9 @@ export class HappyOrchestrationEngine {
                     request.command,
                 resolvedReferences:
                     contextResolution.resolvedReferences,
-contextSummary:
+                knownFacts:
+                    memoryPlanningFacts,
+                contextSummary:
                     JSON.stringify({
                         context:
                             contextResolution,
@@ -785,6 +877,7 @@ contextSummary:
         const transitionTask = async (
             taskId: string,
             status: import("../mission/types").TaskStatus,
+            verificationRequestId?: string,
         ): Promise<{ mission: typeof currentMission; tasks: typeof currentTasks }> => {
             if (durableTenantScope && this.tenantPersistence) {
                 const persisted = await this.mission.transitionTaskDurable({
@@ -793,6 +886,7 @@ contextSummary:
                     missionId: currentMission.id,
                     taskId,
                     status,
+                    ...(verificationRequestId ? { verificationRequestId } : {}),
                 });
                 return { mission: persisted.mission, tasks: persisted.graph.tasks };
             }
@@ -805,6 +899,9 @@ contextSummary:
         };
 
         let executionRequestId: string | undefined;
+        // Keep the exposed execution/verification IDs as one matching pair.
+        // A multi-task mission may create several pairs; overwriting only the
+        // verification ID would make restart lookups join unrelated records.
         let verificationRequestId: string | undefined;
         const allEvidenceIds: string[] = [];
         let sawNotConnected = false;
@@ -1003,7 +1100,7 @@ contextSummary:
                     requiresEvidence: true,
                     createdAt: new Date().toISOString(),
                 };
-                verificationRequestId = verificationRequest.id;
+                verificationRequestId ??= verificationRequest.id;
 
                 if (asyncVerificationService) {
                     await asyncVerificationService.registerRequest(verificationRequest);
@@ -1109,7 +1206,7 @@ contextSummary:
                     sawBlocked = true;
                 }
 
-                const finalized = await transitionTask(task.id, finalTaskStatus);
+                const finalized = await transitionTask(task.id, finalTaskStatus, verificationRequestId);
                 currentMission = finalized.mission;
                 currentTasks = finalized.tasks;
 
@@ -1208,6 +1305,53 @@ contextSummary:
             evidenceIds: [...new Set(allEvidenceIds)],
             persisted: true,
         };
+
+        // Persist a compact mission outcome back into the same scoped memory
+        // service used by command/context resolution. Store references and
+        // verified task states, never raw execution output or secrets.
+        const missionOutcomeKey = `mission-outcome:${currentMission.id}`;
+        const missionOutcomeValue = JSON.stringify({
+            requestId: request.id,
+            missionId: currentMission.id,
+            projectId: request.activeProjectId,
+            planId: plan.id,
+            status: finalStatus,
+            progressPercent: currentMission.progressPercent,
+            completedTaskIds: currentMission.completedTaskIds,
+            blockedTaskIds: currentMission.blockedTaskIds,
+            failedTaskIds: currentMission.failedTaskIds,
+            tasks: currentTasks.map((task) => ({
+                id: task.id,
+                title: task.title,
+                status: task.status,
+                verificationRequired: task.verificationRequired,
+            })),
+            verificationRequestId,
+            evidenceIds: [...new Set(allEvidenceIds)],
+            completedAt: finalResult.trace.completedAt,
+        });
+        const priorMissionOutcome = await persistentMemory.search({
+            key: missionOutcomeKey,
+            missionId: currentMission.id,
+            limit: 1,
+        });
+        if (priorMissionOutcome[0]) {
+            await persistentMemory.update(priorMissionOutcome[0].id, {
+                value: missionOutcomeValue,
+                confidence: finalStatus === "COMPLETED" ? "HIGH" : "MEDIUM",
+            });
+        } else {
+            await persistentMemory.remember({
+                type: "MISSION",
+                scope: "MISSION",
+                projectId: request.activeProjectId,
+                missionId: currentMission.id,
+                key: missionOutcomeKey,
+                value: missionOutcomeValue,
+                confidence: finalStatus === "COMPLETED" ? "HIGH" : "MEDIUM",
+                source: "PIPELINE_MISSION_OUTCOME",
+            });
+        }
 
         await state.audit().create(
             `audit-final-${request.id}`,

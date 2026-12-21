@@ -1,62 +1,97 @@
 # FILE execution composition — lifecycle and production readiness
 
-**Status:** PR #54 adds request-scoped authorization composition and cross-language digest V2. FILE mutations remain unavailable unless a tenant-isolated workspace provider and the remaining canonical lifecycle/route controls are supplied. This is not production acceptance.
+**Status: validated local security candidate; execution remains NOT CONNECTED.** This document supersedes the older PR #54 checkpoint below. Passing local PostgreSQL/Supabase tests validates the candidate contracts; it does not authorize hosted migration, FILE execution, worker activation, or production deployment.
 
-## What PR #54 composes
+## Current implementation
 
-The factory uses one request-scoped Supabase client created by trusted server code. It verifies the session with `auth.getUser()`, loads the durable execution request assigned to that session, resolves canonical organization/workspace membership, and composes the named-executor verifier with authenticated grant lookup, persisted approver membership, and the atomic consume RPC.
+### Request-scoped authorization composition
 
-The approval role policy is server-owned:
-- `FOUNDER` grants require organization role `FOUNDER`.
-- `ADMIN` grants accept organization role `FOUNDER` or `ADMIN`.
-- Workspace role proves membership only; it never elevates approval authority.
+The request-scoped factory in `src/core/execution/supabase-file-execution-composition.ts`:
 
-No service-role client or caller-supplied principal identity is accepted. The same request-scoped user client is passed to every authenticated RPC, including `consume_file_mutation_approval_grant`, so the database can derive the executor from `auth.uid()`.
+- verifies the current user through Supabase Auth;
+- resolves the immutable execution request assigned to that user;
+- validates the exact canonical organization/workspace membership;
+- uses the same user-JWT client for grant lookup, persisted approver membership, and atomic one-shot consume;
+- requires an explicitly supplied tenant-isolated persistent workspace provider;
+- rejects FILE READ before provisioning or grant lookup because no path-scoped read authorizer is composed.
 
-The factory deliberately does not inject a FILE READ authorizer. READ and mutations remain denied unless their separate server-owned policies are composed.
+The role policy is server-owned: FOUNDER grants require organization-level FOUNDER; ADMIN grants accept organization-level FOUNDER or ADMIN. Workspace role proves membership only and never elevates approval authority.
 
-## Verification completed on PR #54 head c91d523
+### Durable FILE grant lifecycle candidate
 
-The exact head `c91d5230bb97511035f20c528a19baa20a36e902` passed all three relevant GitHub Actions workflows:
+`supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql` is a design-only candidate against the existing canonical `private.execution_requests` envelope. It defines grant/event persistence, strict persisted-operation parsing, V2 operation digest binding, a dedicated NOLOGIN/NOINHERIT/NOBYPASSRLS RPC owner, tenant-scoped RLS, and authenticated RPCs for:
 
-- HAPPY CI run `49730425849`: lint, TypeScript, security/contract tests, and production build — SUCCESS.
-- PostgreSQL security integration run `49730425932`: PostgreSQL 17 FILE digest V2 ASCII and multilingual parity; authorization/concurrency; transactional FILE grant RPC; authenticated execution-request/approval; dedicated worker-principal registry; and invocation-ledger checks — SUCCESS.
-- AWS worker container validation run `49730425805`: image build without publishing, non-root runtime, and entrypoint validation — SUCCESS.
+- create-or-get pending grant;
+- founder approve/reject;
+- executor/approver revoke;
+- exact executor-bound lookup;
+- current approver-membership lookup;
+- atomic one-shot consume;
+- bounded founder pending inbox.
 
-The PostgreSQL parity fixture proves the digest serializer's test vectors in PostgreSQL 17. It does not by itself prove that a canonical durable execution-request row persists the full operation envelope or that grant creation binds that row to the digest.
+The grant is distinct from generic execution-request approval. A request approval does not itself authorize a FILE mutation. The candidate is intentionally still under `supabase/drafts/`; it is **not migration 0033**, is not part of the ordered migration chain, and is not deployable.
 
-## Why the grant lifecycle is not fully wired yet
+### Authenticated application routes
 
-The draft `supabase/drafts/20261119_file_mutation_atomic_consume_candidate.sql` is a self-contained schema proposal, not a canonical migration. It defines a minimal `private.execution_requests` table with request/task/mission/principal/tenant/status fields, but it does not persist the complete operation envelope needed to prove that a pending grant is tied to the exact durable request input (capability, action, normalized path(s), target reference and content digest).
+The application has authenticated routes for grant creation, pending inbox, approve/reject, and revoke. They use the request-scoped Supabase user session, reject caller-supplied actor IDs, validate bounded input and origin/content type, return private/no-store responses, and explicitly report `dispatch: NOT_DISPATCHED`.
 
-The current authenticated execution-request runtime is richer: it stores approval status, risk, required role, input and digests, and allows lifecycle states such as `WAITING_APPROVAL`, `READY`, `RUNNING`, `COMPLETED`, `FAILED`, `BLOCKED` and `NOT_YET_CONNECTED`. The draft consume candidate's request table and status constraint do not match that runtime contract. Treating the draft as canonical or adding a grant-creation RPC against its minimal row would permit a mismatch between an approved execution request and the exact FILE operation being authorized.
+The founder dashboard inbox clears tenant-specific state on scope changes and prevents stale asynchronous responses or decisions from updating a newly selected tenant.
 
-There is also a lifecycle distinction:
-- `decide_authenticated_execution_request` approves/rejects the durable execution request.
-- `consume_file_mutation_approval_grant` consumes a distinct, exact FILE mutation grant.
-- A generic request approval is not itself a FILE mutation grant and must never be used as a substitute.
+### Worker boundary
 
-## Required canonical grant lifecycle contract
+The current AWS/Vercel worker execution engine is deliberately AI-only. It does not execute FILE operations. The FILE approval routes do not enqueue work. Do not expand the worker capability allowlist or dispatch FILE work until a trusted worker-side authorization contract exists that can prove the persisted grant, current approver authority, executor identity, exact operation digest, tenant binding, and one-time consumption in a single safe execution protocol.
 
-Before enabling grant creation or approval, reconcile the draft schema with the actual durable request table and add migration-backed RPCs with these properties:
+## Exact-head validation — 2026-12-18
 
-1. **Create pending grant:** derive requester/executor from the persisted request and verified JWT; accept no principal IDs from the caller. Bind the grant to the exact request/task/mission, tenant, FILE target, operation, normalized source/destination, and canonical digest of the complete mutation envelope. Reject if the persisted request is not approved/READY for execution or if any envelope field differs.
-2. **Approve/reject:** derive approver only from `auth.uid()`; lock the organization, workspace, request, membership rows and grant in a documented global order; require active organization/workspace membership and explicit organization-level FOUNDER/ADMIN role; prohibit requester or executor self-approval; atomically transition only PENDING grants and append immutable decision audit events.
-3. **Revoke/cancel:** authorize the original requester or currently authorized approver according to an explicit policy; serialize with consumption; never mutate immutable bindings; append an audit event.
-4. **Consume:** retain the existing atomic one-time consume transaction and directly assert that approver and executor are distinct. Use the database clock, exact immutable bindings, membership/role checks, one-winner semantics and same-transaction audit event.
-5. **Test the canonical schema:** run migration-created tables and RPCs under PostgreSQL 17 and real Supabase Auth/PostgREST JWT integration; test mismatch, replay, expiry, cross-tenant, role downgrade/revocation races, concurrent approve/revoke/consume and audit completeness.
+Branch head: `f1b555b02b66ebaa3ba0a1c8f2ca5820f79b03f9`.
 
-## Current safety state
+All four required workflows completed successfully on this exact head:
 
-- PostgreSQL 17 digest parity and the existing transactional/authenticated integration suites pass in CI on the recorded head.
-- No complete canonical grant creation/approval/rejection/revocation lifecycle has been promoted to a canonical migration.
-- No hosted Supabase migration or data write has been performed.
-- No FILE workspace storage provider is configured in the composition.
-- No authenticated API route or worker dispatch path is wired to this factory.
-- No FILE READ policy is supplied.
-- The durable execution-request creation path currently derives requester and executor as the same `auth.uid()` (self-execution v1); delegated execution requires a separately reviewed trusted-principal policy.
-- Do not enable FILE execution, merge this draft, or deploy until schema reconciliation, lifecycle RPCs, provider, route/worker wiring, FILE READ policy and exact-head security tests pass.
+| Workflow | Run | Result |
+|---|---:|---|
+| HAPPY CI — lint, TypeScript, security/contract tests, production build | `50277321646` | PASS |
+| PostgreSQL security integration — canonical PG17 prerequisites and lifecycle/concurrency suites | `50277321653` | PASS |
+| Clean local Supabase migration/security-extension replay | `50277321766` | PASS |
+| AWS worker container validation — build only, no publish | `50277321716` | PASS |
+
+The local Supabase replay started a disposable stack, replayed the committed 32-migration candidate chain from an empty local database, applied the FILE lifecycle draft only to that disposable local database, verified the dedicated worker LOGIN and tenant-persistence RPCs, and passed real Supabase Auth/PostgREST JWT checks.
+
+The JWT integration exercised requester and distinct founder identities across execution-request approval and FILE grant create/retry/approve/lookup/consume/replay-denial/revoke. It also verified live approver-membership revocation, tenant/workspace and row-owner boundaries, authenticated mission graph RPCs, founder mission approval, and the draft-only Model B recovery checks. The PostgreSQL 17 integration additionally passed concurrent one-winner grant consumption, revoke-vs-consume serialization, membership/role downgrade, organization suspension, and request-cancellation race checks.
+
+These are disposable local test results. The migration chain itself is still a staging candidate and has not been applied to a hosted Supabase project.
+
+## Remaining release gates
+
+1. **Canonical migration promotion:** independent review of the full prerequisite chain and FILE lifecycle candidate is still required before authoring/accepting migration 0033. Preserve the candidate under `supabase/drafts/` until that review is complete.
+2. **Persistent workspace provider:** no production-ready tenant-isolated persistent storage provider is configured. A provider must prove exact user/org/workspace binding, durable persistence, path confinement, quotas, lifecycle/retention, and safe concurrency.
+3. **Worker authorization and dispatch:** no authenticated API route dispatches FILE operations and the current worker is AI-only. A trusted worker-side grant validation/consumption protocol and end-to-end dispatch/outcome path are required.
+4. **Storage execution and evidence:** no production FILE storage operation or durable evidence persistence is connected to the approval lifecycle.
+5. **FILE READ:** remains fail-closed until a separate server-owned path-scoped read authorizer is implemented and tested. A target reference or mutation grant is not read authority.
+6. **Delegation:** execution-request creation v1 derives requester and executor from the same `auth.uid()`. Delegated execution requires a separately reviewed trusted-principal policy; do not infer a worker or delegate from caller-supplied IDs.
+7. **End-to-end release test:** prove request → founder approval → FILE grant → trusted worker → tenant storage operation → verification/evidence, including cancellation, revocation, replay, retries, and concurrency.
+
+
+## Latest pull-request validation — 2026-12-18
+
+Current PR #55 source head: `3e6db3400b69988d0ea0b0b7f950523b7e9981de`. GitHub associated the following completed pull-request validation runs with this source head (the Actions run `head_sha` is the PR merge-ref commit `0020ca961f20a189c982551b444d95629dda37c6`):
+
+| Workflow | Run | Result |
+|---|---:|---|
+| HAPPY CI — lint, TypeScript, security contracts, production build | `50277832404` | PASS |
+| PostgreSQL security integration — both jobs | `50277832391` | PASS |
+| Clean local Supabase migration/security-extension replay | `50277832480` | PASS |
+| AWS worker container build validation — build only, no publish | `50277832395` | PASS |
+
+All four runs completed successfully; each run's associated pull-request metadata identifies source head `3e6db3400b69988d0ea0b0b7f950523b7e9981de`. This validates the PR candidate and its merge-ref against the current base. It does not promote the draft SQL, enable FILE dispatch, or authorize hosted deployment.
+
+## Safety and deployment status
+
+- The FILE lifecycle candidate has passed disposable PostgreSQL 17 and real local Supabase Auth/PostgREST JWT validation.
+- The candidate remains design-only and is not migration 0033.
+- FILE READ and WRITE execution remain unavailable in the production application.
+- No hosted Supabase migration/write, AWS provisioning, worker activation, production deployment, or PR merge was performed.
+- PR #55 remains an open draft. Passing CI does not constitute merge or production approval.
 
 ## Canonical digest protocol
 
-See `docs/security/file-mutation-digest-v2.md` for the V2 wire contract and golden vectors. The PostgreSQL 17/pgcrypto parity fixture is now executed by the PostgreSQL security CI workflow and passed on the exact head above. Grant creation must still compute/validate the digest from the persisted canonical operation envelope inside the same database transaction that creates the pending grant; the fixture alone does not provide that binding.
+See `docs/security/file-mutation-digest-v2.md` for the V2 wire format and golden vectors. The PostgreSQL 17 fixture verifies TypeScript/PostgreSQL digest parity, and the canonical lifecycle fixture binds the digest to the persisted request operation. The general execution-request `input_digest` remains distinct from the FILE-specific `operation_digest`.

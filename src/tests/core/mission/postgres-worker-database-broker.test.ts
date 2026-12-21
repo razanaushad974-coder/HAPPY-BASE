@@ -1,5 +1,6 @@
 import type { PgQueryable } from "../../../core/persistence/adapters/postgres-tenant-adapter";
 import { PostgresWorkerDatabaseBroker } from "../../../core/mission/postgres-worker-database-broker";
+import { createExecutionIdempotencyKeyForBinding, createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -8,6 +9,18 @@ function assert(condition: unknown, message: string): asserts condition {
 const calls: Array<{ sql: string; values: readonly unknown[] }> = [];
 let transactionCount = 0;
 let noPendingDispatch = false;
+let recoveryPayloadOverride: unknown | undefined;
+let recoveryPayloadDigestOverride: string | undefined;
+let recoveryIdempotencyKeyOverride: string | undefined;
+let recoveryIdempotencyKeyMismatchOverride: string | undefined;
+let recoveryCapabilityOverride: string | undefined;
+let recoveryActionOverride: string | undefined;
+const validRecoveryPayload = { id: "request-1", missionId: "mission-1", taskId: "task-1", capability: "FILE", action: "READ", input: { path: "report.txt" }, requiresApproval: true, approved: true, risk: "HIGH", createdAt: "2026-11-22T00:00:00.000Z" };
+const validRecoveryPayloadDigest = createExecutionPayloadDigest(validRecoveryPayload as never);
+const validRecoveryIdempotencyKey = createExecutionIdempotencyKeyForBinding(
+  { organizationId: "org-1", workspaceId: "workspace-1", userId: "user-1" },
+  "mission-1", "task-1", 2, validRecoveryPayload as never,
+);
 
 const outboxRow = {
   outbox_id: "outbox-1",
@@ -74,16 +87,12 @@ const session = {
         } else if (sql.includes("happy_worker_list_dispatch_recovery_candidates(")) {
           rows = [{
             candidate_status: "RECOVERY_CANDIDATE", outbox_id: "outbox-1",
+            capability: recoveryCapabilityOverride ?? "FILE", action: recoveryActionOverride ?? "READ",
             mission_id: "mission-1", task_id: "task-1", execution_request_id: "request-1",
-            lease_id: "lease-1", fencing_token: "4",
+            lease_id: "lease-1", fencing_token: "4", attempt: "2",
             attempt_epoch: "1", attempt_expires_at: "2026-11-22T00:08:00.000Z",
-            idempotency_key: "idem-1", payload_digest: "sha256:" + "a".repeat(64),
-            payload: {
-              id: "request-1", missionId: "mission-1", taskId: "task-1",
-              capability: "FILE", action: "READ", input: { path: "report.txt" },
-              requiresApproval: true, approved: true, risk: "HIGH",
-              createdAt: "2026-11-22T00:00:00.000Z",
-            },
+            idempotency_key: recoveryIdempotencyKeyOverride ?? recoveryIdempotencyKeyMismatchOverride ?? validRecoveryIdempotencyKey, payload_digest: recoveryPayloadDigestOverride ?? validRecoveryPayloadDigest,
+            payload: recoveryPayloadOverride ?? validRecoveryPayload,
           }];
         } else if (sql.includes("happy_worker_recover_dispatch_attempt(")) {
           rows = [{
@@ -230,6 +239,133 @@ async function run() {
     Object.isFrozen(recoveryCandidates) && Object.isFrozen(recoveryCandidates[0]),
     "recovery discovery must return a bounded immutable selector list");
 
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "foreign-mission", taskId: "task-1",
+    capability: "FILE", action: "READ", input: { path: "report.txt" },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let foreignRecoveryRequestRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    foreignRecoveryRequestRejected = true;
+  }
+  assert(foreignRecoveryRequestRejected,
+    "PostgreSQL recovery mapper must reject a persisted request bound to another mission");
+  recoveryPayloadOverride = undefined;
+  const taskMismatchPayload = {
+    id: "request-1", missionId: "mission-1", taskId: "foreign-task",
+    capability: "FILE", action: "READ", input: { path: "report.txt" },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  recoveryPayloadOverride = taskMismatchPayload;
+  let foreignRecoveryTaskRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    foreignRecoveryTaskRejected = true;
+  }
+  assert(foreignRecoveryTaskRejected,
+    "PostgreSQL recovery mapper must reject a persisted request bound to another task");
+  recoveryPayloadOverride = undefined;
+
+  recoveryPayloadDigestOverride = "sha256:" + "d".repeat(64);
+  let recoveryDigestMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryDigestMismatchRejected = true;
+  }
+  assert(recoveryDigestMismatchRejected,
+    "PostgreSQL recovery mapper must reject a payload whose canonical digest differs from the persisted digest");
+  recoveryPayloadDigestOverride = undefined;
+
+  recoveryIdempotencyKeyOverride = "not-a-canonical-idempotency-key";
+  let malformedRecoveryKeyRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    malformedRecoveryKeyRejected = true;
+  }
+  assert(malformedRecoveryKeyRejected,
+    "PostgreSQL recovery mapper must reject malformed persisted idempotency keys");
+  recoveryIdempotencyKeyOverride = undefined;
+
+  recoveryIdempotencyKeyMismatchOverride = "happy-dispatch:v1:" + "c".repeat(64);
+  let recoveryKeyBindingMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryKeyBindingMismatchRejected = true;
+  }
+  assert(recoveryKeyBindingMismatchRejected,
+    "PostgreSQL recovery mapper must reject a well-formed idempotency key bound to another tenant or attempt");
+  recoveryIdempotencyKeyMismatchOverride = undefined;
+
+  recoveryCapabilityOverride = "DATABASE";
+  let recoveryCapabilityMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryCapabilityMismatchRejected = true;
+  }
+  assert(recoveryCapabilityMismatchRejected,
+    "PostgreSQL recovery mapper must reject a candidate capability that differs from its persisted request");
+  recoveryCapabilityOverride = undefined;
+
+  recoveryActionOverride = "WRITE";
+  let recoveryActionMismatchRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    recoveryActionMismatchRejected = true;
+  }
+  assert(recoveryActionMismatchRejected,
+    "PostgreSQL recovery mapper must reject a candidate action that differs from its persisted request");
+  recoveryActionOverride = undefined;
+
+  let postgresPayloadGetterInvoked = false;
+  const hostilePostgresInput = Object.defineProperty({}, "path", {
+    enumerable: true,
+    get() {
+      postgresPayloadGetterInvoked = true;
+      throw new Error("POSTGRES_PAYLOAD_GETTER_INVOKED");
+    },
+  });
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "mission-1", taskId: "task-1",
+    capability: "FILE", action: "READ", input: hostilePostgresInput,
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let hostilePostgresPayloadRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    hostilePostgresPayloadRejected = true;
+  }
+  assert(hostilePostgresPayloadRejected && !postgresPayloadGetterInvoked,
+    "PostgreSQL broker must reject accessor-backed JSON without invoking a getter");
+  const cyclicPostgresInput: Record<string, unknown> = {};
+  cyclicPostgresInput.self = cyclicPostgresInput;
+  recoveryPayloadOverride = {
+    id: "request-1", missionId: "mission-1", taskId: "task-1",
+    capability: "FILE", action: "READ", input: cyclicPostgresInput,
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-22T00:00:00.000Z",
+  };
+  let cyclicPostgresPayloadRejected = false;
+  try {
+    await broker.listRecoverableDispatches!({ tenantScope, limit: 10 });
+  } catch {
+    cyclicPostgresPayloadRejected = true;
+  }
+  assert(cyclicPostgresPayloadRejected,
+    "PostgreSQL broker must reject cyclic JSON payloads before freezing or returning them");
+  recoveryPayloadOverride = undefined;
+
   const recovered = await broker.recoverDispatchAttempt!({
     tenantScope, outboxId: "outbox-1", leaseMilliseconds: 30_000,
   });
@@ -279,7 +415,7 @@ async function run() {
   const emptyQueue = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(emptyQueue === null, "an empty dispatch queue must return null without fabricating work");
 
-  assert(transactionCount === 19 && calls.length === 19,
+  assert(calls.length > 0 && transactionCount === calls.length,
     "every fixed broker operation must execute in its own worker transaction");
   for (const call of calls) {
     const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
@@ -289,6 +425,7 @@ async function run() {
       "adapter must call only fixed private worker RPCs");
   }
 
+  const transactionCountBeforeInvalidScope = transactionCount;
   let rejected = false;
   try {
     await broker.claimTask({
@@ -299,7 +436,7 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 19,
+  assert(rejected && transactionCount === transactionCountBeforeInvalidScope,
     "invalid scope selectors must fail before opening a database transaction");
 
   const invalidRowSession = (row: unknown) => ({
@@ -334,6 +471,32 @@ async function run() {
       expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
       execution_request: {
         id: "request-1", missionId: "mission-1", taskId: "task-1",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+    ["lease execution request mission binding", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "4",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "foreign-mission", taskId: "task-1",
+        capability: "FILE", action: "READ", input: {},
+        requiresApproval: true, approved: true, risk: "HIGH",
+        createdAt: "2026-11-22T00:00:00.000Z",
+      },
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimTask({
+      tenantScope, missionId: "mission-1", taskId: "task-1",
+      ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+    ["lease execution request task binding", {
+      lease_id: "lease-1", attempt: "2", fencing_token: "4",
+      expires_at: "2026-11-22T00:05:00.000Z", task_version: "9",
+      execution_request: {
+        id: "request-1", missionId: "mission-1", taskId: "foreign-task",
         capability: "FILE", action: "READ", input: {},
         requiresApproval: true, approved: true, risk: "HIGH",
         createdAt: "2026-11-22T00:00:00.000Z",

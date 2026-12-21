@@ -97,6 +97,21 @@ if (!secondTask.dependencyIds.includes(firstTask.id)) {
   throw new Error("Task dependency chain failed.");
 }
 
+const orderedFallbackTasks = [...snapshot.graph.tasks].sort(
+  (left, right) => left.order - right.order,
+);
+for (let index = 1; index < orderedFallbackTasks.length; index += 1) {
+  if (
+    !orderedFallbackTasks[index].dependencyIds.includes(
+      orderedFallbackTasks[index - 1].id,
+    )
+  ) {
+    throw new Error(
+      "Deterministic fallback did not preserve its declared sequential dependency chain.",
+    );
+  }
+}
+
 const invalidTasks: MissionTask[] = [
   {
     ...firstTask,
@@ -309,7 +324,6 @@ for (const blockedMissionStatus of [
   "WAITING_APPROVAL",
   "CANCELLED",
   "FAILED",
-  "BLOCKED",
 ] as const) {
   let executionDenied = false;
   try {
@@ -327,6 +341,49 @@ for (const blockedMissionStatus of [
       `MissionEngine allowed task execution while mission was ${blockedMissionStatus}.`,
     );
   }
+}
+
+// BLOCKED is not a global stop: an independent ready root may still progress,
+ // but a dependent of the blocked root cannot bypass its prerequisite.
+const partialBlockedTasks = [
+  { ...readySnapshot.graph.tasks[0], status: "BLOCKED" as const, dependencyIds: [] },
+  { ...readySnapshot.graph.tasks[1], status: "PENDING" as const, dependencyIds: [] },
+  { ...readySnapshot.graph.tasks[2], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[0].id] },
+  { ...readySnapshot.graph.tasks[3], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[1].id] },
+  { ...readySnapshot.graph.tasks[4], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[3].id] },
+];
+const blockedMission = {
+  ...readySnapshot.mission,
+  status: "BLOCKED" as const,
+  blockedTaskIds: [partialBlockedTasks[0].id],
+  completedTaskIds: [],
+  failedTaskIds: [],
+};
+const independentRootProgress = missionEngine.updateTaskStatus(
+  blockedMission,
+  partialBlockedTasks,
+  partialBlockedTasks[1].id,
+  "RUNNING",
+);
+if (
+  independentRootProgress.tasks.find((task) => task.id === partialBlockedTasks[1].id)?.status !== "RUNNING" ||
+  independentRootProgress.mission.status !== "BLOCKED"
+) {
+  throw new Error("MissionEngine must run an independent ready root while preserving the mission's remaining BLOCKED state.");
+}
+let blockedDependentDenied = false;
+try {
+  missionEngine.updateTaskStatus(
+    blockedMission,
+    partialBlockedTasks,
+    partialBlockedTasks[2].id,
+    "RUNNING",
+  );
+} catch {
+  blockedDependentDenied = true;
+}
+if (!blockedDependentDenied) {
+  throw new Error("MissionEngine allowed a dependent task to bypass its prerequisite in a blocked mission.");
 }
 
 const malformedRuntimeTaskRecords: unknown[] = [

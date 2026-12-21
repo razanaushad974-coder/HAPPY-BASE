@@ -44,6 +44,11 @@ member_id="$(create_auth_user "mission-member-$suffix@example.test" "$tmp_dir/me
 
 approved_mission="approval-approved-$suffix"
 approved_task="approval-approved-task-$suffix"
+verification_mission="approval-verification-$suffix"
+verification_task="approval-verification-task-$suffix"
+verification_request="verification-request-$suffix"
+verification_result="verification-result-generated-$suffix"
+verification_evidence="verification-evidence-$suffix"
 rejected_mission="approval-rejected-$suffix"
 rejected_task="approval-rejected-task-$suffix"
 self_mission="approval-self-$suffix"
@@ -54,22 +59,12 @@ member_mission="approval-member-$suffix"
 member_task="approval-member-task-$suffix"
 created_at="2026-12-14T00:00:00Z"
 
-cleanup() {
-  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" <<'SQL'
-DELETE FROM private.mission_approval_events WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.workspace_memberships WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.organization_memberships WHERE organization_id=:'org_id';
-DELETE FROM private.workspaces WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.organizations WHERE organization_id=:'org_id';
-SQL
-  for id in "$requester_id" "$founder_id" "$member_id"; do
-    curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$id" \
-      -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
-      >/dev/null || true
-  done
-}
-trap 'rc=$?; cleanup || true; rm -rf "$tmp_dir"; if [[ "$rc" -ne 0 ]]; then printf "ERROR: mission approval integration failed (exit %s)\n" "$rc" >&2; fi; exit "$rc"' EXIT
+# Successful approval/transition RPCs append immutable audit events with RESTRICT
+# tenant foreign keys. Keep the disposable tenant/Auth fixtures until the
+# workflow tears down the entire local Supabase stack; deleting them here would
+# violate the audit contract and mask the actual integration result.
+trap 'rm -rf "$tmp_dir"' EXIT
+
 
 # Seed three distinct principals: mission requester, founder approver, and
 # ordinary member. The test uses real local Supabase Auth user IDs.
@@ -96,10 +91,11 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261220_generic_tenant_
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261221_atomic_mission_approval_rpc_candidate.sql
 
 create_waiting_mission() {
-  local actor_id="$1" mission_id="$2" task_id="$3"
+  local actor_id="$1" mission_id="$2" task_id="$3" verification_required="${4:-false}"
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
     -v org_id="$org_id" -v workspace_id="$workspace_id" -v actor_id="$actor_id" \
-    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" <<'SQL'
+    -v mission_id="$mission_id" -v task_id="$task_id" -v created_at="$created_at" \
+    -v verification_required="$verification_required" <<'SQL'
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', :'actor_id', true);
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);
@@ -120,7 +116,7 @@ SELECT public.happy_create_mission_graph(
     'title','Approval-gated task','description','Disposable local test',
     'status','PENDING','dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb,
     'order',1,'retryCount',0,'maxRetries',3,'requiresApproval',true,
-    'verificationRequired',false,'createdAt',:'created_at','updatedAt',:'created_at'
+    'verificationRequired',:'verification_required'::boolean,'createdAt',:'created_at','updatedAt',:'created_at'
   ))
 );
 COMMIT;
@@ -227,6 +223,319 @@ SQL
 )"
 [[ "$approved_state" == "READY|2|PENDING|1" ]] || {
   echo "Approved mission state mismatch: $approved_state" >&2; exit 1;
+}
+
+# A subsequent task transition and its immutable audit row commit together.
+transition_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
+  -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id',
+  2, 1,
+  (SELECT jsonb_set(data, '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"READY"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  NULL
+);
+COMMIT;
+SQL
+transition_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND mission_id=:'mission_id'
+           AND task_id=:'task_id' AND from_status='PENDING' AND to_status='READY'
+           AND mission_version_before=2 AND mission_version_after=3
+           AND task_version_before=1 AND task_version_after=2);
+SQL
+)"
+[[ "$transition_state" == "3|2|1" ]] || {
+  echo "Task transition/audit atomicity mismatch: $transition_state" >&2; exit 1;
+}
+
+
+# Generated verification-result ID must resolve through requestId and preserve
+# the exact evidence + execution binding before task completion.
+create_waiting_mission "$requester_id" "$verification_mission" "$verification_task" true
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v founder_id="$founder_id" -v mission_id="$verification_mission" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'founder_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.decide_authenticated_mission_approval(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',1,'APPROVED','Approve verification fixture'
+);
+COMMIT;
+SQL
+verification_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" -v mission_id="$verification_mission" -v task_id="$verification_task" -v transition_time="$verification_time" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'task_id',2,1,
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"READY"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"READY"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),NULL
+);
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'task_id',3,2,
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"RUNNING"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"RUNNING"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),NULL
+);
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'task_id',4,3,
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"VERIFYING"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"VERIFYING"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),NULL
+);
+COMMIT;
+SQL
+# Seed through the disposable local database owner. The result record ID is
+# intentionally different from the verification request ID.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" -v mission_id="$verification_mission" -v task_id="$verification_task" -v request_id="$verification_request" -v result_id="$verification_result" -v evidence_id="$verification_evidence" -v verified_at="$verification_time" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org_id',:'workspace_id',:'requester_id','VERIFICATION_REQUEST',:'request_id',1,
+   jsonb_build_object('id',:'request_id','missionId',:'mission_id','taskId',:'task_id',
+     'description','Verify generated result lookup','requiresEvidence',true,'executionRequestId',null,
+     'criteria',jsonb_build_array(jsonb_build_object('id','criterion-1','description','Result is correct','expected','PASS','required',true)))),
+  (:'org_id',:'workspace_id',:'requester_id','EVIDENCE',:'evidence_id',1,
+   jsonb_build_object('id',:'evidence_id','verificationRequestId',:'request_id',
+     'missionId',:'mission_id','taskId',:'task_id','executionRequestId',null,
+     'type','TEST_RESULT','source','TEST','title','Generated result binding fixture',
+     'content','PASS','capturedAt',:'verified_at')),
+  (:'org_id',:'workspace_id',:'requester_id','VERIFICATION',:'result_id',1,
+   jsonb_build_object('id',:'result_id','requestId',:'request_id','status','PASSED','confidence','HIGH',
+     'passedCriteria',jsonb_build_array('criterion-1'),'failedCriteria','[]'::jsonb,
+     'partialCriteria','[]'::jsonb,'evidenceIds',jsonb_build_array(:'evidence_id'),
+     'summary','Generated result ID resolves to its request.','verifiedAt',:'verified_at'));
+SQL
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" -v mission_id="$verification_mission" -v task_id="$verification_task" -v request_id="$verification_request" -v transition_time="$verification_time" <<'SQL'
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid,:'workspace_id'::uuid,:'mission_id',:'task_id',5,4,
+  (SELECT jsonb_set(
+       jsonb_set(
+         jsonb_set(
+           jsonb_set(jsonb_set(data,'{status}','"COMPLETED"'::jsonb),
+                     '{completedTaskIds}',jsonb_build_array(:'task_id')),
+           '{progressPercent}','100'::jsonb),
+         '{updatedAt}',to_jsonb(:'transition_time'::text)),
+       '{failedTaskIds}','[]'::jsonb)
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data,'{status}','"COMPLETED"'::jsonb),'{updatedAt}',to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  :'request_id'
+);
+COMMIT;
+SQL
+verification_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" -v mission_id="$verification_mission" -v task_id="$verification_task" -v request_id="$verification_request" <<'SQL'
+SELECT (SELECT data->>'status' || '|' || version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'requester_id'
+           AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT data->>'status' || '|' || version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'requester_id'
+           AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'requester_id'
+           AND mission_id=:'mission_id' AND task_id=:'task_id'
+           AND verification_request_id=:'request_id' AND to_status='COMPLETED');
+SQL
+)"
+[[ "$verification_state" == "COMPLETED|6|COMPLETED|5|1" ]] || {
+  echo "Generated verification result was not accepted/bound atomically: $verification_state" >&2; exit 1;
+}
+
+# Replaying the stale pre-transition versions cannot append a second event.
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
+  -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL' \
+  >"$tmp_dir/stale-transition.out" 2>"$tmp_dir/stale-transition.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id',
+  2, 1,
+  (SELECT data FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT data FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  NULL
+);
+COMMIT;
+SQL
+  echo "Stale mission transition replay unexpectedly succeeded." >&2
+  exit 1
+fi
+grep -q "VERSION_CONFLICT" "$tmp_dir/stale-transition.err" || {
+  echo "Stale transition replay returned an unexpected error." >&2
+  cat "$tmp_dir/stale-transition.err" >&2
+  exit 1
+}
+stale_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND mission_id=:'mission_id'
+           AND task_id=:'task_id');
+SQL
+)"
+[[ "$stale_state" == "3|2|1" ]] || {
+  echo "Stale transition replay changed durable state/evidence: $stale_state" >&2; exit 1;
+}
+# Force audit insertion to fail. The same RPC must roll back both aggregate
+# writes, proving the audit row is transactionally coupled to task state.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE INSERT (
+  organization_id, workspace_id, user_id, actor_user_id,
+  mission_id, task_id, from_status, to_status,
+  mission_version_before, mission_version_after,
+  task_version_before, task_version_after,
+  verification_request_id, occurred_at
+) ON private.mission_task_transition_events FROM happy_mission_graph_rpc_owner;
+SQL
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v requester_id="$requester_id" \
+  -v mission_id="$approved_mission" -v task_id="$approved_task" -v transition_time="$transition_time" <<'SQL' \
+  >"$tmp_dir/audit-insert-denied.out" 2>"$tmp_dir/audit-insert-denied.err"; then
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', :'requester_id', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SET LOCAL ROLE authenticated;
+SELECT public.happy_transition_mission_task_atomic(
+  :'org_id'::uuid, :'workspace_id'::uuid, :'mission_id', :'task_id',
+  3, 2,
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"RUNNING"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id'),
+  (SELECT jsonb_set(jsonb_set(data, '{status}', '"RUNNING"'::jsonb),
+                    '{updatedAt}', to_jsonb(:'transition_time'::text))
+     FROM public.happy_tenant_records
+    WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+      AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id'),
+  NULL
+);
+COMMIT;
+SQL
+  echo "Mission transition unexpectedly succeeded without audit INSERT privilege." >&2
+  exit 1
+fi
+grep -qi "permission denied" "$tmp_dir/audit-insert-denied.err" || {
+  echo "Audit INSERT denial returned an unexpected error." >&2
+  cat "$tmp_dir/audit-insert-denied.err" >&2
+  exit 1
+}
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+GRANT INSERT (
+  organization_id, workspace_id, user_id, actor_user_id,
+  mission_id, task_id, from_status, to_status,
+  mission_version_before, mission_version_after,
+  task_version_before, task_version_after,
+  verification_request_id, occurred_at
+) ON private.mission_task_transition_events TO happy_mission_graph_rpc_owner;
+SQL
+rollback_state="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" \
+  -v requester_id="$requester_id" -v mission_id="$approved_mission" -v task_id="$approved_task" <<'SQL'
+SELECT (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='MISSION' AND record_id=:'mission_id')
+       || '|' ||
+       (SELECT version::text FROM public.happy_tenant_records
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND entity_type='TASK' AND record_id=:'task_id')
+       || '|' ||
+       (SELECT count(*)::text FROM private.mission_task_transition_events
+         WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+           AND user_id=:'requester_id' AND mission_id=:'mission_id'
+           AND task_id=:'task_id');
+SQL
+)"
+[[ "$rollback_state" == "3|2|1" ]] || {
+  echo "Audit failure did not roll back mission/task versions: $rollback_state" >&2; exit 1;
+}
+
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v org_id="$org_id" -v workspace_id="$workspace_id" -v mission_id="$approved_mission" \
+  -v task_id="$approved_task" <<'SQL' >"$tmp_dir/task-audit-immutable.out" 2>"$tmp_dir/task-audit-immutable.err"; then
+UPDATE private.mission_task_transition_events
+   SET to_status='COMPLETED'
+ WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id'
+   AND mission_id=:'mission_id' AND task_id=:'task_id';
+SQL
+  echo "Mission task transition evidence unexpectedly allowed mutation." >&2
+  exit 1
+fi
+grep -q "MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/task-audit-immutable.err" || {
+  echo "Task transition evidence mutation was rejected for an unexpected reason." >&2
+  cat "$tmp_dir/task-audit-immutable.err" >&2
+  exit 1
+}
+if psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL' >"$tmp_dir/task-audit-truncate.out" 2>"$tmp_dir/task-audit-truncate.err"; then
+TRUNCATE private.mission_task_transition_events;
+SQL
+  echo "Mission task transition evidence unexpectedly allowed TRUNCATE." >&2
+  exit 1
+fi
+grep -q "MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/task-audit-truncate.err" || {
+  echo "Task transition evidence TRUNCATE was rejected for an unexpected reason." >&2
+  cat "$tmp_dir/task-audit-truncate.err" >&2
+  exit 1
 }
 
 # Rejection is atomic: mission and all still-pending tasks become CANCELLED.

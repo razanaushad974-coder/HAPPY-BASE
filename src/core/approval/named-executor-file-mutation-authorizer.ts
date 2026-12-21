@@ -39,7 +39,7 @@ export interface NamedExecutorGrantLookup {
   operation: WorkspaceFileOperationRequest["action"];
   sourcePath: string;
   destinationPath: string | null;
-  inputDigest: string;
+  operationDigest: string;
 }
 
 export interface NamedExecutorGrant extends NamedExecutorGrantLookup {
@@ -115,8 +115,8 @@ function validActor(actor: AuthenticatedApprovalActor | null, userId: string, sc
 
 /**
  * Distinct-principal FILE grant verifier. It is deliberately separate from the
- * legacy same-actor verifier and is not wired into runtime composition here.
- * All providers/stores must be server-owned; failures deny authorization.
+ * legacy same-actor verifier and is wired into the request-scoped FILE
+ * composition. All providers/stores must be server-owned; failures deny authorization.
  */
 export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthorizer {
   constructor(
@@ -125,6 +125,15 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
     private readonly approvers: PersistedApproverMembershipProvider,
     private readonly roles: ApprovalRoleAuthorizer,
     private readonly now: () => Date = () => new Date(),
+    /**
+     * Optional trusted preparation step. It runs only after the exact grant,
+     * executor, approver membership, and approver role have been verified,
+     * but before the one-time grant is consumed. A failed preparation leaves
+     * the grant available for a safe retry.
+     */
+    private readonly beforeConsume?: (context: NamedExecutorContext) => Promise<boolean>,
+    /** Release prepared, temporary resources if the atomic grant consume loses a race. */
+    private readonly onConsumeFailure?: (context: NamedExecutorContext) => Promise<void>,
   ) {}
 
   async authorize(request: ExecutionRequest, operation: WorkspaceFileOperationRequest): Promise<boolean> {
@@ -161,7 +170,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
         operation: operation.action,
         sourcePath: operation.path,
         destinationPath: operation.destinationPath ?? null,
-        inputDigest: createFileMutationOperationDigest(request, operation),
+        operationDigest: createFileMutationOperationDigest(request, operation),
       };
 
       const grant = await this.grants.getApprovedGrant(scope, lookup);
@@ -178,7 +187,7 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
           grant.operation !== lookup.operation ||
           grant.sourcePath !== lookup.sourcePath ||
           grant.destinationPath !== lookup.destinationPath ||
-          grant.inputDigest !== lookup.inputDigest ||
+          grant.operationDigest !== lookup.operationDigest ||
           !grant.approverUserId.trim() ||
           grant.approverUserId === requesterId ||
           grant.approverUserId === executorId) return false;
@@ -193,11 +202,30 @@ export class NamedExecutorFileMutationAuthorizer implements FileMutationAuthoriz
       if (!validActor(approver, grant.approverUserId, scope)) return false;
       if (!await this.roles.hasRequiredRole(approver, grant.requiredRole, scope)) return false;
 
+      // Prepare trusted execution resources only after approval has been
+      // independently verified. Do this before consumption so provider
+      // provisioning failures do not burn a valid one-time grant.
+      if (this.beforeConsume && !await this.beforeConsume(context)) return false;
+
       const binding: NamedExecutorGrantBinding = {
         ...lookup,
         approverUserId: grant.approverUserId,
       };
-      return await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
+      let consumed: boolean;
+      try {
+        consumed = await this.grants.consumeApprovedGrant(scope, grant.grantId, binding, now.toISOString());
+      } catch {
+        // A transport error can leave the consume outcome ambiguous. No file
+        // operation has started yet, so release the temporary lease either way.
+        if (this.onConsumeFailure) {
+          try { await this.onConsumeFailure(context); } catch { /* Lease TTL is the fallback. */ }
+        }
+        return false;
+      }
+      if (!consumed && this.onConsumeFailure) {
+        try { await this.onConsumeFailure(context); } catch { /* Lease TTL is the fallback. */ }
+      }
+      return consumed;
     } catch {
       return false;
     }

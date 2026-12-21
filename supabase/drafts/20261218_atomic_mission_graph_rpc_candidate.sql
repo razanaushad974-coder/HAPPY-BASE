@@ -443,6 +443,14 @@ begin
     end if;
   end if;
 
+  if p_verification_request_id is not null
+     and not (
+       v_next_task_status = 'COMPLETED'
+       and coalesce((v_task.data->>'verificationRequired')::boolean, false)
+     ) then
+    raise exception 'UNEXPECTED_VERIFICATION_REQUEST_BINDING' using errcode = '42501';
+  end if;
+
   if v_next_task_status = 'COMPLETED'
      and coalesce((v_task.data->>'verificationRequired')::boolean, false) then
     if p_verification_request_id is null
@@ -462,24 +470,121 @@ begin
        and record_id = p_verification_request_id
      ;
     if not found
+       or v_request.data->>'id' is distinct from p_verification_request_id
        or v_request.data->>'missionId' is distinct from p_mission_id
-       or v_request.data->>'taskId' is distinct from p_task_id then
+       or v_request.data->>'taskId' is distinct from p_task_id
+       or jsonb_typeof(v_request.data->'criteria') is distinct from 'array'
+       or jsonb_array_length(v_request.data->'criteria') < 1
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where jsonb_typeof(criteria.value) is distinct from 'object'
+             or nullif(btrim(criteria.value->>'id'), '') is null
+             or nullif(btrim(criteria.value->>'description'), '') is null
+             or nullif(btrim(criteria.value->>'expected'), '') is null
+             or jsonb_typeof(criteria.value->'required') is distinct from 'boolean'
+       )
+       or (
+         select count(*) from jsonb_array_elements(v_request.data->'criteria')
+       ) <> (
+         select count(distinct value->>'id')
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+       )
+       or not exists (
+         select 1 from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where criteria.value->'required' = 'true'::jsonb
+       ) then
       raise exception 'VERIFICATION_REQUEST_BINDING_MISMATCH' using errcode = '42501';
     end if;
 
+    -- Verification results are persisted under their generated result ID.
+    -- Resolve by the immutable requestId payload binding, not by assuming the
+    -- result row's record_id equals the request ID. Prefer a direct-ID result
+    -- when present, matching the application resolver, then newest verifiedAt.
     select * into v_verification
       from public.happy_tenant_records
      where organization_id = p_organization_id
        and workspace_id = p_workspace_id
        and user_id = v_actor
        and entity_type = 'VERIFICATION'
-       and record_id = p_verification_request_id
-     ;
+       and data->>'requestId' = p_verification_request_id
+       and record_id = data->>'id'
+       and pg_input_is_valid(data->>'verifiedAt', 'timestamptz')
+     order by (record_id = p_verification_request_id) desc,
+              (data->>'verifiedAt')::timestamptz desc,
+              record_id desc
+     limit 1;
     if not found
        or v_verification.data->>'requestId' is distinct from p_verification_request_id
+       or v_verification.data->>'id' is distinct from v_verification.record_id
+       or not pg_input_is_valid(v_verification.data->>'verifiedAt', 'timestamptz')
        or v_verification.data->>'status' is distinct from 'PASSED'
+       or v_verification.data->>'confidence' is distinct from 'HIGH'
+       or jsonb_typeof(v_verification.data->'passedCriteria') is distinct from 'array'
+       or jsonb_typeof(v_verification.data->'failedCriteria') is distinct from 'array'
+       or jsonb_typeof(v_verification.data->'partialCriteria') is distinct from 'array'
+       or (
+         jsonb_array_length(v_verification.data->'passedCriteria')
+         + jsonb_array_length(v_verification.data->'failedCriteria')
+         + jsonb_array_length(v_verification.data->'partialCriteria')
+       ) <> jsonb_array_length(v_request.data->'criteria')
+       or exists (
+         select 1
+           from (
+             select value from jsonb_array_elements(v_verification.data->'passedCriteria')
+             union all
+             select value from jsonb_array_elements(v_verification.data->'failedCriteria')
+             union all
+             select value from jsonb_array_elements(v_verification.data->'partialCriteria')
+           ) as outcomes(value)
+          where jsonb_typeof(outcomes.value) is distinct from 'string'
+             or nullif(btrim(outcomes.value #>> '{}'), '') is null
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where
+            (select count(*) from jsonb_array_elements_text(v_verification.data->'passedCriteria') ids(value)
+              where ids.value = criteria.value->>'id')
+            + (select count(*) from jsonb_array_elements_text(v_verification.data->'failedCriteria') ids(value)
+              where ids.value = criteria.value->>'id')
+            + (select count(*) from jsonb_array_elements_text(v_verification.data->'partialCriteria') ids(value)
+              where ids.value = criteria.value->>'id') <> 1
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_verification.data->'passedCriteria') as ids(value)
+          where jsonb_typeof(ids.value) is distinct from 'string'
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where criteria.value->'required' = 'true'::jsonb
+            and not ((v_verification.data->'passedCriteria') ? (criteria.value->>'id'))
+       )
+       or exists (
+         select 1
+           from jsonb_array_elements(v_request.data->'criteria') as criteria(value)
+          where criteria.value->'required' = 'true'::jsonb
+            and (
+              (v_verification.data->'failedCriteria') ? (criteria.value->>'id')
+              or (v_verification.data->'partialCriteria') ? (criteria.value->>'id')
+            )
+       )
        or jsonb_typeof(v_verification.data->'evidenceIds') is distinct from 'array'
-       or jsonb_array_length(v_verification.data->'evidenceIds') < 1 then
+       or jsonb_array_length(v_verification.data->'evidenceIds') < 1
+       or exists (
+         select 1
+           from jsonb_array_elements(v_verification.data->'evidenceIds') as evidence(value)
+          where jsonb_typeof(evidence.value) is distinct from 'string'
+             or nullif(btrim(evidence.value #>> '{}'), '') is null
+       )
+       or (
+         select count(*) from jsonb_array_elements_text(v_verification.data->'evidenceIds')
+       ) <> (
+         select count(distinct value)
+           from jsonb_array_elements_text(v_verification.data->'evidenceIds') as ids(value)
+       ) then
       raise exception 'PASSED_VERIFICATION_REQUIRED' using errcode = '42501';
     end if;
 
@@ -495,9 +600,12 @@ begin
          and record_id = v_evidence_id
        ;
       if not found
+         or v_evidence.data->>'id' is distinct from v_evidence_id
          or v_evidence.data->>'verificationRequestId' is distinct from p_verification_request_id
          or v_evidence.data->>'missionId' is distinct from p_mission_id
-         or v_evidence.data->>'taskId' is distinct from p_task_id then
+         or v_evidence.data->>'taskId' is distinct from p_task_id
+         or coalesce(nullif(btrim(v_evidence.data->>'executionRequestId'), ''), '')
+            is distinct from coalesce(nullif(btrim(v_request.data->>'executionRequestId'), ''), '') then
         raise exception 'VERIFICATION_EVIDENCE_BINDING_MISMATCH' using errcode = '42501';
       end if;
     end loop;
@@ -587,6 +695,22 @@ begin
 
   if not found then raise exception 'VERSION_CONFLICT' using errcode = '40001'; end if;
 
+  -- Append immutable audit evidence in this same PostgreSQL transaction.
+  -- Any event constraint/policy failure rolls back both aggregate updates.
+  insert into private.mission_task_transition_events (
+    organization_id, workspace_id, user_id, actor_user_id,
+    mission_id, task_id, from_status, to_status,
+    mission_version_before, mission_version_after,
+    task_version_before, task_version_after,
+    verification_request_id, occurred_at
+  ) values (
+    p_organization_id, p_workspace_id, v_actor, v_actor,
+    p_mission_id, p_task_id, v_current_task_status, v_next_task_status,
+    p_expected_mission_version, p_expected_mission_version + 1,
+    p_expected_task_version, p_expected_task_version + 1,
+    p_verification_request_id, clock_timestamp()
+  );
+
   return jsonb_build_object(
     'mission', jsonb_build_object('version', p_expected_mission_version + 1, 'data', p_next_mission),
     'task', jsonb_build_object('version', p_expected_task_version + 1, 'data', p_next_task)
@@ -594,6 +718,73 @@ begin
 end;
 $transition_mission_task$;
 
+-- Immutable audit evidence for every durable mission task status transition.
+-- The event is inserted by the same RPC transaction as task + mission updates.
+create table if not exists private.mission_task_transition_events (
+  event_id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null,
+  workspace_id uuid not null,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  actor_user_id uuid not null references auth.users(id) on delete restrict,
+  mission_id text not null check (length(btrim(mission_id)) > 0),
+  task_id text not null check (length(btrim(task_id)) > 0),
+  from_status text not null,
+  to_status text not null,
+  mission_version_before bigint not null check (mission_version_before >= 1),
+  mission_version_after bigint not null check (mission_version_after = mission_version_before + 1),
+  task_version_before bigint not null check (task_version_before >= 1),
+  task_version_after bigint not null check (task_version_after = task_version_before + 1),
+  verification_request_id text,
+  occurred_at timestamptz not null,
+  constraint happy_mission_task_transition_status_change
+    check (from_status <> to_status),
+  constraint happy_mission_task_transition_workspace_fk
+    foreign key (organization_id, workspace_id)
+    references private.workspaces(organization_id, workspace_id)
+    on delete restrict
+);
+
+create index if not exists mission_task_transition_events_scope_idx
+  on private.mission_task_transition_events
+    (organization_id, workspace_id, user_id, mission_id, occurred_at, event_id);
+
+-- A task version can produce at most one transition event in a tenant mission.
+-- This is a second idempotency boundary in addition to the row-version CAS.
+create unique index if not exists mission_task_transition_events_version_uidx
+  on private.mission_task_transition_events
+    (organization_id, workspace_id, mission_id, task_id, task_version_after);
+
+alter table private.mission_task_transition_events enable row level security;
+revoke all on private.mission_task_transition_events
+  from public, anon, authenticated, service_role;
+
+create or replace function private.reject_mission_task_transition_event_mutation()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $immutable_task_event$
+begin
+  raise exception 'MISSION_TASK_TRANSITION_EVIDENCE_IS_APPEND_ONLY'
+    using errcode = '55000';
+end;
+$immutable_task_event$;
+revoke all on function private.reject_mission_task_transition_event_mutation()
+  from public, anon, authenticated, service_role;
+
+drop trigger if exists happy_mission_task_transition_event_immutable
+  on private.mission_task_transition_events;
+create trigger happy_mission_task_transition_event_immutable
+before update or delete on private.mission_task_transition_events
+for each row execute function private.reject_mission_task_transition_event_mutation();
+
+drop trigger if exists happy_mission_task_transition_event_no_truncate
+  on private.mission_task_transition_events;
+create trigger happy_mission_task_transition_event_no_truncate
+before truncate on private.mission_task_transition_events
+for each statement execute function private.reject_mission_task_transition_event_mutation();
+
+-- The owner-specific INSERT policy and column grant are installed only after
+-- happy_mission_graph_rpc_owner is created in the separate ACL candidate.
 -- No grants are issued here. A separate reviewed owner/ACL candidate must
 -- establish exact function ownership and least-privilege EXECUTE grants.
 revoke all on function public.happy_create_mission_graph(uuid, uuid, jsonb, jsonb)

@@ -10,8 +10,15 @@ import type {
 
 import { MissionEngine } from "./mission-engine";
 
+/** A partially blocked mission may still contain independent ready roots. */
+export function isMissionSchedulable(status: Mission["status"]): boolean {
+  return status === "READY" || status === "RUNNING" || status === "BLOCKED";
+}
+
 export const MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN = 200;
-export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 1_000;
+// The worker tenant-persistence RPC currently accepts at most 500 records per list call.
+// Keep the scheduler request within that database contract and fail closed at capacity.
+export const MAX_SCHEDULER_TASKS_PER_TENANT_SCAN = 500;
 export const MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL = 25;
 
 /** Rotate bounded candidate claims between worker iterations to avoid repeatedly blocking behind a non-AI task. */
@@ -52,8 +59,10 @@ import type {
 import {
   claimAndEnqueueApprovedTask,
   runNextDurableDispatch,
+  runNextRecoveredDispatch,
   type ApprovedTaskEnqueueResult,
   type DurableDispatchPollResult,
+  type DurableRecoveryPollResult,
   type IdempotentDispatchProvider,
 } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
@@ -143,6 +152,46 @@ export function assertSchedulerTenantSnapshotIntegrity(
   }
 }
 
+export function hasCompletePassedVerification(
+  request: VerificationRequest,
+  result: VerificationResult,
+): boolean {
+  if (!Array.isArray(request.criteria) || request.criteria.length === 0 ||
+      !Array.isArray(result.passedCriteria) ||
+      !Array.isArray(result.failedCriteria) ||
+      !Array.isArray(result.partialCriteria) ||
+      result.confidence !== "HIGH") return false;
+
+  const criterionIds = request.criteria.map((criterion) => criterion.id);
+  if (criterionIds.some((id) => typeof id !== "string" || !id.trim()) ||
+      new Set(criterionIds).size !== criterionIds.length) return false;
+  const requiredIds = request.criteria
+    .filter((criterion) => criterion.required === true)
+    .map((criterion) => criterion.id);
+  if (requiredIds.length === 0) return false;
+
+  const outcomes = [
+    ...result.passedCriteria,
+    ...result.failedCriteria,
+    ...result.partialCriteria,
+  ];
+  if (outcomes.some((id) => typeof id !== "string" || !id.trim()) ||
+      outcomes.length !== criterionIds.length ||
+      new Set(outcomes).size !== outcomes.length ||
+      outcomes.some((id) => !criterionIds.includes(id))) return false;
+
+  const passed = new Set(result.passedCriteria);
+  const failed = new Set(result.failedCriteria);
+  const partial = new Set(result.partialCriteria);
+  // A persisted PASSED result must represent a complete pass, not merely
+  // satisfy required criteria while recording failed or partial outcomes.
+  return failed.size === 0 &&
+    partial.size === 0 &&
+    passed.size === criterionIds.length &&
+    criterionIds.every((id) => passed.has(id)) &&
+    requiredIds.every((id) => passed.has(id));
+}
+
 export class MissionOrchestrator {
   private readonly missionEngine = new MissionEngine();
   private readonly graphEngine = new TaskGraphEngine();
@@ -208,6 +257,36 @@ export class MissionOrchestrator {
       provider: input.provider,
       ...(input.reconciliationProvider ? { reconciliationProvider: input.reconciliationProvider } : {}),
       ...(input.claimedOutbox ? { claimedOutbox: input.claimedOutbox } : {}),
+      ...(input.now ? { now: input.now } : {}),
+    });
+  }
+
+  /**
+   * Runs one bounded recovery iteration for an expired/ambiguous dispatch.
+   * Recovery uses its own fenced attempt and never inherits the original task
+   * lease as authority to replay a provider side effect.
+   */
+  async runNextRecoveredWorkerDispatch(input: {
+    tenantScope: WorkerTenantScope;
+    leaseMilliseconds: number;
+    provider: IdempotentDispatchProvider;
+    now?: () => number;
+  }): Promise<WorkerRuntimeComposition | DurableRecoveryPollResult> {
+    const composition = await this.prepareWorkerRuntimeOperation(
+      "list_recoverable_dispatches",
+      input.now,
+    );
+    if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+    const identityProvider = this.workerRuntimeDependencies?.identityProvider;
+    if (!identityProvider) {
+      return { status: "NOT_CONNECTED", missing: "IDENTITY_PROVIDER" };
+    }
+    return runNextRecoveredDispatch({
+      broker: composition.broker,
+      tenantScope: input.tenantScope,
+      leaseMilliseconds: input.leaseMilliseconds,
+      identityProvider,
+      provider: input.provider,
       ...(input.now ? { now: input.now } : {}),
     });
   }
@@ -316,7 +395,7 @@ export class MissionOrchestrator {
     }
 
     const candidates = missions
-      .filter((record) => record.data.status === "READY" || record.data.status === "RUNNING")
+      .filter((record) => isMissionSchedulable(record.data.status))
       .flatMap((record) => {
         const missionTasks = tasksByMission.get(record.data.id) ?? [];
         const byId = new Map(missionTasks.map((task) => [task.id, task]));
@@ -408,25 +487,60 @@ export class MissionOrchestrator {
       if (!verificationRequestId?.trim()) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "A persisted PASSED verification is required before completing this task.");
       }
-      const [verificationRequest, verification] = await Promise.all([
-        input.persistence.get<VerificationRequest>(scope, "VERIFICATION_REQUEST", verificationRequestId),
-        input.persistence.get<VerificationResult>(scope, "VERIFICATION", verificationRequestId),
-      ]);
+      const verificationRequest = await input.persistence.get<VerificationRequest>(
+        scope, "VERIFICATION_REQUEST", verificationRequestId,
+      );
+      const directVerification = await input.persistence.get<VerificationResult>(
+        scope, "VERIFICATION", verificationRequestId,
+      );
+      const verification = directVerification?.data.requestId === verificationRequestId
+        ? directVerification
+        : (await input.persistence.list<VerificationResult>(scope, { entityType: "VERIFICATION" }))
+            .filter((record) =>
+              record.id === record.data.id &&
+              record.data.requestId === verificationRequestId &&
+              Number.isFinite(Date.parse(record.data.verifiedAt)),
+            )
+            .sort((left, right) =>
+              Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt) ||
+              right.id.localeCompare(left.id),
+            )[0];
       if (!verificationRequest || !verification ||
+          verificationRequest.id !== verificationRequestId ||
+          verificationRequest.entityType !== "VERIFICATION_REQUEST" ||
+          verificationRequest.organizationId !== scope.organizationId ||
+          verificationRequest.workspaceId !== scope.workspaceId ||
+          verificationRequest.userId !== scope.userId ||
+          verification.id !== verification.data.id ||
+          verification.entityType !== "VERIFICATION" ||
+          verification.organizationId !== scope.organizationId ||
+          verification.workspaceId !== scope.workspaceId ||
+          verification.userId !== scope.userId ||
           verificationRequest.data.id !== verificationRequestId ||
           verificationRequest.data.missionId !== input.missionId ||
           verificationRequest.data.taskId !== input.taskId ||
           verification.data.requestId !== verificationRequestId ||
+          !verification.data.id?.trim() ||
+          !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
           verification.data.status !== "PASSED" ||
+            !hasCompletePassedVerification(verificationRequest.data, verification.data) ||
           !Array.isArray(verification.data.evidenceIds) ||
-          verification.data.evidenceIds.length === 0) {
+          verification.data.evidenceIds.length === 0 ||
+          verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+          new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length) {
         throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
       }
       const evidence = await Promise.all(
         verification.data.evidenceIds.map((evidenceId) => input.persistence.get<Evidence>(scope, "EVIDENCE", evidenceId)),
       );
-      if (evidence.some((record) =>
+      if (evidence.some((record, index) =>
         !record ||
+        record.id !== verification.data.evidenceIds[index] ||
+        record.entityType !== "EVIDENCE" ||
+        record.organizationId !== scope.organizationId ||
+        record.workspaceId !== scope.workspaceId ||
+        record.userId !== scope.userId ||
+        record.data.id !== verification.data.evidenceIds[index] ||
         record.data.verificationRequestId !== verificationRequestId ||
         record.data.missionId !== input.missionId ||
         record.data.taskId !== input.taskId
@@ -511,17 +625,44 @@ export class MissionOrchestrator {
         const verificationRequest = await transaction.get<VerificationRequest>(
           scope, "VERIFICATION_REQUEST", verificationRequestId,
         );
-        const verification = await transaction.get<VerificationResult>(
+        const directVerification = await transaction.get<VerificationResult>(
           scope, "VERIFICATION", verificationRequestId,
         );
+        const verification = directVerification?.data.requestId === verificationRequestId
+          ? directVerification
+          : (await transaction.list<VerificationResult>(scope, { entityType: "VERIFICATION" }))
+              .filter((record) =>
+                record.id === record.data.id &&
+                record.data.requestId === verificationRequestId &&
+                Number.isFinite(Date.parse(record.data.verifiedAt)),
+              )
+              .sort((left, right) =>
+                Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt) ||
+                right.id.localeCompare(left.id),
+              )[0];
         if (!verificationRequest || !verification ||
+            verificationRequest.id !== verificationRequestId ||
+            verificationRequest.entityType !== "VERIFICATION_REQUEST" ||
+            verificationRequest.organizationId !== scope.organizationId ||
+            verificationRequest.workspaceId !== scope.workspaceId ||
+            verificationRequest.userId !== scope.userId ||
+            verification.id !== verification.data.id ||
+            verification.entityType !== "VERIFICATION" ||
+            verification.organizationId !== scope.organizationId ||
+            verification.workspaceId !== scope.workspaceId ||
+            verification.userId !== scope.userId ||
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
             verification.data.requestId !== verificationRequestId ||
+            !verification.data.id?.trim() ||
+            !Number.isFinite(Date.parse(verification.data.verifiedAt)) ||
             verification.data.status !== "PASSED" ||
+            !hasCompletePassedVerification(verificationRequest.data, verification.data) ||
             !Array.isArray(verification.data.evidenceIds) ||
-            verification.data.evidenceIds.length === 0) {
+            verification.data.evidenceIds.length === 0 ||
+            verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+            new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
         }
         const evidence = await Promise.all(
@@ -529,8 +670,14 @@ export class MissionOrchestrator {
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
           ),
         );
-        if (evidence.some((record) =>
+        if (evidence.some((record, index) =>
           !record ||
+          record.id !== verification.data.evidenceIds[index] ||
+          record.entityType !== "EVIDENCE" ||
+          record.organizationId !== scope.organizationId ||
+          record.workspaceId !== scope.workspaceId ||
+          record.userId !== scope.userId ||
+          record.data.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
           record.data.taskId !== input.taskId
@@ -593,8 +740,20 @@ export class MissionOrchestrator {
   create(plan: ExecutionPlan): MissionSnapshot {
     const mission = this.missionEngine.createMission(plan);
 
-    const tasks: MissionTask[] = plan.steps.map(
-      (step, index) => ({
+    const taskIdByStepId = new Map(plan.steps.map((step, index) => [step.id, mission.taskIds[index]]));
+    const tasks: MissionTask[] = plan.steps.map((step, index) => {
+      const dependencies = new Set<string>();
+      const dependencyIds = step.dependencies.map((dependencyStepId) => {
+        if (typeof dependencyStepId !== "string" || !dependencyStepId.trim() ||
+            dependencyStepId === step.id || dependencies.has(dependencyStepId)) {
+          throw new Error(`Mission plan step ${step.id} has invalid or duplicate dependencies.`);
+        }
+        dependencies.add(dependencyStepId);
+        const taskId = taskIdByStepId.get(dependencyStepId);
+        if (!taskId) throw new Error(`Mission plan step ${step.id} references an unknown dependency.`);
+        return taskId;
+      });
+      return {
         id: mission.taskIds[index],
         missionId: mission.id,
         action: step.action,
@@ -602,10 +761,7 @@ export class MissionOrchestrator {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0
-            ? []
-            : [mission.taskIds[index - 1]],
+        dependencyIds,
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
@@ -614,8 +770,8 @@ export class MissionOrchestrator {
         verificationRequired: step.verificationRequired,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }),
-    );
+      };
+    });
 
     const graph = this.graphEngine.buildGraph(tasks);
 

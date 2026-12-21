@@ -20,9 +20,30 @@ function request(capability: ExecutionRequest["capability"]): ExecutionRequest {
 async function main(): Promise<void> {
   const engine = createAiOnlyExecutionEngine();
 
-  const nonAi = await engine.execute(request("CODE"));
-  assert.equal(nonAi.status, "NOT_YET_CONNECTED");
-  assert.match(nonAi.error ?? "", /No execution adapter registered for CODE/);
+  // The durable worker is intentionally AI-only. In particular, FILE must
+  // not become executable merely because its request/grant APIs exist: the
+  // isolated persistent workspace provider and FILE worker capability gate
+  // have not been accepted or connected yet.
+  const nonAiCapabilities: ExecutionRequest["capability"][] = [
+    "CODE",
+    "FILE",
+    "API",
+    "BROWSER",
+    "SHELL",
+    "DATABASE",
+    "DEPLOYMENT",
+    "PUBLISH",
+    "AUTOMATION",
+  ];
+  for (const capability of nonAiCapabilities) {
+    const result = await engine.execute(request(capability));
+    assert.equal(result.status, "NOT_YET_CONNECTED", capability);
+    assert.match(
+      result.error ?? "",
+      new RegExp(`No execution adapter registered for ${capability}`),
+      capability,
+    );
+  }
 
   // AI remains registered, but this test deliberately supplies no provider
   // secret and therefore verifies fail-closed behavior rather than a live call.

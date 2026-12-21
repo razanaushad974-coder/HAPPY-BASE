@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
-import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { isMissionSchedulable, MAX_SCHEDULER_TASKS_PER_TENANT_SCAN, MissionOrchestrator, schedulerScanReachedCapacity } from "../../../core/mission/orchestrator";
+import { MissionEngine } from "../../../core/mission/mission-engine";
+import { hasCompletePassedVerification } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import type { AtomicMissionGraphPersistence } from "../../../core/mission/atomic-mission-graph-persistence";
 import type { Mission, MissionTask } from "../../../core/mission/types";
+import type { VerificationRequest, VerificationResult } from "../../../core/verification/types";
 
 class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter implements AtomicMissionGraphPersistence {
   createGraphCalls = 0;
@@ -38,6 +43,97 @@ class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter impl
 }
 
 async function main(): Promise<void> {
+  // The worker-backed tenant persistence RPC accepts at most 500 rows per
+  // list call. A larger scheduler limit caused the live worker scan to fail
+  // before it could claim any ready task.
+  if (MAX_SCHEDULER_TASKS_PER_TENANT_SCAN !== 500 ||
+      !schedulerScanReachedCapacity(0, 500) ||
+      schedulerScanReachedCapacity(0, 499)) {
+    throw new Error("Mission scheduler scan limit must match the worker tenant persistence RPC capacity.");
+  }
+  const missionSource = readFileSync(
+    join(process.cwd(), "src/core/mission/orchestrator.ts"),
+    "utf8",
+  );
+  const schedulerMigration = readFileSync(
+    join(process.cwd(), "supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql"),
+    "utf8",
+  );
+  if (!schedulerMigration.includes("case when v_mission->>'status' = 'BLOCKED' then 'BLOCKED' else 'RUNNING' end")) {
+    throw new Error("Claiming an independent task must preserve a partially BLOCKED mission status.");
+  }
+  for (const contract of [
+    'verificationRequest.id !== verificationRequestId',
+    'verificationRequest.entityType !== "VERIFICATION_REQUEST"',
+    'verification.entityType !== "VERIFICATION"',
+    'record.entityType !== "EVIDENCE"',
+    'record.data.id !== verification.data.evidenceIds[index]',
+    'new Set(verification.data.evidenceIds).size !== verification.data.evidenceIds.length',
+    'verification.data.evidenceIds.some((id) => typeof id !== "string" || !id.trim())',
+  ]) {
+    if (!missionSource.includes(contract)) {
+      throw new Error(`Durable verification integrity guard missing: ${contract}`);
+    }
+  }
+
+  const verificationRequest: VerificationRequest = {
+    id: "verification-request-contract",
+    missionId: "mission-contract",
+    taskId: "task-contract",
+    description: "Verify required and optional criteria.",
+    criteria: [
+      { id: "required", description: "Required criterion", expected: "PASS", required: true },
+      { id: "optional", description: "Optional criterion", expected: "PASS", required: false },
+    ],
+    preferredMethods: ["TEST"],
+    requiresEvidence: true,
+    createdAt: new Date().toISOString(),
+  };
+  const passedVerification: VerificationResult = {
+    id: "verification-result-contract",
+    requestId: verificationRequest.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: ["required", "optional"],
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: ["evidence-contract"],
+    summary: "All required criteria passed.",
+    verifiedAt: new Date().toISOString(),
+  };
+  if (!hasCompletePassedVerification(verificationRequest, passedVerification)) {
+    throw new Error("Complete high-confidence verification was rejected.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, { ...passedVerification, confidence: "LOW" })) {
+    throw new Error("Low-confidence persisted verification was accepted.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["optional"], partialCriteria: ["required"],
+  })) {
+    throw new Error("Required partial criterion was accepted as PASSED.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required"], failedCriteria: ["optional"],
+  })) {
+    throw new Error("Incomplete outcome partition was accepted.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required"], partialCriteria: ["optional"],
+  })) {
+    throw new Error("Optional partial criterion was accepted as complete verification.");
+  }
+  if (hasCompletePassedVerification(verificationRequest, {
+    ...passedVerification, passedCriteria: ["required", "foreign"],
+  })) {
+    throw new Error("Foreign verification criterion was accepted.");
+  }
+  if (hasCompletePassedVerification({
+    ...verificationRequest,
+    criteria: verificationRequest.criteria.map((criterion) => ({ ...criterion, required: false })),
+  }, passedVerification)) {
+    throw new Error("Verification with no required criteria was accepted.");
+  }
+
   const reasoning = new ReasoningOrchestrator();
   const orchestrator = new MissionOrchestrator();
   const persistence = new InMemoryTenantPersistenceAdapter();
@@ -46,6 +142,61 @@ async function main(): Promise<void> {
 
   const plan = reasoning.createExecutionPlan({ goal: "Create a durable mission record." });
   if (plan.status !== "READY") throw new Error("Expected a READY plan for durable creation.");
+
+  const baseStep = plan.steps[0];
+  if (!baseStep) throw new Error("Reasoning plan did not contain a seed step.");
+  const branchingPlan = {
+    ...plan,
+    id: "branching-plan-contract",
+    steps: [
+      { ...baseStep, id: "step-a", order: 1, dependencies: [] },
+      { ...baseStep, id: "step-b", order: 2, dependencies: [] },
+      { ...baseStep, id: "step-c", order: 3, dependencies: ["step-a"] },
+    ],
+  };
+  const branching = orchestrator.create(branchingPlan);
+  if (!isMissionSchedulable("BLOCKED") ||
+      !isMissionSchedulable("READY") ||
+      !isMissionSchedulable("RUNNING") ||
+      isMissionSchedulable("WAITING_APPROVAL") ||
+      isMissionSchedulable("FAILED") ||
+      isMissionSchedulable("CANCELLED") ||
+      isMissionSchedulable("COMPLETED")) {
+    throw new Error("Scheduler mission-status gate must allow partial BLOCKED work only, never approval or terminal missions.");
+  }
+  const missionEngine = new MissionEngine();
+  const firstIndependentTask = branching.graph.roots[0];
+  const secondIndependentTask = branching.graph.roots[1];
+  if (!firstIndependentTask || !secondIndependentTask) {
+    throw new Error("Branching mission did not create two independent root tasks.");
+  }
+  const blockedTasks = branching.graph.tasks.map((task) =>
+    task.id === firstIndependentTask ? { ...task, status: "BLOCKED" as const } : task,
+  );
+  const blockedMission = {
+    ...branching.mission,
+    status: "BLOCKED" as const,
+    blockedTaskIds: [firstIndependentTask],
+  };
+  const secondRunning = missionEngine.updateTaskStatus(
+    blockedMission,
+    blockedTasks,
+    secondIndependentTask,
+    "RUNNING",
+  );
+  if (secondRunning.mission.status !== "BLOCKED" ||
+      secondRunning.tasks.find((task) => task.id === secondIndependentTask)?.status !== "RUNNING") {
+    throw new Error("A blocked root task prevented an independent dependency-ready root from running.");
+  }
+  const [stepA, stepB, stepC] = branching.graph.tasks;
+  if (!stepA || !stepB || !stepC ||
+      stepA.dependencyIds.length !== 0 || stepB.dependencyIds.length !== 0 ||
+      stepC.dependencyIds.length !== 1 || stepC.dependencyIds[0] !== stepA.id ||
+      stepB.dependentTaskIds.length !== 0 || stepA.dependentTaskIds[0] !== stepC.id ||
+      branching.graph.roots.length !== 2 || !branching.graph.roots.includes(stepA.id) ||
+      !branching.graph.roots.includes(stepB.id)) {
+    throw new Error("Mission creation did not preserve the execution plan's parallel dependency graph.");
+  }
 
   const snapshot = await orchestrator.createDurable(plan, scope, persistence);
   const mission = await persistence.get<{ id: string }>(scope, "MISSION", snapshot.mission.id);
@@ -144,6 +295,7 @@ async function main(): Promise<void> {
   }
 
   const verificationRequestId = `verification-${rootTaskId}`;
+  const verificationResultId = `verification-result-${verificationRequestId}`;
   const evidenceId = `evidence-${rootTaskId}`;
   if (rootTask.verificationRequired) {
     await persistence.transaction(scope, async (tx) => {
@@ -169,8 +321,10 @@ async function main(): Promise<void> {
         capturedAt: new Date().toISOString(),
         isPrimary: true,
       });
-      await tx.create(scope, "VERIFICATION", verificationRequestId, {
-        id: `verification-result-${verificationRequestId}`,
+      // AsyncVerificationService stores result rows by their generated result ID,
+      // not by the request ID. Mission completion must resolve the request binding.
+      await tx.create(scope, "VERIFICATION", verificationResultId, {
+        id: verificationResultId,
         requestId: verificationRequestId,
         status: "PASSED",
         confidence: "HIGH",

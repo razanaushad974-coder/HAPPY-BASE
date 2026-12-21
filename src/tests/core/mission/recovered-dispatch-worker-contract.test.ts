@@ -8,6 +8,7 @@ import {
   type VerifiedWorkerCredentialClaims,
 } from "../../../core/mission/trusted-worker-identity";
 import type { WorkerDatabaseBroker, WorkerTenantScope } from "../../../core/mission/worker-database-broker";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 import type { DispatchAttemptFence } from "../../../core/mission/dispatch-attempt-runtime-gate";
 
 const now = 1_800_000_000;
@@ -54,6 +55,18 @@ const capability = Object.freeze({
   token: "a".repeat(64),
   expiresAt: new Date((now + 300) * 1000).toISOString(),
 });
+const recoveredRequest = Object.freeze({
+  id: "request-1",
+  missionId: "mission-1",
+  taskId: "task-1",
+  capability: "API" as const,
+  action: "POST",
+  input: Object.freeze({ path: "/resource" }),
+  requiresApproval: true as const,
+  approved: true as const,
+  risk: "HIGH" as const,
+  createdAt: new Date((now - 100) * 1000).toISOString(),
+});
 const candidate = Object.freeze({
   status: "RECOVERY_CANDIDATE" as const,
   outboxId: "outbox-1",
@@ -64,20 +77,9 @@ const candidate = Object.freeze({
   fencingToken: 9,
   attemptEpoch: 1,
   attemptExpiresAt: new Date((now - 10) * 1000).toISOString(),
-  idempotencyKey: "happy-dispatch:v1:recovery-test",
-  payloadDigest: "sha256:" + "b".repeat(64),
-  request: Object.freeze({
-    id: "request-1",
-    missionId: "mission-1",
-    taskId: "task-1",
-    capability: "API" as const,
-    action: "POST",
-    input: Object.freeze({ path: "/resource" }),
-    requiresApproval: true as const,
-    approved: true as const,
-    risk: "HIGH" as const,
-    createdAt: new Date((now - 100) * 1000).toISOString(),
-  }),
+  idempotencyKey: "happy-dispatch:v1:" + "c".repeat(64),
+  payloadDigest: createExecutionPayloadDigest(recoveredRequest as never),
+  request: recoveredRequest,
 });
 
 async function run() {
@@ -138,6 +140,168 @@ async function run() {
     "listRecoverableDispatches" | "recoverDispatchAttempt" |
     "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
     "recordRecoveredDispatchOutcome">;
+
+  const invalidConfiguration = await runNextRecoveredDispatch({
+    broker, tenantScope, leaseMilliseconds: 4_999, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(invalidConfiguration.status === "RECOVERY_CONFIGURATION_INVALID" &&
+    getProviderCalls() === 0 && getOutcomes() === 0,
+    "invalid recovery lease configuration must be observable as a configuration fault, not a falsely empty recovery queue");
+
+  const busyCandidate = Object.freeze({
+    status: "BUSY" as const,
+    outboxId: "outbox-busy",
+    missionId: "mission-busy",
+    taskId: "task-busy",
+    executionRequestId: "request-busy",
+    attemptEpoch: 3,
+    attemptExpiresAt: new Date((now + 30) * 1000).toISOString(),
+  });
+  const busyResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [busyCandidate]; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(busyResult.status === "RECOVERY_BUSY" && busyResult.outboxId === "outbox-busy" &&
+    getProviderCalls() === 0 && getOutcomes() === 0,
+    "a live competing recovery attempt must be reported as busy, not as an empty recovery queue");
+
+  let hostileRecoveryRpcCalls = 0;
+  const hostileCandidate = Object.defineProperty({}, "status", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_CANDIDATE_GETTER_INVOKED"); },
+  });
+  const hostileCandidateResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [hostileCandidate] as never; },
+      async recoverDispatchAttempt() {
+        hostileRecoveryRpcCalls += 1;
+        throw new Error("HOSTILE_CANDIDATE_REACHED_RECOVERY_RPC");
+      },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileCandidateResult.status === "RECOVERY_DISCOVERY_FAILED" &&
+    hostileRecoveryRpcCalls === 0 && getProviderCalls() === 0,
+    "accessor-backed recovery candidate must be rejected before any recovery RPC or provider call");
+
+  const hostileCandidateArray = [] as unknown[];
+  Object.defineProperty(hostileCandidateArray, "0", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_CANDIDATE_ARRAY_GETTER_INVOKED"); },
+  });
+  hostileCandidateArray.length = 1;
+  const hostileArrayResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return hostileCandidateArray as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileArrayResult.status === "RECOVERY_DISCOVERY_FAILED" && getProviderCalls() === 0,
+    "accessor-backed recovery candidate array must be rejected without invoking its getter");
+
+  const hostileRequest = Object.defineProperty({}, "id", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_REQUEST_GETTER_INVOKED"); },
+  });
+  const hostileRequestCandidate = { ...candidate, request: hostileRequest };
+  const hostileRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [hostileRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(hostileRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "accessor-backed persisted request must be rejected before recovery claim or provider execution");
+
+  const nestedHostileInput = Object.defineProperty({}, "secret", {
+    enumerable: true,
+    get() { throw new Error("UNTRUSTED_NESTED_INPUT_GETTER_INVOKED"); },
+  });
+  const nestedHostileRequestCandidate = {
+    ...candidate,
+    request: { ...candidate.request, input: nestedHostileInput },
+  };
+  const nestedHostileRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [nestedHostileRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(nestedHostileRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "nested accessor-backed execution input must be rejected without invoking getters or recovery side effects");
+
+  const cyclicInput: Record<string, unknown> = {};
+  cyclicInput.self = cyclicInput;
+  const cyclicRequestCandidate = {
+    ...candidate,
+    request: { ...candidate.request, input: cyclicInput },
+  };
+  const cyclicRequestResult = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      async listRecoverableDispatches() { return [cyclicRequestCandidate] as never; },
+    },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(cyclicRequestResult.status === "RECOVERY_CLAIM_FAILED" && getProviderCalls() === 0,
+    "cyclic persisted execution input must be rejected before recovery or provider execution");
+
+  let malformedCandidateRecoveryCalls = 0;
+  let malformedCandidateProviderCalls = 0;
+  for (const [label, override] of [
+    ["invalid idempotency key", { idempotencyKey: "not-a-real-key" }],
+    ["mismatched payload digest", { payloadDigest: "sha256:" + "d".repeat(64) }],
+    ["missing request identity", { request: { ...candidate.request, id: " " } }],
+  ] as const) {
+    const malformed = { ...candidate, ...override };
+    const denied = await runNextRecoveredDispatch({
+      broker: {
+        ...broker,
+        async listRecoverableDispatches() { return [malformed] as never; },
+        async recoverDispatchAttempt() {
+          malformedCandidateRecoveryCalls += 1;
+          return { status: "RECOVERED" as const, fence, capability };
+        },
+      },
+      tenantScope, leaseMilliseconds: 30_000, identityProvider,
+      provider: {
+        ...provider,
+        async dispatch() {
+          malformedCandidateProviderCalls += 1;
+          return { kind: "ACKNOWLEDGED" as const, provider: "provider-1",
+            providerRequestId: "should-not-run", response: {} };
+        },
+      },
+      now: () => now * 1000,
+    });
+    assert(denied.status === "RECOVERY_CLAIM_FAILED",
+      `malformed recovery candidate (${label}) must fail closed`);
+  }
+  assert(malformedCandidateRecoveryCalls === 0 && malformedCandidateProviderCalls === 0,
+    "invalid idempotency keys and request identities must be rejected before RPC/provider effects");
+
+  const symbolCandidate = { ...candidate, [Symbol("hidden")]: "untrusted" };
+  const symbolCandidateResult = await runNextRecoveredDispatch({
+    broker: { ...broker, async listRecoverableDispatches() { return [symbolCandidate] as never; } },
+    tenantScope, leaseMilliseconds: 30_000, identityProvider, provider,
+    now: () => now * 1000,
+  });
+  assert(symbolCandidateResult.status === "RECOVERY_DISCOVERY_FAILED" && getProviderCalls() === 0,
+    "symbol-keyed recovery metadata must be rejected before it can cross the broker boundary");
 
   const result = await runNextRecoveredDispatch({
     broker,
@@ -529,6 +693,50 @@ async function run() {
     heartbeatFailureProviderCalls === 1 &&
     heartbeatFailureOutcome === "AMBIGUOUS",
     "a failed recovery heartbeat during provider execution must persist an ambiguous outcome and never claim acknowledgement" + `: ${JSON.stringify({ result: heartbeatFailure, heartbeatFailureCalls, heartbeatFailureProviderCalls, heartbeatFailureOutcome })}`);
+
+  let synchronousHeartbeatFailureCalls = 0;
+  let synchronousHeartbeatFailureProviderCalls = 0;
+  let synchronousHeartbeatFailureOutcome: string | undefined;
+  const synchronousHeartbeatFailure = await runNextRecoveredDispatch({
+    broker: {
+      ...broker,
+      heartbeatRecoveredDispatchAttempt() {
+        synchronousHeartbeatFailureCalls += 1;
+        throw new Error("SYNCHRONOUS_HEARTBEAT_ADAPTER_FAILURE");
+      },
+      async recordRecoveredDispatchOutcome(input: { status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED"; outcome: Readonly<Record<string, unknown>> }) {
+        synchronousHeartbeatFailureOutcome = input.status;
+        return {} as never;
+      },
+    },
+    tenantScope,
+    leaseMilliseconds: 30_000,
+    heartbeatIntervalMilliseconds: 100,
+    dispatchTimeoutMilliseconds: 2_000,
+    identityProvider,
+    provider: {
+      providerId: "provider-1",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        synchronousHeartbeatFailureProviderCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        return {
+          kind: "ACKNOWLEDGED" as const,
+          provider: "provider-1",
+          providerRequestId: "synchronous-heartbeat-failure-request",
+          response: { ok: true },
+        };
+      },
+    },
+    now: () => now * 1000,
+  });
+  assert(synchronousHeartbeatFailure.status === "PROCESSED" &&
+    synchronousHeartbeatFailure.result.status === "RECORDED" &&
+    synchronousHeartbeatFailure.result.outcome === "AMBIGUOUS" &&
+    synchronousHeartbeatFailureCalls >= 1 &&
+    synchronousHeartbeatFailureProviderCalls === 1 &&
+    synchronousHeartbeatFailureOutcome === "AMBIGUOUS",
+    "a synchronously throwing heartbeat adapter must be caught, persist ambiguity, and never leak an unhandled timer exception");
 
   let hangingHeartbeatCalls = 0;
   let hangingHeartbeatProviderCalls = 0;

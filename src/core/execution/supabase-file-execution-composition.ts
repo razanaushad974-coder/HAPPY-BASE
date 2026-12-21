@@ -1,11 +1,12 @@
 import { NamedExecutorFileMutationAuthorizer } from "../approval/named-executor-file-mutation-authorizer";
 import type { ExecutionRequest } from "./types";
-import { FileExecutionAdapter } from "./file-execution-adapter";
+import { FileExecutionAdapter, type FileReadAuthorizer } from "./file-execution-adapter";
 import {
   NotConnectedTenantWorkspaceProvisioner,
   resolveTenantWorkspaceExecutor,
   type TenantWorkspaceProvisioner,
 } from "./tenant-workspace-provisioner";
+import type { WorkspaceFileExecutor } from "./workspace-code-executor";
 import {
   resolveCanonicalTenantContext,
   type CanonicalTenantContext,
@@ -87,6 +88,8 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   request: ExecutionRequest,
   options: {
     workspaceProvisioner?: TenantWorkspaceProvisioner;
+    /** Trusted server-owned path-scoped policy; never derive this from request input. */
+    readAuthorizer?: FileReadAuthorizer;
   } = {},
 ): Promise<FileExecutionCompositionResult> {
   if (!client || !request || request.capability !== "FILE") {
@@ -128,13 +131,56 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   );
   if (!tenant) return unavailable("Canonical organization/workspace membership could not be verified.", "BLOCKED");
 
-  const workspace = await resolveTenantWorkspaceExecutor(
-    tenant,
-    options.workspaceProvisioner ?? new NotConnectedTenantWorkspaceProvisioner(),
-  );
-  if (workspace.status !== "AVAILABLE") {
-    return unavailable(workspace.reason);
+  // READ is admitted only when the caller supplies a trusted server-owned,
+  // path-scoped policy. It is never inferred from targetReference or caller
+  // approval booleans, and it never enters the mutation-grant lifecycle.
+  if (request.action === "READ" && !options.readAuthorizer) {
+    return unavailable("FILE READ is not connected: a server-verified path-scoped read authorizer is required.");
   }
+
+  const provisioner = options.workspaceProvisioner ?? new NotConnectedTenantWorkspaceProvisioner();
+  if (!options.workspaceProvisioner) {
+    return unavailable("A durable tenant-isolated workspace storage provider is not configured.");
+  }
+
+  // Provision lazily, only after FileExecutionAdapter has validated the
+  // operation and the mutation authorizer has verified the exact grant plus
+  // approver authority, but before its atomic one-shot grant consumption.
+  // This prevents unauthorised requests from allocating or mounting tenant
+  // storage, while a provider outage does not burn an otherwise valid grant.
+  let provisionedWorkspaceExecutor: WorkspaceFileExecutor | null = null;
+  const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
+    async executeOperation(operation) {
+      let executor = provisionedWorkspaceExecutor;
+      // READ is authorized by its independent path-scoped authorizer in
+      // FileExecutionAdapter, so it does not enter the mutation-grant
+      // preparation callback. Provision only after that authorization passed.
+      if (!executor && operation.action === "READ") {
+        const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
+        if (workspace.status !== "AVAILABLE") {
+          throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
+        }
+        executor = workspace.executor;
+      }
+      if (!executor) {
+        throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
+      }
+      // The one-shot grant has been consumed before a mutation reaches this
+      // method. READ has already passed its separate scoped authorizer. Release
+      // the temporary mount after the single authorized operation, including
+      // executor errors; the provider must preserve durable tenant data.
+      provisionedWorkspaceExecutor = null;
+      try {
+        return await executor.executeOperation(operation);
+      } finally {
+        try {
+          await provisioner.release(tenant);
+        } catch {
+          // The provider's bounded lease TTL is the fallback.
+        }
+      }
+    },
+  };
 
   const grantLookup = new SupabaseAuthenticatedNamedExecutorGrantLookupStore(
     client as unknown as SupabaseNamedExecutorGrantLookupRpcClient,
@@ -155,13 +201,26 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
     grants,
     approvers,
     roles,
+    () => new Date(),
+    async () => {
+      const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
+      if (workspace.status !== "AVAILABLE") return false;
+      provisionedWorkspaceExecutor = workspace.executor;
+      return true;
+    },
+    async () => {
+      // A competing consume or concurrent revocation can win after preparation.
+      // Release only the temporary provider lease/mount; durable tenant data stays intact.
+      provisionedWorkspaceExecutor = null;
+      await provisioner.release(tenant);
+    },
   );
 
   // READ is intentionally not authorized by this mutation-grant composition.
   // A separate path-scoped read policy must be supplied before READ is exposed.
   return {
     status: "READY",
-    adapter: new FileExecutionAdapter(workspace.executor, authorizer),
+    adapter: new FileExecutionAdapter(authorizedWorkspaceExecutor, authorizer, options.readAuthorizer),
     tenant,
   };
 }

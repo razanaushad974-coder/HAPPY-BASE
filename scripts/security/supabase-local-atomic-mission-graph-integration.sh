@@ -278,11 +278,36 @@ INSERT INTO public.happy_tenant_records(
   organization_id,workspace_id,user_id,entity_type,record_id,version,data
 ) VALUES
   (:'org_id',:'workspace_id',:'user_id','VERIFICATION_REQUEST',:'verification_request_id',1,
-   jsonb_build_object('id',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id')),
+   jsonb_build_object(
+     'id',:'verification_request_id',
+     'missionId',:'mission_id',
+     'taskId',:'task_id',
+     'criteria',jsonb_build_array(jsonb_build_object(
+       'id','required-check',
+       'description','Verify the task output',
+       'expected','A persisted output is available',
+       'required',true
+     ))
+   )),
   (:'org_id',:'workspace_id',:'user_id','VERIFICATION',:'verification_request_id',1,
-   jsonb_build_object('requestId',:'verification_request_id','status','PASSED','evidenceIds',jsonb_build_array(:'evidence_id'))),
+   jsonb_build_object(
+     'id',:'verification_request_id',
+     'requestId',:'verification_request_id',
+     'verifiedAt',:'created_at',
+     'status','PASSED',
+     'confidence','HIGH',
+     'passedCriteria',jsonb_build_array('required-check'),
+     'failedCriteria','[]'::jsonb,
+     'partialCriteria','[]'::jsonb,
+     'evidenceIds',jsonb_build_array(:'evidence_id')
+   )),
   (:'org_id',:'workspace_id',:'user_id','EVIDENCE',:'evidence_id',1,
-   jsonb_build_object('verificationRequestId',:'verification_request_id','missionId',:'mission_id','taskId',:'task_id'));
+   jsonb_build_object(
+     'id',:'evidence_id',
+     'verificationRequestId',:'verification_request_id',
+     'missionId',:'mission_id',
+     'taskId',:'task_id'
+   ));
 COMMIT;
 SQL
 
@@ -380,17 +405,10 @@ SQL
   exit 1
 }
 
-# Remove the disposable Auth user and tenant fixtures from this local stack.
-curl -sS -X DELETE "$API_URL/auth/v1/admin/users/$user_id" \
-  -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
-  >/dev/null || true
-psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_id="$org_id" -v workspace_id="$workspace_id" -v user_id="$user_id" <<'SQL'
-DELETE FROM public.happy_tenant_records
- WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'user_id';
-DELETE FROM private.workspace_memberships WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id' AND user_id=:'user_id';
-DELETE FROM private.organization_memberships WHERE organization_id=:'org_id' AND user_id=:'user_id';
-DELETE FROM private.workspaces WHERE organization_id=:'org_id' AND workspace_id=:'workspace_id';
-DELETE FROM private.organizations WHERE organization_id=:'org_id';
-SQL
+# Keep the fixture rows until the disposable local Supabase stack is torn down.
+# Successful task transitions append immutable audit events with RESTRICT workspace
+# foreign keys. Deleting the test Auth user or tenant here would violate that
+# durability contract; the workflow owns this isolated database and destroys it.
+echo "Retaining disposable mission fixtures with append-only transition evidence until local stack teardown."
 
 echo "Atomic mission graph PostgreSQL 17 + authenticated Supabase RPC integration: PASS"
