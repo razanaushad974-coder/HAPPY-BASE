@@ -82,9 +82,15 @@ BEGIN
        AND (p_entity_type IS NULL OR r.entity_type = p_entity_type)
        AND (
          NOT v_has_cursor
-         OR (r.entity_type, r.record_id) > (p_cursor_entity_type, p_cursor_record_id)
+         OR (
+           r.entity_type COLLATE "C",
+           r.record_id COLLATE "C"
+         ) > (
+           p_cursor_entity_type COLLATE "C",
+           p_cursor_record_id COLLATE "C"
+         )
        )
-     ORDER BY r.entity_type ASC, r.record_id ASC
+     ORDER BY r.entity_type COLLATE "C" ASC, r.record_id COLLATE "C" ASC
      LIMIT p_limit;
 END;
 $page$;
