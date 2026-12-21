@@ -733,8 +733,20 @@ export class MissionOrchestrator {
   create(plan: ExecutionPlan): MissionSnapshot {
     const mission = this.missionEngine.createMission(plan);
 
-    const tasks: MissionTask[] = plan.steps.map(
-      (step, index) => ({
+    const taskIdByStepId = new Map(plan.steps.map((step, index) => [step.id, mission.taskIds[index]]));
+    const tasks: MissionTask[] = plan.steps.map((step, index) => {
+      const dependencies = new Set<string>();
+      const dependencyIds = step.dependencies.map((dependencyStepId) => {
+        if (typeof dependencyStepId !== "string" || !dependencyStepId.trim() ||
+            dependencyStepId === step.id || dependencies.has(dependencyStepId)) {
+          throw new Error(`Mission plan step ${step.id} has invalid or duplicate dependencies.`);
+        }
+        dependencies.add(dependencyStepId);
+        const taskId = taskIdByStepId.get(dependencyStepId);
+        if (!taskId) throw new Error(`Mission plan step ${step.id} references an unknown dependency.`);
+        return taskId;
+      });
+      return {
         id: mission.taskIds[index],
         missionId: mission.id,
         action: step.action,
@@ -742,10 +754,7 @@ export class MissionOrchestrator {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0
-            ? []
-            : [mission.taskIds[index - 1]],
+        dependencyIds,
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
@@ -754,8 +763,8 @@ export class MissionOrchestrator {
         verificationRequired: step.verificationRequired,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }),
-    );
+      };
+    });
 
     const graph = this.graphEngine.buildGraph(tasks);
 
