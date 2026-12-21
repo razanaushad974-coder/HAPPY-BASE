@@ -69,7 +69,7 @@ assert.match(route, /!isStringArray\(plan\.unresolvedQuestions\) \|\| plan\.unre
 
 assert.match(route, /plan\.resolvedReferences\.every\(isResolvedReference\)/);
 assert.match(route, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
-assert.match(route, /if \(!hasValidPlanStepGraph\(steps\)\) return null/);
+assert.match(route, /if \(!hasValidPlanStepGraph\(steps\) \|\|/);
 assert.match(route, /dependency === step\.id/);
 assert.match(route, /!byId\.has\(dependency\)/);
 
