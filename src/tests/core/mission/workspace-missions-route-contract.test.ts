@@ -65,6 +65,7 @@ assert.match(route, /byToken\.has\(reference\.token\)/);
 assert.match(route, /declared\.entityType === target\.entityType/);
 assert.match(route, /declared\.entityId === target\.entityId/);
 assert.match(route, /!hasBoundPlanReferences\(/);
+assert.match(route, /!isStringArray\(plan\.unresolvedQuestions\) \|\| plan\.unresolvedQuestions\.length > 0/);
 
 assert.match(route, /plan\.resolvedReferences\.every\(isResolvedReference\)/);
 assert.match(route, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
