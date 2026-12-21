@@ -151,13 +151,24 @@ export async function createRequestScopedSupabaseFileExecutionAdapter(
   let provisionedWorkspaceExecutor: WorkspaceFileExecutor | null = null;
   const authorizedWorkspaceExecutor: WorkspaceFileExecutor = {
     async executeOperation(operation) {
-      const executor = provisionedWorkspaceExecutor;
+      let executor = provisionedWorkspaceExecutor;
+      // READ is authorized by its independent path-scoped authorizer in
+      // FileExecutionAdapter, so it does not enter the mutation-grant
+      // preparation callback. Provision only after that authorization passed.
+      if (!executor && operation.action === "READ") {
+        const workspace = await resolveTenantWorkspaceExecutor(tenant, provisioner);
+        if (workspace.status !== "AVAILABLE") {
+          throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
+        }
+        executor = workspace.executor;
+      }
       if (!executor) {
         throw new Error("TENANT_WORKSPACE_NOT_PREPARED");
       }
-      // The one-shot grant has been consumed before this method is called.
-      // Release the temporary mount after the single authorized operation,
-      // including executor errors. The provider must preserve durable data.
+      // The one-shot grant has been consumed before a mutation reaches this
+      // method. READ has already passed its separate scoped authorizer. Release
+      // the temporary mount after the single authorized operation, including
+      // executor errors; the provider must preserve durable tenant data.
       provisionedWorkspaceExecutor = null;
       try {
         return await executor.executeOperation(operation);
