@@ -187,7 +187,8 @@ const provisioner: TenantWorkspaceProvisioner = {
             action: operation.action,
             status: "COMPLETED",
             path: operation.path,
-            changedFiles: [operation.path],
+            ...(operation.action === "READ" ? { content: "scoped-read-content" } : {}),
+            changedFiles: operation.action === "READ" ? [] : [operation.path],
             errors: [],
           };
         },
@@ -248,6 +249,28 @@ async function main() {
   assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approval_grant"), false);
   assert.equal(readClient.calls.includes("resolve_authenticated_file_mutation_approver_membership"), false);
   assert.equal(readClient.calls.includes("consume_file_mutation_approval_grant"), false);
+
+  // A trusted path-scoped read policy can enable READ without touching the
+  // mutation approval-grant lifecycle. The policy is injected server-side.
+  const scopedReadClient = createClient({ request: readRequest });
+  const scopedReadComposition = await createRequestScopedSupabaseFileExecutionAdapter(
+    scopedReadClient.client,
+    readRequest,
+    {
+      workspaceProvisioner: provisioner,
+      readAuthorizer: {
+        async authorizeRead(_request, operation) {
+          return operation.action === "READ" && operation.path === "notes.txt";
+        },
+      },
+    },
+  );
+  assert.equal(scopedReadComposition.status, "READY");
+  const scopedReadResult = await scopedReadComposition.adapter.execute(readRequest);
+  assert.equal(scopedReadResult.status, "COMPLETED");
+  assert.equal((scopedReadResult.output as { content?: string }).content, "scoped-read-content");
+  assert.equal(scopedReadClient.calls.includes("resolve_authenticated_file_mutation_approval_grant"), false);
+  assert.equal(scopedReadClient.calls.includes("consume_file_mutation_approval_grant"), false);
 
   const connected = createClient();
   executionOrder.length = 0;
