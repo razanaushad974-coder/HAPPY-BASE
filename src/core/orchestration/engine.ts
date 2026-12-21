@@ -899,6 +899,9 @@ export class HappyOrchestrationEngine {
         };
 
         let executionRequestId: string | undefined;
+        // Keep the exposed execution/verification IDs as one matching pair.
+        // A multi-task mission may create several pairs; overwriting only the
+        // verification ID would make restart lookups join unrelated records.
         let verificationRequestId: string | undefined;
         const allEvidenceIds: string[] = [];
         let sawNotConnected = false;
@@ -1097,7 +1100,7 @@ export class HappyOrchestrationEngine {
                     requiresEvidence: true,
                     createdAt: new Date().toISOString(),
                 };
-                verificationRequestId = verificationRequest.id;
+                verificationRequestId ??= verificationRequest.id;
 
                 if (asyncVerificationService) {
                     await asyncVerificationService.registerRequest(verificationRequest);
