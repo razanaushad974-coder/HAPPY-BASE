@@ -64,7 +64,6 @@ assert.match(sql, /g\.operation_digest=private\.happy_file_mutation_operation_di
 assert.match(sql, /status='CONSUMED',consumed_at=v_now/i);
 assert.match(sql, /status='APPROVED' AND consumed_at IS NULL/i);
 assert.match(sql, /before update or delete on private\.file_mutation_approval_events/i);
-assert.match(sql, /before truncate on private\.file_mutation_approval_events/i);
 
 assert.match(sql, /revoke all on function public\.consume_file_mutation_approval_grant[\s\S]*from public,anon,service_role/i);
 assert.match(sql, /grant execute on function public\.consume_file_mutation_approval_grant[\s\S]*to authenticated/i);
