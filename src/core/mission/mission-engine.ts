@@ -105,9 +105,24 @@ export class MissionEngine {
     }
 
     const taskIds = plan.steps.map(() => crypto.randomUUID());
+    const taskIdByStepId = new Map(plan.steps.map((step, index) => [step.id, taskIds[index]]));
 
-    const tasks: MissionTask[] = plan.steps.map(
-      (step, index) => ({
+    const tasks: MissionTask[] = plan.steps.map((step, index) => {
+      if (!Array.isArray(step.dependencies)) {
+        throw new Error(`Mission plan step ${step.id} has invalid dependencies.`);
+      }
+      const dependencies = new Set<string>();
+      const dependencyIds = step.dependencies.map((dependencyStepId) => {
+        if (typeof dependencyStepId !== "string" || !dependencyStepId.trim() ||
+            dependencyStepId === step.id || dependencies.has(dependencyStepId)) {
+          throw new Error(`Mission plan step ${step.id} has invalid or duplicate dependencies.`);
+        }
+        dependencies.add(dependencyStepId);
+        const taskId = taskIdByStepId.get(dependencyStepId);
+        if (!taskId) throw new Error(`Mission plan step ${step.id} references an unknown dependency.`);
+        return taskId;
+      });
+      return {
         id: taskIds[index],
         missionId: "",
         action: step.action,
@@ -115,8 +130,7 @@ export class MissionEngine {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0 ? [] : [taskIds[index - 1]],
+        dependencyIds,
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
@@ -125,8 +139,8 @@ export class MissionEngine {
         verificationRequired: step.verificationRequired,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      }),
-    );
+      };
+    });
 
     const missionId = crypto.randomUUID();
 
