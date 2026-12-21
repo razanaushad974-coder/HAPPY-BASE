@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     async release() { failedReleaseCalls += 1; },
   });
   assert(throwingProvider.status === "NOT_YET_CONNECTED", "A throwing provider must fail closed.");
-  assert(failedReleaseCalls === 2, "A possibly partial temporary lease must be released when provisioning throws.");
+  assert(Number(failedReleaseCalls) === 2, "A possibly partial temporary lease must be released when provisioning throws.");
 
   const root = mkdtempSync(join(tmpdir(), "happy-tenant-workspace-"));
   try {
