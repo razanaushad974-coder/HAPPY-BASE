@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
-import { isMissionSchedulable, MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { isMissionSchedulable, MAX_SCHEDULER_TASKS_PER_TENANT_SCAN, MissionOrchestrator, schedulerScanReachedCapacity } from "../../../core/mission/orchestrator";
 import { MissionEngine } from "../../../core/mission/mission-engine";
 import { hasCompletePassedVerification } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
@@ -43,6 +43,14 @@ class AtomicTestPersistenceAdapter extends InMemoryTenantPersistenceAdapter impl
 }
 
 async function main(): Promise<void> {
+  // The worker-backed tenant persistence RPC accepts at most 500 rows per
+  // list call. A larger scheduler limit caused the live worker scan to fail
+  // before it could claim any ready task.
+  if (MAX_SCHEDULER_TASKS_PER_TENANT_SCAN !== 500 ||
+      !schedulerScanReachedCapacity(0, 500) ||
+      schedulerScanReachedCapacity(0, 499)) {
+    throw new Error("Mission scheduler scan limit must match the worker tenant persistence RPC capacity.");
+  }
   const missionSource = readFileSync(
     join(process.cwd(), "src/core/mission/orchestrator.ts"),
     "utf8",
