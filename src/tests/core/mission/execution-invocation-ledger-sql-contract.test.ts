@@ -50,6 +50,7 @@ assert.ok(completionFunction.includes("pg_input_is_valid(p_observation->'respons
 assert.ok(completionFunction.includes("INVALID_EXECUTION_INVOCATION_ACKNOWLEDGEMENT"));
 assert.ok(completionFunction.includes("INVALID_EXECUTION_INVOCATION_EVIDENCE_IDS"));
 assert.ok(completionFunction.includes("INVALID_EXECUTION_INVOCATION_FAILURE"));
+assert.ok(completionFunction.includes("length(btrim(coalesce(p_observation->>'message',''))) = 0"));
 
 assert.match(candidate, /revoke all on function private\.happy_worker_claim_execution_invocation/i);
 assert.match(candidate, /revoke all on function private\.happy_worker_complete_execution_invocation/i);
