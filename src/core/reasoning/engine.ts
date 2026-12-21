@@ -321,6 +321,7 @@ Required JSON:
       "action": "UNDERSTAND",
       "title": "string",
       "description": "string",
+      "dependsOn": [],
       "requiresApproval": false,
       "risk": "LOW",
       "verificationRequired": true
@@ -342,6 +343,8 @@ LOW, MEDIUM, HIGH, CRITICAL
 
 Rules:
 - Every step must require verification.
+- dependsOn is an array of 1-based step order numbers that must complete before this step; use [] only for independent root steps.
+- Only reference earlier steps. Never reference the current step or a later step.
 - HIGH or CRITICAL actions require approval.
 - Never invent execution evidence.
 - Do not claim a task was executed.
@@ -409,6 +412,7 @@ Rules:
     const assessedRisk =
       this.assessRisk(request);
 
+    const stepIds = rawSteps.map(() => createId("plan-step"));
     const steps: PlanStep[] =
       rawSteps.map(
         (
@@ -479,6 +483,35 @@ Rules:
           };
         },
       );
+
+    // Resolve model-declared dependencies only after every stable step ID exists.
+    // Missing dependency declarations use a conservative sequential chain;
+    // malformed, duplicate, forward or self references invalidate the plan.
+    for (let index = 0; index < steps.length; index += 1) {
+      const rawStep = rawSteps[index] as Record<string, unknown>;
+      const declared = rawStep.dependsOn;
+      const dependencyOrders =
+        declared === undefined
+          ? (index === 0 ? [] : [index])
+          : declared;
+      if (!Array.isArray(dependencyOrders)) {
+        throw new Error(`Invalid dependencies for plan step ${index + 1}.`);
+      }
+      const seen = new Set<number>();
+      steps[index].dependencies = dependencyOrders.map((order) => {
+        if (
+          typeof order !== "number" ||
+          !Number.isSafeInteger(order) ||
+          order < 1 ||
+          order > index ||
+          seen.has(order)
+        ) {
+          throw new Error(`Invalid dependency order for plan step ${index + 1}.`);
+        }
+        seen.add(order);
+        return stepIds[order - 1];
+      });
+    }
 
     const approvalRequired =
       steps.some(
