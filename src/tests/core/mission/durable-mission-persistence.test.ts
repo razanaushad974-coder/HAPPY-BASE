@@ -127,6 +127,26 @@ async function main(): Promise<void> {
   const plan = reasoning.createExecutionPlan({ goal: "Create a durable mission record." });
   if (plan.status !== "READY") throw new Error("Expected a READY plan for durable creation.");
 
+  const branchingPlan = {
+    ...plan,
+    id: "branching-plan-contract",
+    steps: [
+      { ...plan.steps[0], id: "step-a", order: 1, dependencies: [] },
+      { ...plan.steps[0], id: "step-b", order: 2, dependencies: [] },
+      { ...plan.steps[0], id: "step-c", order: 3, dependencies: ["step-a"] },
+    ],
+  };
+  const branching = orchestrator.create(branchingPlan);
+  const [stepA, stepB, stepC] = branching.graph.tasks;
+  if (!stepA || !stepB || !stepC ||
+      stepA.dependencyIds.length !== 0 || stepB.dependencyIds.length !== 0 ||
+      stepC.dependencyIds.length !== 1 || stepC.dependencyIds[0] !== stepA.id ||
+      stepB.dependentTaskIds.length !== 0 || stepA.dependentTaskIds[0] !== stepC.id ||
+      branching.graph.roots.length !== 2 || !branching.graph.roots.includes(stepA.id) ||
+      !branching.graph.roots.includes(stepB.id)) {
+    throw new Error("Mission creation did not preserve the execution plan's parallel dependency graph.");
+  }
+
   const snapshot = await orchestrator.createDurable(plan, scope, persistence);
   const mission = await persistence.get<{ id: string }>(scope, "MISSION", snapshot.mission.id);
   const tasks = await persistence.list(otherUser, { entityType: "TASK" });
