@@ -344,16 +344,29 @@ for (const blockedMissionStatus of [
 }
 
 // BLOCKED is not a global stop: an independent ready root may still progress,
-// but a dependent task cannot bypass its unfinished prerequisite.
-const blockedMission = { ...readySnapshot.mission, status: "BLOCKED" as const };
+ // but a dependent of the blocked root cannot bypass its prerequisite.
+const partialBlockedTasks = [
+  { ...readySnapshot.graph.tasks[0], status: "BLOCKED" as const, dependencyIds: [] },
+  { ...readySnapshot.graph.tasks[1], status: "PENDING" as const, dependencyIds: [] },
+  { ...readySnapshot.graph.tasks[2], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[0].id] },
+  { ...readySnapshot.graph.tasks[3], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[1].id] },
+  { ...readySnapshot.graph.tasks[4], status: "PENDING" as const, dependencyIds: [readySnapshot.graph.tasks[3].id] },
+];
+const blockedMission = {
+  ...readySnapshot.mission,
+  status: "BLOCKED" as const,
+  blockedTaskIds: [partialBlockedTasks[0].id],
+  completedTaskIds: [],
+  failedTaskIds: [],
+};
 const independentRootProgress = missionEngine.updateTaskStatus(
   blockedMission,
-  readySnapshot.graph.tasks,
-  readySnapshot.graph.tasks.find((task) => task.dependencyIds.length === 0)!.id,
+  partialBlockedTasks,
+  partialBlockedTasks[1].id,
   "RUNNING",
 );
 if (
-  independentRootProgress.tasks.find((task) => task.id === readySnapshot.graph.tasks.find((item) => item.dependencyIds.length === 0)!.id)?.status !== "RUNNING" ||
+  independentRootProgress.tasks.find((task) => task.id === partialBlockedTasks[1].id)?.status !== "RUNNING" ||
   independentRootProgress.mission.status !== "BLOCKED"
 ) {
   throw new Error("MissionEngine must run an independent ready root while preserving the mission's remaining BLOCKED state.");
@@ -362,8 +375,8 @@ let blockedDependentDenied = false;
 try {
   missionEngine.updateTaskStatus(
     blockedMission,
-    readySnapshot.graph.tasks,
-    readySnapshot.graph.tasks.find((task) => task.dependencyIds.length > 0)!.id,
+    partialBlockedTasks,
+    partialBlockedTasks[2].id,
     "RUNNING",
   );
 } catch {
