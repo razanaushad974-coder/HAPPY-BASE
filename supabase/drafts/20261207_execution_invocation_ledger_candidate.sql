@@ -305,7 +305,8 @@ begin
       raise exception 'INVALID_EXECUTION_INVOCATION_EVIDENCE_IDS' using errcode = '22023';
     end if;
   elsif length(btrim(coalesce(p_observation->>'code',''))) = 0
-        or jsonb_typeof(p_observation->'message') is distinct from 'string' then
+        or jsonb_typeof(p_observation->'message') is distinct from 'string'
+        or length(btrim(coalesce(p_observation->>'message',''))) = 0 then
     raise exception 'INVALID_EXECUTION_INVOCATION_FAILURE' using errcode = '22023';
   end if;
 
