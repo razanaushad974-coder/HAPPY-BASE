@@ -6,13 +6,7 @@ function assert(condition: boolean, message: string): void {
 }
 
 async function main(): Promise<void> {
-  const gateway = {
-    complete: async () => ({
-      success: true,
-      provider: "GEMINI" as const,
-      status: "COMPLETED" as const,
-      requestId: "test-request",
-      content: JSON.stringify({
+  let responseContent = JSON.stringify({
         steps: [
           {
             order: 1,
@@ -45,7 +39,14 @@ async function main(): Promise<void> {
         expectedOutputs: [],
         failureConditions: [],
         verificationRequirements: [],
-      }),
+      });
+  const gateway = {
+    complete: async () => ({
+      success: true,
+      provider: "GEMINI" as const,
+      status: "COMPLETED" as const,
+      requestId: "test-request",
+      content: responseContent,
     }),
   } as unknown as AIGateway;
 
@@ -73,6 +74,36 @@ async function main(): Promise<void> {
     update?.dependencies.length === 1 &&
       update.dependencies[0] === read?.id,
     "Independent downstream branches must preserve their declared prerequisite.",
+  );
+
+  responseContent = JSON.stringify({
+    steps: [
+      {
+        order: 1,
+        action: "GET",
+        title: "Read",
+        description: "Read current state.",
+        dependsOn: [2],
+        risk: "LOW",
+      },
+      {
+        order: 2,
+        action: "VERIFY",
+        title: "Verify",
+        description: "Verify current state.",
+        dependsOn: [1],
+        risk: "LOW",
+      },
+    ],
+    expectedOutputs: [],
+    failureConditions: [],
+    verificationRequirements: [],
+  });
+  const malformedPlan = await engine.createAIPlan(request);
+  assert(
+    malformedPlan.steps.length === 5 &&
+      malformedPlan.steps[1].dependencies[0] === malformedPlan.steps[0].id,
+    "Forward/cyclic AI dependencies must be rejected and replaced by the safe deterministic fallback.",
   );
 
   console.log("AI plan approval-risk regression test: PASS");
