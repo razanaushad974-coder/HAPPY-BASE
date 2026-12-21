@@ -202,9 +202,10 @@ export class MissionEngine {
       );
     }
 
-    // A task cannot start while its parent mission is awaiting approval,
-    // cancelled, failed, blocked, or otherwise outside an executable state.
-    // Retry explicitly restores a failed mission to READY before another run.
+    // Approval, cancellation, and terminal failure remain mission-wide gates.
+    // BLOCKED is not a global stop: independent roots may still run while a
+    // different task is blocked; the dependency check below keeps descendants
+    // of blocked work from starting.
     if (
       status === "RUNNING" &&
       target.status !== "RUNNING" &&
