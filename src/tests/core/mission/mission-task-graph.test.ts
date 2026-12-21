@@ -324,7 +324,6 @@ for (const blockedMissionStatus of [
   "WAITING_APPROVAL",
   "CANCELLED",
   "FAILED",
-  "BLOCKED",
 ] as const) {
   let executionDenied = false;
   try {
@@ -342,6 +341,33 @@ for (const blockedMissionStatus of [
       `MissionEngine allowed task execution while mission was ${blockedMissionStatus}.`,
     );
   }
+}
+
+// BLOCKED is not a global stop: an independent ready root may still progress,
+// but a dependent task cannot bypass its unfinished prerequisite.
+const blockedMission = { ...readySnapshot.mission, status: "BLOCKED" as const };
+const independentRootProgress = missionEngine.updateTaskStatus(
+  blockedMission,
+  readySnapshot.graph.tasks,
+  readySnapshot.graph.tasks.find((task) => task.dependencyIds.length === 0)!.id,
+  "RUNNING",
+);
+if (independentRootProgress.status !== "RUNNING") {
+  throw new Error("MissionEngine blocked an independent ready root in a partially blocked mission.");
+}
+let blockedDependentDenied = false;
+try {
+  missionEngine.updateTaskStatus(
+    blockedMission,
+    readySnapshot.graph.tasks,
+    readySnapshot.graph.tasks.find((task) => task.dependencyIds.length > 0)!.id,
+    "RUNNING",
+  );
+} catch {
+  blockedDependentDenied = true;
+}
+if (!blockedDependentDenied) {
+  throw new Error("MissionEngine allowed a dependent task to bypass its prerequisite in a blocked mission.");
 }
 
 const malformedRuntimeTaskRecords: unknown[] = [
