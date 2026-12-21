@@ -97,6 +97,21 @@ if (!secondTask.dependencyIds.includes(firstTask.id)) {
   throw new Error("Task dependency chain failed.");
 }
 
+const orderedFallbackTasks = [...snapshot.graph.tasks].sort(
+  (left, right) => left.order - right.order,
+);
+for (let index = 1; index < orderedFallbackTasks.length; index += 1) {
+  if (
+    !orderedFallbackTasks[index].dependencyIds.includes(
+      orderedFallbackTasks[index - 1].id,
+    )
+  ) {
+    throw new Error(
+      "Deterministic fallback did not preserve its declared sequential dependency chain.",
+    );
+  }
+}
+
 const invalidTasks: MissionTask[] = [
   {
     ...firstTask,
