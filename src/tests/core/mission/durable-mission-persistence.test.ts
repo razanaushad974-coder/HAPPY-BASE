@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
-import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { isMissionSchedulable, MissionOrchestrator } from "../../../core/mission/orchestrator";
 import { MissionEngine } from "../../../core/mission/mission-engine";
 import { hasCompletePassedVerification } from "../../../core/mission/orchestrator";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
@@ -140,6 +140,15 @@ async function main(): Promise<void> {
     ],
   };
   const branching = orchestrator.create(branchingPlan);
+  if (!isMissionSchedulable("BLOCKED") ||
+      !isMissionSchedulable("READY") ||
+      !isMissionSchedulable("RUNNING") ||
+      isMissionSchedulable("WAITING_APPROVAL") ||
+      isMissionSchedulable("FAILED") ||
+      isMissionSchedulable("CANCELLED") ||
+      isMissionSchedulable("COMPLETED")) {
+    throw new Error("Scheduler mission-status gate must allow partial BLOCKED work only, never approval or terminal missions.");
+  }
   const missionEngine = new MissionEngine();
   const firstIndependentTask = branching.graph.roots[0];
   const secondIndependentTask = branching.graph.roots[1];
