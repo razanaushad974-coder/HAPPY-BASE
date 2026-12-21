@@ -314,7 +314,7 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       !Array.isArray(plan.resolvedReferences) || plan.resolvedReferences.length > 100 ||
       !plan.resolvedReferences.every(isResolvedReference) ||
       !isStringArray(plan.assumptions) ||
-      !isStringArray(plan.unresolvedQuestions) ||
+      !isStringArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length > 0 ||
       !isStringArray(plan.requiredCapabilities) ||
       !isStringArray(plan.expectedOutputs) ||
       !isStringArray(plan.failureConditions) ||
