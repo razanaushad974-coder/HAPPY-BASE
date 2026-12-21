@@ -63,6 +63,12 @@ jobs:
       - name: Verify existing canonical migration checksums before extension
         run: sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
 
+      - name: Validate migration generator shell syntax
+        run: bash -n scripts/security/generate-staging-migration-chain.sh
+
+      - name: Reconcile and generate reviewed migration chain metadata
+        run: bash scripts/security/generate-staging-migration-chain.sh
+
       - name: Verify exact migration manifest and checksum coverage
         run: |
           migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
@@ -70,9 +76,6 @@ jobs:
           checksum_count="$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/' docs/security/supabase-staging-migration-checksums.sha256)"
           test "$migration_count" = "$manifest_count"
           test "$migration_count" = "$checksum_count"
-
-      - name: Validate migration generator shell syntax
-        run: bash -n scripts/security/generate-staging-migration-chain.sh
       - name: Validate atomic mission graph harness shell syntax
         run: bash -n scripts/security/supabase-local-atomic-mission-graph-integration.sh
       - name: Validate mission approval harness shell syntax
