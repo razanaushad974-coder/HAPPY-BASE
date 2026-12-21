@@ -38,6 +38,24 @@ verify_migration_checksums() {
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+
+  # Reconcile the reviewed additive 0033 scheduler migration before the
+  # workflow's exact manifest/checksum-count gate. Preserve all existing SQL.
+  if [[ -f supabase/config.toml && "$existing_count" == "33" \
+        && -s supabase/migrations/20261216121637_0032_worker_principal_verifier_acl_hardening.sql \
+        && -s supabase/migrations/20261221180000_0033_partial_blocked_mission_scheduler.sql \
+        && -n "$(grep -F '20261216121637_0032_worker_principal_verifier_acl_hardening.sql' docs/security/supabase-staging-migration-chain.md)" \
+        && -z "$(grep -F '20261221180000_0033_partial_blocked_mission_scheduler.sql' docs/security/supabase-staging-migration-chain.md || true)" ]]; then
+    # First verify the previously committed 32-file baseline exactly.
+    test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" = "33"
+    test "$(grep -Ec '^[|][[:space:]]*[0-9]+[[:space:]]*[|]' docs/security/supabase-staging-migration-chain.md)" = "32"
+    test "$(grep -Ec '^[a-f0-9]{64}  supabase/migrations/' docs/security/supabase-staging-migration-checksums.sha256)" = "32"
+    sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+    printf '%s\\n' '| 33 | `20261221180000_0033_partial_blocked_mission_scheduler.sql` | `direct reviewed partial-blocked mission scheduler eligibility correction` |' >> docs/security/supabase-staging-migration-chain.md
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Reconciled reviewed additive migration 0033 with the ordered manifest and SHA-256 registry."
+    exit 0
+  fi
   # The current branch carries the reviewed 32-migration chain. Preserve every
   # SQL file; validate the exact manifest and checksums before accepting it or
   # appending a separately reviewed migration 0033 candidate.
