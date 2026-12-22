@@ -1002,6 +1002,39 @@ async function run(): Promise<void> {
     mismatchedReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH",
   "a mismatched persisted evidence identity must fail closed");
 
+  const duplicateReadbackBroker = {
+    ...ambiguousBroker,
+    async listReconciliationEvidence() {
+      return [...appendedEvidence, ...appendedEvidence].map((row) => ({
+        ...row,
+        observationStatus: row.status,
+      }));
+    },
+  };
+  const duplicateReadbackRun = await runNextDurableDispatch({
+    broker: duplicateReadbackBroker,
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "durable-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() { throw new Error("transport closed after provider accepted request"); },
+    },
+    reconciliationProvider: {
+      providerId: "durable-provider",
+      supportsIdempotencyKeys: true,
+      async lookupByIdempotencyKey() {
+        return { status: "SUCCEEDED", providerRequestId: "remote-ambiguous-1", result: { accepted: true } };
+      },
+    },
+    now: () => workerNow * 1000,
+  });
+  assert(duplicateReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+    duplicateReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH",
+  "duplicate persisted evidence identities must fail closed");
+
   const emptyQueueResult = await runNextDurableDispatch({
     broker: {
       async claimNextDispatch() { return null; },
