@@ -75,6 +75,9 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
         }
         let observation: unknown;
         try {
+          if (typeof row.observation === "string" && Buffer.byteLength(row.observation, "utf8") > MAX_OBSERVATION_BYTES) {
+            throw new Error("observation too large");
+          }
           observation = typeof row.observation === "string"
             ? JSON.parse(row.observation) as unknown
             : row.observation;
@@ -99,7 +102,10 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
         }
         const observedAt = observedAtDate.toISOString();
         const safeObservation = toSafeObservation({ observation } as ProviderReconciliationEvidence);
-        if (safeObservation.status !== row.observation_status) throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        if (safeObservation.status !== row.observation_status ||
+            Buffer.byteLength(JSON.stringify(safeObservation), "utf8") > MAX_OBSERVATION_BYTES) {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
         return {
           evidenceId: row.evidence_id,
           outboxId: row.outbox_id,

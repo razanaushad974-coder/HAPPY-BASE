@@ -157,6 +157,7 @@ async function main(): Promise<void> {
     { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: "not-a-date", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
     { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: null, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
     { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: 0, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: "{\"status\":\"SUCCEEDED\",\"providerRequestId\":\"" + "x".repeat(17000) + "\"}", observedAt: "2026-11-21T10:00:00.000Z", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
   ];
   for (const item of malformedReadCases) {
     const malformedReadStore = new PostgresProviderReconciliationEvidenceStore({
