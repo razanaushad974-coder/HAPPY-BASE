@@ -28,13 +28,16 @@ const dbRow = {
 class FakePgClient implements PgClientLike {
   readonly statements: Array<{ sql: string; values?: readonly unknown[] }> = [];
   released = false;
+  releaseError: Error | undefined;
   failNextRpcCode: string | undefined;
+  failRollback = false;
 
   async query<Row = Record<string, unknown>>(
     sql: string,
     values?: readonly unknown[],
   ): Promise<PgQueryResult<Row>> {
     this.statements.push({ sql, values });
+    if (sql === "ROLLBACK" && this.failRollback) throw new Error("rollback failed");
     if (sql.includes("happy_update_tenant_record") && this.failNextRpcCode) {
       const code = this.failNextRpcCode;
       this.failNextRpcCode = undefined;
@@ -55,8 +58,9 @@ class FakePgClient implements PgClientLike {
     return { rows: [], rowCount: 0 };
   }
 
-  release(): void {
+  release(error?: Error): void {
     this.released = true;
+    this.releaseError = error;
   }
 }
 
@@ -183,6 +187,29 @@ async function main(): Promise<void> {
   const rollbackSql = pool.clients[beforeRollback]?.statements.map((entry) => entry.sql) ?? [];
   if (!rolledBack || !rollbackSql.includes("ROLLBACK") || rollbackSql.includes("COMMIT")) {
     throw new Error("PostgreSQL transaction callback failure did not roll back.");
+  }
+
+  const beforeBrokenRollback = pool.clients.length;
+  const brokenRollbackClientIndex = beforeBrokenRollback;
+  pool.failNextRollback = true;
+  let originalFailurePreserved = false;
+  try {
+    await adapter.transaction(scope, async () => {
+      throw new Error("original operation failure");
+    });
+  } catch (error) {
+    originalFailurePreserved = error instanceof Error && error.message === "original operation failure";
+  }
+  const brokenRollbackClient = pool.clients[brokenRollbackClientIndex];
+  if (!originalFailurePreserved || !brokenRollbackClient?.released ||
+      !(brokenRollbackClient.releaseError instanceof Error) ||
+      !brokenRollbackClient.statements.includes(undefined as never)) {
+    // The original callback error is preserved while the damaged connection is discarded.
+    if (!originalFailurePreserved || !brokenRollbackClient?.released ||
+        !(brokenRollbackClient.releaseError instanceof Error) ||
+        !brokenRollbackClient.statements.some((entry) => entry.sql === "ROLLBACK")) {
+      throw new Error("Connection was not discarded after rollback failure.");
+    }
   }
 
   const beforeIdentityDenial = pool.clients.length;
