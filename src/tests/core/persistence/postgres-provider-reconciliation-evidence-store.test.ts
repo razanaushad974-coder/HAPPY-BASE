@@ -152,9 +152,11 @@ async function main(): Promise<void> {
     catch (error) { rejected = error instanceof Error && error.message === item.expected; }
     assert(rejected && calls.length === 1, "malformed evidence must fail before database access: " + item.expected);
   }
-  const malformedReadCases: Array<{ observation: unknown; observedAt: string; expected: string }> = [
+  const malformedReadCases: Array<{ observation: unknown; observedAt: unknown; expected: string }> = [
     { observation: "{not-json", observedAt: "2026-11-21T10:00:00.000Z", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
     { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: "not-a-date", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: null, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: 0, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
   ];
   for (const item of malformedReadCases) {
     const malformedReadStore = new PostgresProviderReconciliationEvidenceStore({
