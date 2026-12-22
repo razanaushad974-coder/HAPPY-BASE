@@ -70,10 +70,18 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
         [organizationId, workspaceId, binding.outboxId, binding.missionId, binding.taskId, binding.executionRequestId],
       );
       return result.rows.map((row) => {
-        const observation = typeof row.observation === "string"
-          ? JSON.parse(row.observation) as unknown
-          : row.observation;
-        if (!row || typeof row.evidence_id !== "string" || !UUID_PATTERN.test(row.evidence_id) ||
+        if (!row || typeof row !== "object") {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        let observation: unknown;
+        try {
+          observation = typeof row.observation === "string"
+            ? JSON.parse(row.observation) as unknown
+            : row.observation;
+        } catch {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        if (typeof row.evidence_id !== "string" || !UUID_PATTERN.test(row.evidence_id) ||
             row.outbox_id !== binding.outboxId ||
             typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() ||
             typeof row.provider_id !== "string" || !row.provider_id.trim() ||
@@ -81,8 +89,13 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
             !observation || typeof observation !== "object" || Array.isArray(observation)) {
           throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
         }
-        const observedAt = row.observed_at instanceof Date ? row.observed_at.toISOString() : new Date(row.observed_at).toISOString();
-        if (!Number.isFinite(Date.parse(observedAt))) throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        const observedAtDate = row.observed_at instanceof Date
+          ? row.observed_at
+          : new Date(row.observed_at);
+        if (!Number.isFinite(observedAtDate.getTime())) {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        const observedAt = observedAtDate.toISOString();
         const safeObservation = toSafeObservation({ observation } as ProviderReconciliationEvidence);
         if (safeObservation.status !== row.observation_status) throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
         return {
