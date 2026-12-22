@@ -602,7 +602,7 @@ export async function runNextDurableDispatch(input: {
               row.providerId === input.reconciliationProvider!.providerId &&
               row.observationStatus === expectedStatus &&
               persistedObservationJson !== null &&
-              JSON.stringify(row.observation) === persistedObservationJson &&
+              canonicalJson(row.observation) === persistedObservationJson &&
               typeof row.observedAt === "string" &&
               row.observedAt === persistedObservedAt &&
               Number.isFinite(Date.parse(row.observedAt))
