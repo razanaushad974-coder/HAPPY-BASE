@@ -165,7 +165,35 @@ async function run() {
     : undefined;
   assert(discoveredScopes?.length === 1 && discoveredScopes[0].organizationId === "org-1",
     "tenant discovery must pass through the trusted worker broker facade");
-  assert(brokerCalls === 2, "authorized broker calls should reach the underlying broker");
+  if (composed.status === "COMPOSITION_AVAILABLE") {
+    const scope = {
+      workerPrincipalId: "principal-1",
+      organizationId: "org-1",
+      workspaceId: "ws-1",
+      userId: "user-1",
+    };
+    const appendedEvidenceId = await composed.broker.appendReconciliationEvidence({
+      tenantScope: scope,
+      outboxId: "outbox-1",
+      evidenceId: "evidence-active-1",
+      idempotencyKey: "idem-active-1",
+      providerId: "provider-1",
+      observedAt: new Date(now * 1000).toISOString(),
+      status: "UNKNOWN",
+      observation: { status: "UNKNOWN" },
+    });
+    const readEvidence = await composed.broker.listReconciliationEvidence({
+      tenantScope: scope,
+      outboxId: "outbox-1",
+      missionId: "mission-1",
+      taskId: "task-1",
+      executionRequestId: "request-1",
+    });
+    assert(appendedEvidenceId === "evidence-1" && readEvidence.length === 0,
+      "active VERIFY principal must be able to append and read tenant-scoped reconciliation evidence");
+  }
+  assert(brokerCalls === 4,
+    "authorized tenant discovery and both evidence operations should reach the raw broker");
   liveRegistration = { ...liveRegistration, enabled: false };
   let revokedCallDenied = false;
   try {
@@ -285,7 +313,7 @@ async function run() {
       assert(denied, "every broker method must recheck and reject a revoked principal");
     }
   }
-  assert(brokerCalls === 2,
+  assert(brokerCalls === 4,
     "revocation must block every guarded broker method before any raw broker operation");
   liveRegistration = { ...liveRegistration, enabled: true };
 
