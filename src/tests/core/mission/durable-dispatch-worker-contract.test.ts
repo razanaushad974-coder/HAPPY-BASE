@@ -923,7 +923,7 @@ async function run(): Promise<void> {
       });
       return input.evidenceId;
     },
-    async listReconciliationEvidence(input) {
+    async listReconciliationEvidence(input: Parameters<WorkerDatabaseBroker["listReconciliationEvidence"]>[0]) {
       assert(input.outboxId === ambiguousOutbox.outboxId &&
         input.missionId === ambiguousOutbox.missionId &&
         input.taskId === ambiguousOutbox.taskId &&
@@ -965,7 +965,7 @@ async function run(): Promise<void> {
   "ambiguous provider result must trigger read-only reconciliation and persist evidence");
   assert(reconciliationEvidenceCalls === 1 && appendedEvidence.length === 1,
     "provider reconciliation must append exactly one immutable evidence record");
-  assert(ambiguousRun.reconciliation?.status === "RECORDED",
+  assert(ambiguousRun.status === "PROCESSED" && ambiguousRun.reconciliation?.status === "RECORDED",
     "provider reconciliation must read back and verify its persisted evidence");
 
   const mismatchedReadbackBroker = {
@@ -998,7 +998,7 @@ async function run(): Promise<void> {
     },
     now: () => workerNow * 1000,
   });
-  assert(mismatchedReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+  assert(mismatchedReadbackRun.status === "PROCESSED" && mismatchedReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
     mismatchedReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH",
   "a mismatched persisted evidence identity must fail closed");
 
@@ -1031,7 +1031,7 @@ async function run(): Promise<void> {
     },
     now: () => workerNow * 1000,
   });
-  assert(duplicateReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+  assert(duplicateReadbackRun.status === "PROCESSED" && duplicateReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
     duplicateReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH",
   "duplicate persisted evidence identities must fail closed");
 
@@ -1059,7 +1059,7 @@ async function run(): Promise<void> {
     },
     now: () => workerNow * 1000,
   });
-  assert(missingReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+  assert(missingReadbackRun.status === "PROCESSED" && missingReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
     missingReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_UNAVAILABLE",
   "missing persisted evidence reader must fail closed after provider reconciliation");
 
@@ -1091,7 +1091,7 @@ async function run(): Promise<void> {
     },
     now: () => workerNow * 1000,
   });
-  assert(failedReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+  assert(failedReadbackRun.status === "PROCESSED" && failedReadbackRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
     failedReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_FAILED",
   "persisted evidence read failure must fail closed rather than report reconciliation recorded");
 
