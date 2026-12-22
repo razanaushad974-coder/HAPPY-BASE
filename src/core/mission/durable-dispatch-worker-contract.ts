@@ -227,7 +227,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
  */
 export async function runNextDurableDispatch(input: {
   broker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> &
-    Partial<Pick<WorkerDatabaseBroker, "claimDispatch" | "claimDispatchAttempt" | "markDispatchProviderStartIntent" | "heartbeatDispatchAttempt" | "recordDispatchAttemptOutcome">>;
+    Partial<Pick<WorkerDatabaseBroker, "claimDispatch" | "claimDispatchAttempt" | "markDispatchProviderStartIntent" | "heartbeatDispatchAttempt" | "recordDispatchAttemptOutcome" | "listReconciliationEvidence">>;
   tenantScope: WorkerTenantScope;
   ownerId: string;
   leaseMilliseconds: number;
@@ -531,18 +531,22 @@ export async function runNextDurableDispatch(input: {
     result.status === "RECORDED" &&
     (result.outcome === "AMBIGUOUS" || result.outcome === "RECONCILIATION_REQUIRED")
   ) {
+    let persistedEvidenceId: string | null = null;
     const evidenceStore: ProviderReconciliationEvidenceStore = {
       async append(evidence) {
-        await input.broker.appendReconciliationEvidence({
+        const evidenceId = crypto.randomUUID();
+        const returnedEvidenceId = await input.broker.appendReconciliationEvidence({
           tenantScope: input.tenantScope,
           outboxId: evidence.outboxId,
-          evidenceId: crypto.randomUUID(),
+          evidenceId,
           idempotencyKey: evidence.idempotencyKey,
           providerId: evidence.providerId,
           observedAt: evidence.observedAt,
           status: evidence.observation.status,
           observation: { ...evidence.observation },
         });
+        if (returnedEvidenceId !== evidenceId) throw new Error("RECONCILIATION_EVIDENCE_ID_MISMATCH");
+        persistedEvidenceId = evidenceId;
       },
     };
     const observedAtMs = (input.now ?? Date.now)();
@@ -560,6 +564,41 @@ export async function runNextDurableDispatch(input: {
         evidenceStore,
         new Date(observedAtMs).toISOString(),
       );
+      if (reconciliation.status === "RECORDED") {
+        if (!input.broker.listReconciliationEvidence || !persistedEvidenceId) {
+          reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_UNAVAILABLE" };
+        } else {
+          try {
+            const rows = await input.broker.listReconciliationEvidence({
+              tenantScope: input.tenantScope,
+              outboxId: outbox.outboxId,
+              missionId: outbox.missionId,
+              taskId: outbox.taskId,
+              executionRequestId: outbox.executionRequestId,
+            });
+            const decision = reconciliation.decision;
+            const expectedStatus =
+              decision.status === "VERIFICATION_REQUIRED" ? "SUCCEEDED" :
+              decision.status === "FAILED_EXECUTION_REVIEW_REQUIRED" ? "FAILED" :
+              decision.status === "PROVIDER_STILL_PROCESSING" ? "PROCESSING" :
+              decision.status === "NO_PROVIDER_RECORD_REVIEW_REQUIRED" ? "NOT_FOUND" : "UNKNOWN";
+            const verified = Array.isArray(rows) && rows.some((row) =>
+              row && row.evidenceId === persistedEvidenceId &&
+              row.outboxId === outbox.outboxId &&
+              row.idempotencyKey === outbox.idempotencyKey &&
+              row.providerId === input.reconciliationProvider!.providerId &&
+              row.observationStatus === expectedStatus &&
+              typeof row.observedAt === "string" &&
+              Number.isFinite(Date.parse(row.observedAt))
+            );
+            if (!verified) {
+              reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH" };
+            }
+          } catch {
+            reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_FAILED" };
+          }
+        }
+      }
     }
   }
   return {
