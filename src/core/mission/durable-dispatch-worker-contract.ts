@@ -595,18 +595,19 @@ export async function runNextDurableDispatch(input: {
               decision.status === "FAILED_EXECUTION_REVIEW_REQUIRED" ? "FAILED" :
               decision.status === "PROVIDER_STILL_PROCESSING" ? "PROCESSING" :
               decision.status === "NO_PROVIDER_RECORD_REVIEW_REQUIRED" ? "NOT_FOUND" : "UNKNOWN";
-            const verified = Array.isArray(rows) && rows.some((row) =>
-              row && row.evidenceId === persistedEvidenceId &&
-              row.outboxId === outbox.outboxId &&
-              row.idempotencyKey === outbox.idempotencyKey &&
-              row.providerId === input.reconciliationProvider!.providerId &&
-              row.observationStatus === expectedStatus &&
+            const matchingEvidenceRows = Array.isArray(rows)
+              ? rows.filter((row) => row && row.evidenceId === persistedEvidenceId)
+              : [];
+            const verified = matchingEvidenceRows.length === 1 &&
+              matchingEvidenceRows[0].outboxId === outbox.outboxId &&
+              matchingEvidenceRows[0].idempotencyKey === outbox.idempotencyKey &&
+              matchingEvidenceRows[0].providerId === input.reconciliationProvider!.providerId &&
+              matchingEvidenceRows[0].observationStatus === expectedStatus &&
               persistedObservationJson !== null &&
-              canonicalJson(row.observation) === persistedObservationJson &&
-              typeof row.observedAt === "string" &&
-              row.observedAt === persistedObservedAt &&
-              Number.isFinite(Date.parse(row.observedAt))
-            );
+              canonicalJson(matchingEvidenceRows[0].observation) === persistedObservationJson &&
+              typeof matchingEvidenceRows[0].observedAt === "string" &&
+              matchingEvidenceRows[0].observedAt === persistedObservedAt &&
+              Number.isFinite(Date.parse(matchingEvidenceRows[0].observedAt));
             if (!verified) {
               reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH" };
             }
