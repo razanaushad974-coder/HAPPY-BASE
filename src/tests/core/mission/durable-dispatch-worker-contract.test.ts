@@ -929,7 +929,12 @@ async function run(): Promise<void> {
         input.taskId === ambiguousOutbox.taskId &&
         input.executionRequestId === ambiguousOutbox.executionRequestId,
       "evidence read-back must be scoped to the exact dispatch identity");
-      return appendedEvidence.map((row) => ({ ...row, observationStatus: row.status }));
+      return appendedEvidence.map((row) => ({
+        ...row,
+        observationStatus: row.status,
+        // Simulate JSONB returning object keys in a different order.
+        observation: Object.fromEntries(Object.entries(row.observation).reverse()),
+      }));
     },
   };
   const ambiguousRun = await runNextDurableDispatch({
