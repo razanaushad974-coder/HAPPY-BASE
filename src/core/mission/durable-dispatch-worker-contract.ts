@@ -19,6 +19,15 @@ import {
   type MissionTaskLease,
 } from "./durable-scheduler-contract";
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) =>
+    `${JSON.stringify(key)}:${canonicalJson(record[key])}`
+  ).join(",")}}`;
+}
+
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
   | { kind: "DEFINITIVE_FAILURE"; provider: string; code: string; message: string };
@@ -227,7 +236,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
  */
 export async function runNextDurableDispatch(input: {
   broker: Pick<WorkerDatabaseBroker, "claimNextDispatch" | "heartbeatLease" | "recordDispatchOutcome" | "appendReconciliationEvidence"> &
-    Partial<Pick<WorkerDatabaseBroker, "claimDispatch" | "claimDispatchAttempt" | "markDispatchProviderStartIntent" | "heartbeatDispatchAttempt" | "recordDispatchAttemptOutcome">>;
+    Partial<Pick<WorkerDatabaseBroker, "claimDispatch" | "claimDispatchAttempt" | "markDispatchProviderStartIntent" | "heartbeatDispatchAttempt" | "recordDispatchAttemptOutcome" | "listReconciliationEvidence">>;
   tenantScope: WorkerTenantScope;
   ownerId: string;
   leaseMilliseconds: number;
@@ -531,18 +540,26 @@ export async function runNextDurableDispatch(input: {
     result.status === "RECORDED" &&
     (result.outcome === "AMBIGUOUS" || result.outcome === "RECONCILIATION_REQUIRED")
   ) {
+    let persistedEvidenceId: string | null = null;
+    let persistedObservationJson: string | null = null;
+    let persistedObservedAt: string | null = null;
     const evidenceStore: ProviderReconciliationEvidenceStore = {
       async append(evidence) {
-        await input.broker.appendReconciliationEvidence({
+        const evidenceId = crypto.randomUUID();
+        const returnedEvidenceId = await input.broker.appendReconciliationEvidence({
           tenantScope: input.tenantScope,
           outboxId: evidence.outboxId,
-          evidenceId: crypto.randomUUID(),
+          evidenceId,
           idempotencyKey: evidence.idempotencyKey,
           providerId: evidence.providerId,
           observedAt: evidence.observedAt,
           status: evidence.observation.status,
           observation: { ...evidence.observation },
         });
+        if (returnedEvidenceId !== evidenceId) throw new Error("RECONCILIATION_EVIDENCE_ID_MISMATCH");
+        persistedEvidenceId = evidenceId;
+        persistedObservationJson = canonicalJson(evidence.observation);
+        persistedObservedAt = evidence.observedAt;
       },
     };
     const observedAtMs = (input.now ?? Date.now)();
@@ -560,6 +577,45 @@ export async function runNextDurableDispatch(input: {
         evidenceStore,
         new Date(observedAtMs).toISOString(),
       );
+      if (reconciliation.status === "RECORDED") {
+        if (!input.broker.listReconciliationEvidence || !persistedEvidenceId) {
+          reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_UNAVAILABLE" };
+        } else {
+          try {
+            const rows = await input.broker.listReconciliationEvidence({
+              tenantScope: input.tenantScope,
+              outboxId: outbox.outboxId,
+              missionId: outbox.missionId,
+              taskId: outbox.taskId,
+              executionRequestId: outbox.executionRequestId,
+            });
+            const decision = reconciliation.decision;
+            const expectedStatus =
+              decision.status === "VERIFICATION_REQUIRED" ? "SUCCEEDED" :
+              decision.status === "FAILED_EXECUTION_REVIEW_REQUIRED" ? "FAILED" :
+              decision.status === "PROVIDER_STILL_PROCESSING" ? "PROCESSING" :
+              decision.status === "NO_PROVIDER_RECORD_REVIEW_REQUIRED" ? "NOT_FOUND" : "UNKNOWN";
+            const matchingEvidenceRows = Array.isArray(rows)
+              ? rows.filter((row) => row && row.evidenceId === persistedEvidenceId)
+              : [];
+            const verified = matchingEvidenceRows.length === 1 &&
+              matchingEvidenceRows[0].outboxId === outbox.outboxId &&
+              matchingEvidenceRows[0].idempotencyKey === outbox.idempotencyKey &&
+              matchingEvidenceRows[0].providerId === input.reconciliationProvider!.providerId &&
+              matchingEvidenceRows[0].observationStatus === expectedStatus &&
+              persistedObservationJson !== null &&
+              canonicalJson(matchingEvidenceRows[0].observation) === persistedObservationJson &&
+              typeof matchingEvidenceRows[0].observedAt === "string" &&
+              matchingEvidenceRows[0].observedAt === persistedObservedAt &&
+              Number.isFinite(Date.parse(matchingEvidenceRows[0].observedAt));
+            if (!verified) {
+              reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_MISMATCH" };
+            }
+          } catch {
+            reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_FAILED" };
+          }
+        }
+      }
     }
   }
   return {
