@@ -82,11 +82,13 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
           throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
         }
         if (typeof row.evidence_id !== "string" || !UUID_PATTERN.test(row.evidence_id) ||
+            typeof row.outbox_id !== "string" || !UUID_PATTERN.test(row.outbox_id) ||
             row.outbox_id !== binding.outboxId ||
-            typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() ||
-            typeof row.provider_id !== "string" || !row.provider_id.trim() ||
+            typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > MAX_IDENTIFIER_LENGTH ||
+            typeof row.provider_id !== "string" || !row.provider_id.trim() || row.provider_id.length > MAX_IDENTIFIER_LENGTH ||
             !["SUCCEEDED", "FAILED", "PROCESSING", "NOT_FOUND", "UNKNOWN"].includes(row.observation_status) ||
-            !observation || typeof observation !== "object" || Array.isArray(observation)) {
+            !observation || typeof observation !== "object" || Array.isArray(observation) ||
+            (!(row.observed_at instanceof Date) && typeof row.observed_at !== "string")) {
           throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
         }
         const observedAtDate = row.observed_at instanceof Date
