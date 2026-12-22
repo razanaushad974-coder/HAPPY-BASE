@@ -542,6 +542,7 @@ export async function runNextDurableDispatch(input: {
   ) {
     let persistedEvidenceId: string | null = null;
     let persistedObservationJson: string | null = null;
+    let persistedObservedAt: string | null = null;
     const evidenceStore: ProviderReconciliationEvidenceStore = {
       async append(evidence) {
         const evidenceId = crypto.randomUUID();
@@ -558,6 +559,7 @@ export async function runNextDurableDispatch(input: {
         if (returnedEvidenceId !== evidenceId) throw new Error("RECONCILIATION_EVIDENCE_ID_MISMATCH");
         persistedEvidenceId = evidenceId;
         persistedObservationJson = canonicalJson(evidence.observation);
+        persistedObservedAt = evidence.observedAt;
       },
     };
     const observedAtMs = (input.now ?? Date.now)();
@@ -602,6 +604,7 @@ export async function runNextDurableDispatch(input: {
               persistedObservationJson !== null &&
               JSON.stringify(row.observation) === persistedObservationJson &&
               typeof row.observedAt === "string" &&
+              row.observedAt === persistedObservedAt &&
               Number.isFinite(Date.parse(row.observedAt))
             );
             if (!verified) {
