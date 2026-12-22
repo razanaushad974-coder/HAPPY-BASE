@@ -898,6 +898,11 @@ async function run(): Promise<void> {
 
   let reconciliationEvidenceCalls = 0;
   const ambiguousOutbox = { ...queuedOutbox, outboxId: "outbox-ambiguous-1", idempotencyKey: "ambiguous-key-1" };
+  const appendedEvidence: Array<{
+    evidenceId: string; outboxId: string; idempotencyKey: string; providerId: string;
+    observedAt: string; status: "SUCCEEDED" | "FAILED" | "PROCESSING" | "NOT_FOUND" | "UNKNOWN";
+    observation: Readonly<Record<string, unknown>>;
+  }> = [];
   const ambiguousBroker = {
     ...attemptBrokerMethods(ambiguousOutbox),
     async claimNextDispatch() { return ambiguousOutbox; },
@@ -911,7 +916,20 @@ async function run(): Promise<void> {
         input.idempotencyKey === ambiguousOutbox.idempotencyKey &&
         input.status === "SUCCEEDED",
       "reconciliation evidence must remain bound to the claimed outbox and idempotency key");
+      appendedEvidence.push({
+        evidenceId: input.evidenceId, outboxId: input.outboxId,
+        idempotencyKey: input.idempotencyKey, providerId: input.providerId,
+        observedAt: input.observedAt, status: input.status, observation: input.observation,
+      });
       return input.evidenceId;
+    },
+    async listReconciliationEvidence(input) {
+      assert(input.outboxId === ambiguousOutbox.outboxId &&
+        input.missionId === ambiguousOutbox.missionId &&
+        input.taskId === ambiguousOutbox.taskId &&
+        input.executionRequestId === ambiguousOutbox.executionRequestId,
+      "evidence read-back must be scoped to the exact dispatch identity");
+      return appendedEvidence.map((row) => ({ ...row, observationStatus: row.status }));
     },
   };
   const ambiguousRun = await runNextDurableDispatch({
@@ -940,8 +958,10 @@ async function run(): Promise<void> {
     ambiguousRun.reconciliation?.status === "RECORDED" &&
     ambiguousRun.reconciliation.decision.status === "VERIFICATION_REQUIRED",
   "ambiguous provider result must trigger read-only reconciliation and persist evidence");
-  assert(reconciliationEvidenceCalls === 1,
+  assert(reconciliationEvidenceCalls === 1 && appendedEvidence.length === 1,
     "provider reconciliation must append exactly one immutable evidence record");
+  assert(ambiguousRun.reconciliation?.status === "RECORDED",
+    "provider reconciliation must read back and verify its persisted evidence");
 
   const emptyQueueResult = await runNextDurableDispatch({
     broker: {
