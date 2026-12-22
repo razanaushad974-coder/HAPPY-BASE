@@ -67,11 +67,14 @@ class FakePgClient implements PgClientLike {
 class FakePgPool implements PgPoolLike {
   readonly clients: FakePgClient[] = [];
   failNextRpcCode: string | undefined;
+  failNextRollback = false;
 
   async connect(): Promise<PgClientLike> {
     const client = new FakePgClient();
     client.failNextRpcCode = this.failNextRpcCode;
     this.failNextRpcCode = undefined;
+    client.failRollback = this.failNextRollback;
+    this.failNextRollback = false;
     this.clients.push(client);
     return client;
   }
@@ -203,13 +206,8 @@ async function main(): Promise<void> {
   const brokenRollbackClient = pool.clients[brokenRollbackClientIndex];
   if (!originalFailurePreserved || !brokenRollbackClient?.released ||
       !(brokenRollbackClient.releaseError instanceof Error) ||
-      !brokenRollbackClient.statements.includes(undefined as never)) {
-    // The original callback error is preserved while the damaged connection is discarded.
-    if (!originalFailurePreserved || !brokenRollbackClient?.released ||
-        !(brokenRollbackClient.releaseError instanceof Error) ||
-        !brokenRollbackClient.statements.some((entry) => entry.sql === "ROLLBACK")) {
-      throw new Error("Connection was not discarded after rollback failure.");
-    }
+      !brokenRollbackClient.statements.some((entry) => entry.sql === "ROLLBACK")) {
+    throw new Error("Connection was not discarded after rollback failure.");
   }
 
   const beforeIdentityDenial = pool.clients.length;
