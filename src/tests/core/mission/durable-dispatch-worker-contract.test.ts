@@ -568,7 +568,7 @@ async function run(): Promise<void> {
   let outcomeCalls = 0;
   const durableBroker = {
     ...attemptBrokerMethods(queuedOutbox),
-    async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+    async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) {
       outcomeCalls += 1;
       return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
     },
@@ -685,7 +685,7 @@ async function run(): Promise<void> {
   const slowRun = await runNextDurableDispatch({
     broker: {
       ...attemptBrokerMethods(queuedOutbox),
-      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) {
         slowOutcome = { status: input.status, outcome: { ...input.outcome } };
         return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
       },
@@ -728,7 +728,7 @@ async function run(): Promise<void> {
   const heartbeatFailureRun = await runNextDurableDispatch({
     broker: {
       ...attemptBrokerMethods(queuedOutbox),
-      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) {
         heartbeatFailureOutcome = { status: input.status, outcome: { ...input.outcome } };
         return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
       },
@@ -773,7 +773,7 @@ async function run(): Promise<void> {
   const hangingHeartbeatRun = await runNextDurableDispatch({
     broker: {
       ...attemptBrokerMethods(queuedOutbox),
-      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) {
         hangingHeartbeatOutcome = { status: input.status, outcome: { ...input.outcome } };
         return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
       },
@@ -822,7 +822,7 @@ async function run(): Promise<void> {
         hangingAttemptHeartbeatCalls += 1;
         return await new Promise<never>(() => {});
       },
-      async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) {
+      async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) {
         hangingAttemptHeartbeatOutcome = { status: input.status, outcome: { ...input.outcome } };
         return { ...queuedOutbox, status: input.status, outcome: { ...input.outcome } };
       },
