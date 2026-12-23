@@ -125,7 +125,8 @@ async function verifyDispatchAttemptStatusMapping() {
     assert(result.status === status, `heartbeatDispatchAttempt must preserve ${status}`);
   }
 }
-\n
+
+
 async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
   const tenantScope = {
     workerPrincipalId: "worker-principal-1",
@@ -169,7 +170,8 @@ async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
   }
   assert(transactions === 0, "invalid attempt fences must fail before opening a database transaction");
 }
-\nasync function run() {
+
+async function run() {
   const broker = new PostgresWorkerDatabaseBroker(session);
   const tenantScope = {
     workerPrincipalId: "worker-principal-1",
@@ -379,7 +381,9 @@ async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
     assert(malformedDenied, `Malformed database ${label} must fail closed.`);
   }
 
-  await verifyDispatchAttemptStatusMapping();\n  await verifyInvalidDispatchAttemptFencesFailBeforeTransaction();\n  console.log("PostgreSQL worker database broker contract: PASS");
+  await verifyDispatchAttemptStatusMapping();
+  await verifyInvalidDispatchAttemptFencesFailBeforeTransaction();
+  console.log("PostgreSQL worker database broker contract: PASS");
 }
 
 void run();
