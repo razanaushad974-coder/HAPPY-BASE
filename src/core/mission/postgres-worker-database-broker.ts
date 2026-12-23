@@ -462,6 +462,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     const scope = scopeValues(input.tenantScope);
     nonEmpty(input.providerId, "providerId");
     const fence = input.fence;
+    this.validateDispatchAttemptFence(fence);
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<DispatchAttemptRpcRow>(
         "select * from private.happy_worker_mark_dispatch_provider_start_intent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
@@ -482,6 +483,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       throw new TypeError("Invalid dispatch attempt lease duration");
     }
     const fence = input.fence;
+    this.validateDispatchAttemptFence(fence);
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{ status: string }>(
         "select private.happy_worker_heartbeat_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as status",
@@ -505,6 +507,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       throw new TypeError("Invalid worker broker outcome");
     }
     const fence = input.fence;
+    this.validateDispatchAttemptFence(fence);
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<OutboxRow>(
         "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
