@@ -379,7 +379,13 @@ begin
     raise exception 'EXPIRED_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
   if v_attempt.state='RECORDED' then
-    if v_attempt.outcome_status=p_status then return v_outbox; end if;
+    -- A retry is idempotent only when both the status and persisted JSONB
+    -- outcome are identical. Same-status/different-payload retries must fail.
+    if v_attempt.outcome_status=p_status
+       and v_outbox.status=p_status
+       and v_outbox.outcome=p_outcome then
+      return v_outbox;
+    end if;
     raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT' using errcode='55000';
   end if;
   if v_attempt.state<>'START_COMMITTED' then
