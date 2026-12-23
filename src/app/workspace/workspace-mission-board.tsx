@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import WorkspaceMissionApprovals from "./workspace-mission-approvals";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -91,6 +92,8 @@ export default function WorkspaceMissionBoard({
   }, [refresh, refreshKey]);
 
   return (
+    <>
+    <WorkspaceMissionApprovals tenant={tenant} />
     <section className="mt-6 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6" aria-labelledby="mission-board-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -146,5 +149,6 @@ export default function WorkspaceMissionBoard({
         {!loading && tenant && missions.length === 0 ? <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-slate-500">No durable missions in this workspace yet. Create one from the command center above.</p> : null}
       </div>
     </section>
+    </>
   );
 }
