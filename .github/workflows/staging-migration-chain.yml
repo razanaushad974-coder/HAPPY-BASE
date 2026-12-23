@@ -74,7 +74,11 @@ jobs:
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
 
       - name: Parse and apply dispatch-attempt SQL candidate on disposable local PostgreSQL
-        run: supabase db query --file supabase/drafts/20261223_worker_dispatch_attempt_rpc_candidate.sql
+        run: |
+          DB_CONTAINER="$(docker ps --filter 'name=supabase_db_' --format '{{.Names}}' | head -n 1)"
+          test -n "$DB_CONTAINER"
+          docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/drafts/20261223_worker_dispatch_attempt_rpc_candidate.sql
 
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
