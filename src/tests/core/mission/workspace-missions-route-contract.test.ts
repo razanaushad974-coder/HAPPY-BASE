@@ -52,6 +52,8 @@ assert.match(approvalUi, /expectedMissionVersion: item\.missionVersion/);
 assert.match(approvalUi, /decision === "APPROVED"/);
 assert.match(approvalUi, /MISSION_APPROVAL_INBOX_FAILED/);
 assert.match(approvalUi, /MISSION_APPROVAL_DECISION_FAILED/);
+assert.match(approvalUi, /const refreshed = await refresh\(\)/);
+assert.match(approvalUi, /was recorded, but the inbox could not refresh/);
 assert.match(approvalUi, /Decisions are submitted to the authenticated server route/);
 assert.doesNotMatch(approvalUi, /SUPABASE_SERVICE_ROLE_KEY|service_role|localStorage/);
 
