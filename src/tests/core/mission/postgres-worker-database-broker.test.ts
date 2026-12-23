@@ -83,7 +83,49 @@ const session = {
   },
 };
 
-async function run() {
+
+async function verifyDispatchAttemptStatusMapping() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const fence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  const brokerFor = (rpc: string, status: string) => new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      const client: PgQueryable = {
+        async query<Row>() {
+          return { rows: [{ status }] as Row[], rowCount: 1 };
+        },
+      };
+      return operation(client);
+    },
+  });
+  for (const status of ["BUSY", "RECONCILIATION_ONLY", "DENIED"] as const) {
+    const result = await brokerFor("claim", status).claimDispatchAttempt({
+      tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    });
+    assert(result.status === status, `claimDispatchAttempt must preserve ${status}`);
+  }
+  for (const status of ["ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const) {
+    const result = await brokerFor("start", status).markDispatchProviderStartIntent({
+      tenantScope, fence, providerId: "provider-1",
+    });
+    assert(result.status === status, `markDispatchProviderStartIntent must preserve ${status}`);
+  }
+  for (const status of ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED", "RECONCILIATION_REQUIRED", "TERMINAL"] as const) {
+    const result = await brokerFor("heartbeat", status).heartbeatDispatchAttempt({
+      tenantScope, fence, leaseMilliseconds: 30_000,
+    });
+    assert(result.status === status, `heartbeatDispatchAttempt must preserve ${status}`);
+  }
+}
+\nasync function run() {
   const broker = new PostgresWorkerDatabaseBroker(session);
   const tenantScope = {
     workerPrincipalId: "worker-principal-1",
@@ -293,7 +335,7 @@ async function run() {
     assert(malformedDenied, `Malformed database ${label} must fail closed.`);
   }
 
-  console.log("PostgreSQL worker database broker contract: PASS");
+  await verifyDispatchAttemptStatusMapping();\n  console.log("PostgreSQL worker database broker contract: PASS");
 }
 
 void run();
