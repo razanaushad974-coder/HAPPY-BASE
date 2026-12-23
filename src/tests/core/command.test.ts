@@ -18,5 +18,32 @@ if (!empty.requiresClarification) {
   throw new Error("Empty command should require clarification.");
 }
 
+
+const hinglishCreate = parseCommand("Mere business ke liye website banao");
+if (hinglishCreate.command.mode !== "CREATE") {
+  throw new Error(`Hinglish CREATE intent failed: ${hinglishCreate.command.mode}`);
+}
+
+const hindiResearch = parseCommand("Mere liye competitor ki jankari nikalo");
+if (hindiResearch.command.mode !== "RESEARCH") {
+  throw new Error(`Hindi RESEARCH intent failed: ${hindiResearch.command.mode}`);
+}
+
+const hinglishModify = parseCommand("Is design ko theek karo");
+if (hinglishModify.command.mode !== "MODIFY") {
+  throw new Error(`Hinglish MODIFY intent failed: ${hinglishModify.command.mode}`);
+}
+
+const hindiExecute = parseCommand("Report client ko bhejo");
+if (hindiExecute.command.mode !== "EXECUTE") {
+  throw new Error(`Hindi EXECUTE intent failed: ${hindiExecute.command.mode}`);
+}
+
+const hinglishAutomate = parseCommand("Har din report generate karo");
+if (hinglishAutomate.command.mode !== "AUTOMATE") {
+  throw new Error(`Hinglish AUTOMATE intent failed: ${hinglishAutomate.command.mode}`);
+}
+
+console.log("Command engine Hindi/Hinglish intent tests: PASS");
 console.log("Command engine test: PASS");
 console.log(result);
