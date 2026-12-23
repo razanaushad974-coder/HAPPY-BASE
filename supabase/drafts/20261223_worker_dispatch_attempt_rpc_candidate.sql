@@ -105,9 +105,9 @@ begin
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
-  if v_lease.lease_id <> v_outbox.lease_id
-     or v_lease.fencing_token <> v_outbox.fencing_token
-     or v_lease.owner_id <> p_owner_id or v_lease.expires_at <= clock_timestamp() then
+  if v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id
+     or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token
+     or v_lease.owner_id IS DISTINCT FROM p_owner_id or v_lease.expires_at <= clock_timestamp() then
     return query select 'DENIED',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz;
     return;
@@ -215,7 +215,7 @@ begin
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
-  if v_lease.lease_id<>v_outbox.lease_id or v_lease.fencing_token<>v_outbox.fencing_token
+  if v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token
      or v_lease.owner_id<>p_owner_id or v_lease.expires_at<=clock_timestamp() then
     return query select 'EXPIRED',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
@@ -223,9 +223,9 @@ begin
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
-  if not found or v_attempt.attempt_id<>p_attempt_id or v_attempt.epoch<>p_epoch
-     or v_attempt.claim_token<>p_claim_token or v_attempt.owner_id<>p_owner_id
-     or v_attempt.expires_at<>p_expires_at then
+  if not found or v_attempt.attempt_id IS DISTINCT FROM p_attempt_id or v_attempt.epoch IS DISTINCT FROM p_epoch
+     or v_attempt.claim_token IS DISTINCT FROM p_claim_token or v_attempt.owner_id IS DISTINCT FROM p_owner_id
+     or v_attempt.expires_at IS DISTINCT FROM p_expires_at then
     return query select 'STALE',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
@@ -298,9 +298,9 @@ begin
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
-  if not found or v_attempt.attempt_id<>p_attempt_id or v_attempt.epoch<>p_epoch
-     or v_attempt.claim_token<>p_claim_token or v_attempt.owner_id<>p_owner_id
-     or v_attempt.expires_at<>p_expires_at then return 'STALE'; end if;
+  if not found or v_attempt.attempt_id IS DISTINCT FROM p_attempt_id or v_attempt.epoch IS DISTINCT FROM p_epoch
+     or v_attempt.claim_token IS DISTINCT FROM p_claim_token or v_attempt.owner_id IS DISTINCT FROM p_owner_id
+     or v_attempt.expires_at IS DISTINCT FROM p_expires_at then return 'STALE'; end if;
   if v_attempt.lease_until<=clock_timestamp() then return 'EXPIRED'; end if;
   if v_attempt.state='RECORDED' then return 'ALREADY_RECORDED'; end if;
   if v_attempt.state not in ('CLAIMED','START_COMMITTED') then return 'RECONCILIATION_REQUIRED'; end if;
@@ -308,8 +308,8 @@ begin
    where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
      and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
    for update;
-  if not found or v_lease.lease_id<>v_outbox.lease_id
-     or v_lease.fencing_token<>v_outbox.fencing_token or v_lease.owner_id<>p_owner_id
+  if not found or v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id
+     or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token or v_lease.owner_id<>p_owner_id
      or v_lease.expires_at<=clock_timestamp() then return 'CONFLICT'; end if;
   update private.happy_dispatch_attempts a
      set lease_until=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
@@ -372,9 +372,9 @@ begin
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
-  if not found or v_attempt.attempt_id<>p_attempt_id or v_attempt.epoch<>p_epoch
-     or v_attempt.claim_token<>p_claim_token or v_attempt.owner_id<>p_attempt_owner_id
-     or v_attempt.expires_at<>p_attempt_expires_at then
+  if not found or v_attempt.attempt_id IS DISTINCT FROM p_attempt_id or v_attempt.epoch IS DISTINCT FROM p_epoch
+     or v_attempt.claim_token IS DISTINCT FROM p_claim_token or v_attempt.owner_id IS DISTINCT FROM p_attempt_owner_id
+     or v_attempt.expires_at IS DISTINCT FROM p_attempt_expires_at then
     raise exception 'STALE_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
   if v_attempt.state='RECORDED' then
@@ -398,9 +398,9 @@ begin
    where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
      and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
    for update;
-  if not found or v_lease.lease_id<>p_lease_id or v_lease.lease_id<>v_outbox.lease_id
-     or v_lease.owner_id<>p_owner_id or v_lease.fencing_token<>p_fencing_token
-     or v_lease.fencing_token<>v_outbox.fencing_token
+  if not found or v_lease.lease_id IS DISTINCT FROM p_lease_id or v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id
+     or v_lease.owner_id<>p_owner_id or v_lease.fencing_token IS DISTINCT FROM p_fencing_token
+     or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token
      or v_lease.expires_at<=clock_timestamp() then
     raise exception 'STALE_TASK_LEASE_FENCE' using errcode='55000';
   end if;
