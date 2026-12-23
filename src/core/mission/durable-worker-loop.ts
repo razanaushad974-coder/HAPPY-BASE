@@ -51,13 +51,25 @@ export type DurableWorkerLoopResult =
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted || milliseconds <= 0) return Promise.resolve();
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
     const finish = () => {
-      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
       signal.removeEventListener("abort", finish);
       resolve();
     };
-    const timer = setTimeout(finish, milliseconds);
+
+    // Subscribe before arming the timer, then re-check. This closes the
+    // abort-between-check-and-subscribe race that could otherwise delay
+    // graceful shutdown by the full idle/backoff interval.
     signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) {
+      finish();
+      return;
+    }
+    timer = setTimeout(finish, milliseconds);
   });
 }
 
