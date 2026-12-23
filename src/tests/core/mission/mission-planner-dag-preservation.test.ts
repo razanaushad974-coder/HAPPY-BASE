@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { MissionOrchestrator } from "@/core/mission/orchestrator";
-import type { ExecutionPlan } from "@/core/reasoning/types";
+import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import type { ExecutionPlan } from "../../../core/reasoning/types";
 
 const plan: ExecutionPlan = {
   id: "plan-dag-regression",
