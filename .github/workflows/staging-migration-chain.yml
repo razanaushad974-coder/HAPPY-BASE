@@ -11,6 +11,8 @@ on:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "docs/security/supabase-staging-migration-chain.md"
+      - "docs/security/supabase-staging-migration-checksums.sha256"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
