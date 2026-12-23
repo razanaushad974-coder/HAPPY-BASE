@@ -22,7 +22,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
         && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql \
- ]]; then
+        && -n "$(grep -F '20261208200000_0026_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Complete committed 26-migration chain detected; preserve SQL and refresh checksums."
     exit 0
@@ -31,7 +31,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
         && -s supabase/migrations/20261208190000_0025_worker_execution_capability_allowlist.sql \
- ]]; then
+        && -n "$(grep -F '20261208190000_0025_worker_execution_capability_allowlist.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
     echo "Complete committed 25-migration chain detected; preserve SQL and refresh checksums."
     exit 0
