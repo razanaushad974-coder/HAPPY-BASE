@@ -399,12 +399,12 @@ begin
      and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
    for update;
   if not found or v_lease.lease_id IS DISTINCT FROM p_lease_id or v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id
-     or v_lease.owner_id<>p_owner_id or v_lease.fencing_token IS DISTINCT FROM p_fencing_token
+     or v_lease.owner_id IS DISTINCT FROM p_owner_id or v_lease.fencing_token IS DISTINCT FROM p_fencing_token
      or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token
      or v_lease.expires_at<=clock_timestamp() then
     raise exception 'STALE_TASK_LEASE_FENCE' using errcode='55000';
   end if;
-  if v_outbox.status<>'DISPATCHED' then
+  if v_outbox.status IS DISTINCT FROM 'DISPATCHED' then
     raise exception 'OUTBOX_NOT_DISPATCHED' using errcode='55000';
   end if;
   update public.happy_execution_dispatch_outbox o
