@@ -375,18 +375,19 @@ begin
      or v_attempt.expires_at<>p_attempt_expires_at then
     raise exception 'STALE_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
-  if v_attempt.lease_until<=clock_timestamp() then
-    raise exception 'EXPIRED_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
-  end if;
   if v_attempt.state='RECORDED' then
-    -- A retry is idempotent only when both the status and persisted JSONB
-    -- outcome are identical. Same-status/different-payload retries must fail.
+    -- Exact-fence retries may read back the already committed result after the
+    -- renewable lease expires. This cannot start or replay provider work.
+    -- A retry is idempotent only when status and persisted JSONB are identical.
     if v_attempt.outcome_status=p_status
        and v_outbox.status=p_status
        and v_outbox.outcome=p_outcome then
       return v_outbox;
     end if;
     raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT' using errcode='55000';
+  end if;
+  if v_attempt.lease_until<=clock_timestamp() then
+    raise exception 'EXPIRED_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
   if v_attempt.state<>'START_COMMITTED' then
     raise exception 'PROVIDER_START_INTENT_NOT_COMMITTED' using errcode='55000';
