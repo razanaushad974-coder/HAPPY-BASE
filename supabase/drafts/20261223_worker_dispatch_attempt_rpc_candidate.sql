@@ -79,6 +79,22 @@ begin
     raise exception 'INVALID_DISPATCH_ATTEMPT_CLAIM' using errcode = '22023';
   end if;
 
+  -- Read immutable selectors first, then follow lease -> outbox -> attempt lock order.
+  select * into v_outbox
+    from public.happy_execution_dispatch_outbox o
+   where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
+     and o.user_id=v_actor and o.outbox_id=p_outbox_id;
+  if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode = 'P0002'; end if;
+  select * into v_lease
+    from public.happy_mission_task_leases l
+   where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
+     and l.user_id=v_actor and l.mission_id=v_outbox.mission_id
+     and l.task_id=v_outbox.task_id
+   for update;
+  if not found then
+    return query select 'DENIED',null::uuid,null::uuid,null::bigint,
+      null::uuid,null::text,null::timestamptz; return;
+  end if;
   select * into v_outbox
     from public.happy_execution_dispatch_outbox o
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
@@ -87,17 +103,9 @@ begin
   if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode = 'P0002'; end if;
   if v_outbox.status <> 'DISPATCHED' then
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
-      null::uuid,null::text,null::timestamptz;
-    return;
+      null::uuid,null::text,null::timestamptz; return;
   end if;
-
-  select * into v_lease
-    from public.happy_mission_task_leases l
-   where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
-     and l.user_id=v_actor and l.mission_id=v_outbox.mission_id
-     and l.task_id=v_outbox.task_id
-   for update;
-  if not found or v_lease.lease_id <> v_outbox.lease_id
+  if v_lease.lease_id <> v_outbox.lease_id
      or v_lease.fencing_token <> v_outbox.fencing_token
      or v_lease.owner_id <> p_owner_id or v_lease.expires_at <= clock_timestamp() then
     return query select 'DENIED',null::uuid,null::uuid,null::bigint,
@@ -177,12 +185,28 @@ declare
   v_actor uuid;
   v_attempt private.happy_dispatch_attempts%rowtype;
   v_outbox public.happy_execution_dispatch_outbox%rowtype;
+  v_lease public.happy_mission_task_leases%rowtype;
 begin
   v_actor:=private.happy_require_worker_tenant_scope(
     p_worker_principal_id,p_organization_id,p_workspace_id,p_user_id,'CONTROL'
   );
   if p_provider_id is null or length(btrim(p_provider_id))=0 then
     raise exception 'INVALID_PROVIDER_ID' using errcode='22023';
+  end if;
+  select * into v_outbox from public.happy_execution_dispatch_outbox o
+   where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
+     and o.user_id=v_actor and o.outbox_id=p_outbox_id;
+  if not found then
+    return query select 'DENIED',null::uuid,null::uuid,null::bigint,
+      null::uuid,null::text,null::timestamptz; return;
+  end if;
+  select * into v_lease from public.happy_mission_task_leases l
+   where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
+     and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
+   for update;
+  if not found then
+    return query select 'STALE',null::uuid,null::uuid,null::bigint,
+      null::uuid,null::text,null::timestamptz; return;
   end if;
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
@@ -254,6 +278,15 @@ begin
   end if;
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
+     and o.user_id=v_actor and o.outbox_id=p_outbox_id;
+  if not found then return 'DENIED'; end if;
+  select * into v_lease from public.happy_mission_task_leases l
+   where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
+     and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
+   for update;
+  if not found then return 'CONFLICT'; end if;
+  select * into v_outbox from public.happy_execution_dispatch_outbox o
+   where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
      and o.user_id=v_actor and o.outbox_id=p_outbox_id for update;
   if not found then return 'DENIED'; end if;
   select * into v_attempt from private.happy_dispatch_attempts a
@@ -316,6 +349,15 @@ begin
      or p_outcome is null or jsonb_typeof(p_outcome) is distinct from 'object' then
     raise exception 'INVALID_DISPATCH_ATTEMPT_OUTCOME' using errcode='22023';
   end if;
+  select * into v_outbox from public.happy_execution_dispatch_outbox o
+   where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
+     and o.user_id=v_actor and o.outbox_id=p_outbox_id;
+  if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode='P0002'; end if;
+  select * into v_lease from public.happy_mission_task_leases l
+   where l.organization_id=p_organization_id and l.workspace_id=p_workspace_id
+     and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
+   for update;
+  if not found then raise exception 'STALE_TASK_LEASE_FENCE' using errcode='55000'; end if;
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
      and o.user_id=v_actor and o.outbox_id=p_outbox_id for update;
