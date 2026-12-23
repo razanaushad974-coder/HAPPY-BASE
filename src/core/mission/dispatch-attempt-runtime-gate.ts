@@ -138,6 +138,11 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
   } catch {
     return { status: "DENIED" };
   }
+  // Runtime adapters are not protected by the TypeScript return type. Reject
+  // malformed RPC payloads before inspecting discriminants or invoking a provider.
+  if (!claim || typeof claim !== "object" || typeof (claim as { status?: unknown }).status !== "string") {
+    return { status: "DENIED" };
+  }
   if (claim.status === "BUSY") return { status: "BUSY" };
   if (claim.status === "RECONCILIATION_ONLY") return { status: "RECONCILIATION_ONLY" };
   if (claim.status !== "ACQUIRED" ||
@@ -154,6 +159,9 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
     });
   } catch {
     return { status: "START_BARRIER_NOT_COMMITTED", reason: "START_INTENT_RPC_FAILED" };
+  }
+  if (!intent || typeof intent !== "object" || typeof (intent as { status?: unknown }).status !== "string") {
+    return { status: "START_BARRIER_NOT_COMMITTED", reason: "START_INTENT_RESULT_INVALID" };
   }
   if (
     intent.status !== "COMMITTED" ||
