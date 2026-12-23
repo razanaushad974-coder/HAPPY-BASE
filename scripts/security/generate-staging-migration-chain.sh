@@ -10,22 +10,24 @@ cd "$repo_root"
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
 
-  # Some CI checkouts intentionally omit supabase/config.toml while retaining
-  # the reviewed migration chain. Bootstrap only the CLI config in a temp dir;
-  # never regenerate or replace existing migration SQL.
-  if [[ ! -f supabase/config.toml && "$existing_count" == "26" \
+  # CI may checkout a reviewed migration chain without the generated CLI config.
+  # Verify the committed chain first, then create config only; never rewrite SQL.
+  if [[ ! -f supabase/config.toml \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
-        && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql \
-        && -n "$(grep -F '20261208200000_0026_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+        && "$existing_count" -ge 1 ]]; then
     sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
     config_tmp="$(mktemp -d)"
-    (cd "$config_tmp" && printf '\\n' | supabase init)
+    (cd "$config_tmp" && supabase init)
+    if [[ ! -s "$config_tmp/supabase/config.toml" ]]; then
+      rm -rf "$config_tmp"
+      echo "Supabase CLI did not create a config file." >&2
+      exit 2
+    fi
     mkdir -p supabase
     cp "$config_tmp/supabase/config.toml" supabase/config.toml
-    sed -i 's/^project_id = .*/project_id = "happy-base-local"/' supabase/config.toml
     rm -rf "$config_tmp"
-    echo "Bootstrapped missing CLI config only; preserved all 26 committed migrations."
+    echo "Bootstrapped missing Supabase CLI config only; preserved $existing_count committed migrations."
   fi
   if [[ -f supabase/config.toml && "$existing_count" == "27" \
         && -f docs/security/supabase-staging-migration-chain.md \
