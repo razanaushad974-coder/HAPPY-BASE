@@ -9,13 +9,91 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ -f supabase/config.toml && "$existing_count" == "26" \
+
+  # A checked-in migration chain is authoritative when every SQL file is
+  # represented by its checksum manifest. Bootstrap only missing CLI config;
+  # never regenerate or overwrite reviewed SQL.
+  if [[ -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql ]]; then
+    expected_count="$(wc -l < docs/security/supabase-staging-migration-checksums.sha256 | tr -d ' ')"
+    if [[ "$existing_count" == "$expected_count" ]]; then
+      sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+      if [[ ! -s supabase/config.toml ]]; then
+        config_tmp="$(mktemp -d)"
+        if ! (cd "$config_tmp" && supabase init); then
+          rm -rf "$config_tmp"
+          echo "Supabase CLI config bootstrap failed for checksum-verified migration chain." >&2
+          exit 2
+        fi
+        if [[ ! -s "$config_tmp/supabase/config.toml" ]]; then
+          rm -rf "$config_tmp"
+          echo "Supabase CLI did not create config.toml." >&2
+          exit 2
+        fi
+        mkdir -p supabase
+        cp "$config_tmp/supabase/config.toml" supabase/config.toml
+        rm -rf "$config_tmp"
+      fi
+      echo "Checksum-verified committed migration chain detected ($existing_count migrations); config present; SQL preserved."
+      exit 0
+    fi
+  fi
+
+  # Reconcile the four already-committed migrations 0028-0031 with the
+  # older 26-entry checksum ledger. Verify the complete old ledger first,
+  # require every known appended migration by exact filename, then refresh
+  # checksums and the manifest without modifying SQL.
+  if [[ "$existing_count" == "31" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+    for migration in \
+      20261208210000_0027_authenticated_tenant_record_reads.sql \
+      20261209120000_0028_execution_request_membership_recheck.sql \
+      20261210100000_0029_restrict_generic_system_record_creation.sql \
+      20261210110000_0030_protect_system_records_from_generic_mutation.sql \
+      20261211101627_0031_worker_login_role.sql; do
+      [[ -s "supabase/migrations/$migration" ]] || { echo "Missing committed migration: $migration" >&2; exit 2; }
+    done
+    if ! grep -Fq '20261211101627_0031_worker_login_role.sql' docs/security/supabase-staging-migration-chain.md; then
+      sed -i '/^## Explicit exclusions/i | 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `execution-request membership recheck` |\n| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `restrict generic system-record creation` |\n| 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `protect system records from generic mutation` |\n| 31 | `20261211101627_0031_worker_login_role.sql` | `dedicated worker LOGIN role` |' docs/security/supabase-staging-migration-chain.md
+      sed -i 's/27-migration ordered source chain/31-migration ordered source chain/' docs/security/supabase-staging-migration-chain.md
+    fi
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Reconciled 31 committed migrations; verified previous checksum ledger and preserved all SQL."
+    exit 0
+  fi
+
+  if [[ -f supabase/config.toml && "$existing_count" == "27" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
+        && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
+    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+    echo "Complete committed 27-migration chain detected; preserve SQL and refresh checksums."
+    exit 0
+  fi
+  if [[ "$existing_count" == "26" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
         && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql \
         && -n "$(grep -F '20261208200000_0026_worker_dispatch_rpc_grants.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
-    sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
-    echo "Complete committed 26-migration chain detected; preserve SQL and refresh checksums."
+    sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+    if [[ ! -s supabase/config.toml ]]; then
+      config_tmp="$(mktemp -d)"
+      if ! (cd "$config_tmp" && supabase init); then
+        rm -rf "$config_tmp"
+        echo "Supabase CLI config bootstrap failed for verified 26-migration chain." >&2
+        exit 2
+      fi
+      [[ -s "$config_tmp/supabase/config.toml" ]] || { rm -rf "$config_tmp"; echo "Supabase CLI did not create config.toml." >&2; exit 2; }
+      mkdir -p supabase
+      cp "$config_tmp/supabase/config.toml" supabase/config.toml
+      rm -rf "$config_tmp"
+    fi
+    echo "Complete committed 26-migration chain detected; config present; SQL preserved."
     exit 0
   fi
   if [[ -f supabase/config.toml && "$existing_count" == "25" \
