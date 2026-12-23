@@ -1,8 +1,9 @@
 import { ReasoningOrchestrator } from "../../../core/reasoning/orchestrator";
-import { MissionOrchestrator } from "../../../core/mission/orchestrator";
+import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity } from "../../../core/mission/orchestrator";
 import { TaskGraphEngine } from "../../../core/mission/task-graph";
 import { MissionEngine } from "../../../core/mission/mission-engine";
-import type { MissionTask, TaskGraph } from "../../../core/mission/types";
+import type { Mission, MissionTask, TaskGraph } from "../../../core/mission/types";
+import type { TenantPersistedRecord } from "../../../core/persistence/async-tenant-repository";
 import { assessMissionRecovery } from "../../../core/mission/recovery-assessment";
 import type { ResolvedReference } from "../../../core/context/types";
 
@@ -567,6 +568,76 @@ try {
 if (!invalidTransitionDenied) {
   throw new Error("A completed task was allowed to restart.");
 }
+
+
+const schedulerScope = {
+  organizationId: "org-scheduler",
+  workspaceId: "workspace-scheduler",
+  userId: "user-scheduler",
+};
+const schedulerMissionRecord = {
+  id: snapshot.mission.id,
+  entityType: "MISSION" as const,
+  organizationId: schedulerScope.organizationId,
+  workspaceId: schedulerScope.workspaceId,
+  userId: schedulerScope.userId,
+  version: 1,
+  data: snapshot.mission,
+} as TenantPersistedRecord<Mission>;
+const schedulerTaskRecords = snapshot.graph.tasks.map((task) => ({
+  id: task.id,
+  entityType: "TASK" as const,
+  organizationId: schedulerScope.organizationId,
+  workspaceId: schedulerScope.workspaceId,
+  userId: schedulerScope.userId,
+  version: 1,
+  data: task,
+})) as TenantPersistedRecord<MissionTask>[];
+assertSchedulerTenantSnapshotIntegrity(schedulerScope, [schedulerMissionRecord], schedulerTaskRecords);
+
+let cyclicSchedulerGraphDenied = false;
+try {
+  const cyclic = schedulerTaskRecords.map((record, index) => ({
+    ...record,
+    data: {
+      ...record.data,
+      dependencyIds: index === 0
+        ? [schedulerTaskRecords[1].id]
+        : index === 1
+          ? [schedulerTaskRecords[0].id]
+          : record.data.dependencyIds,
+    },
+  }));
+  assertSchedulerTenantSnapshotIntegrity(schedulerScope, [schedulerMissionRecord], cyclic);
+} catch {
+  cyclicSchedulerGraphDenied = true;
+}
+if (!cyclicSchedulerGraphDenied) throw new Error("Scheduler accepted a cyclic persisted mission graph.");
+
+let orphanSchedulerTaskDenied = false;
+try {
+  const orphanTask = {
+    ...snapshot.graph.tasks[0],
+    id: "orphan-scheduler-task",
+    missionId: "mission-not-in-snapshot",
+    dependencyIds: [],
+  };
+  assertSchedulerTenantSnapshotIntegrity(schedulerScope, [schedulerMissionRecord], [
+    ...schedulerTaskRecords,
+    {
+      id: orphanTask.id,
+      entityType: "TASK" as const,
+      organizationId: schedulerScope.organizationId,
+      workspaceId: schedulerScope.workspaceId,
+      userId: schedulerScope.userId,
+      version: 1,
+      data: orphanTask,
+    } as TenantPersistedRecord<MissionTask>,
+  ]);
+} catch {
+  orphanSchedulerTaskDenied = true;
+}
+if (!orphanSchedulerTaskDenied) throw new Error("Scheduler accepted an orphan task outside the tenant mission snapshot.");
 
 console.log("Mission + task graph test: PASS");
 console.log({
