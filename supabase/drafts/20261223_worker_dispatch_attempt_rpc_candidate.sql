@@ -215,6 +215,11 @@ begin
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
+  if v_lease.lease_id<>v_outbox.lease_id or v_lease.fencing_token<>v_outbox.fencing_token
+     or v_lease.owner_id<>p_owner_id or v_lease.expires_at<=clock_timestamp() then
+    return query select 'EXPIRED',null::uuid,null::uuid,null::bigint,
+      null::uuid,null::text,null::timestamptz; return;
+  end if;
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
