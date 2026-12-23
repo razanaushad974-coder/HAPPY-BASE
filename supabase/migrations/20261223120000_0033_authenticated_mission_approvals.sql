@@ -18,7 +18,6 @@ create or replace function public.list_authenticated_mission_approvals(
 )
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = pg_catalog
 as $list_approvals$
@@ -120,7 +119,7 @@ begin
   if p_mission_id is null or length(btrim(p_mission_id)) = 0
      or length(p_mission_id) > 128
      or p_expected_mission_version is null or p_expected_mission_version < 1
-     or p_decision not in ('APPROVED','REJECTED')
+     or p_decision is null or p_decision not in ('APPROVED','REJECTED')
      or p_reason is null or length(btrim(p_reason)) < 1
      or length(p_reason) > 1000 then
     raise exception 'MISSION_APPROVAL_INVALID_INPUT' using errcode = '22023';
