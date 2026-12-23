@@ -58,15 +58,19 @@ assert.match(sql, /design draft only: do not apply to hosted supabase or product
 console.log("Worker dispatch-attempt SQL contract: PASS");
 
 
+
+
 // Every RPC is SECURITY DEFINER with a closed search_path. Tenant authorization
 // must happen before any tenant-owned row is read, and all mutating paths use
 // the same lease -> outbox -> attempt lock order.
 function rpcBody(name: string): string {
-  const start = sql.search(new RegExp("create or replace function private\\\\." + name + "\\\\(", "i"));
+  const start = sql.search(new RegExp("create or replace function private\\." + name + "\\(", "i"));
   assert.notEqual(start, -1, "Missing RPC definition: " + name);
-  const end = sql.indexOf("\\nend;\\n$", start);
-  assert.notEqual(end, -1, "Could not isolate RPC body: " + name);
-  return sql.slice(start, end + "\\nend;".length);
+  const nextFunction = sql.indexOf("\ncreate or replace function ", start + 1);
+  const nextRevoke = sql.indexOf("\nrevoke all on function ", start + 1);
+  const ends = [nextFunction, nextRevoke].filter((index) => index >= 0);
+  const end = ends.length ? Math.min(...ends) : sql.length;
+  return sql.slice(start, end);
 }
 
 for (const rpc of [
@@ -76,15 +80,15 @@ for (const rpc of [
   "happy_worker_record_dispatch_attempt_outcome",
 ]) {
   const body = rpcBody(rpc);
-  assert.match(body, /security definer\\s+set search_path = pg_catalog/i,
+  assert.match(body, /security definer\s+set search_path = pg_catalog/i,
     rpc + " must execute with SECURITY DEFINER and a closed search_path.");
-  assert.match(body, /private\\.happy_require_worker_tenant_scope\\([\\s\\S]*?'CONTROL'/i,
+  assert.match(body, /private\.happy_require_worker_tenant_scope\([\s\S]*?'CONTROL'/i,
     rpc + " must authenticate the worker tenant scope.");
   const authorization = body.indexOf("private.happy_require_worker_tenant_scope");
-  const firstTenantRead = body.search(/\\bselect\\s+\\*\\s+into\\s+v_(?:outbox|lease|attempt)/i);
+  const firstTenantRead = body.search(/\bselect\s+\*\s+into\s+v_(?:outbox|lease|attempt)/i);
   assert.ok(authorization >= 0 && firstTenantRead > authorization,
     rpc + " must authorize before reading tenant-owned rows.");
-  assert.doesNotMatch(body, /\\bexecute\\s+/i,
+  assert.doesNotMatch(body, /\bexecute\s+/i,
     rpc + " must not construct or execute dynamic SQL.");
 }
 
@@ -95,16 +99,16 @@ for (const rpc of [
   "happy_worker_record_dispatch_attempt_outcome",
 ]) {
   const body = rpcBody(rpc);
-  const leaseLock = body.search(/from public\\.happy_mission_task_leases[\\s\\S]*?for update/i);
-  const outboxLock = body.search(/from public\\.happy_execution_dispatch_outbox[\\s\\S]*?for update/i);
-  const attemptLock = body.search(/from private\\.happy_dispatch_attempts[\\s\\S]*?for update/i);
+  const leaseLock = body.search(/select\s+\*\s+into\s+v_lease[\s\S]*?for update/i);
+  const outboxLock = body.search(/select\s+\*\s+into\s+v_outbox[\s\S]*?for update/i);
+  const attemptLock = body.search(/select\s+\*\s+into\s+v_attempt[\s\S]*?for update/i);
   assert.ok(leaseLock >= 0 && outboxLock > leaseLock && attemptLock > outboxLock,
     rpc + " must preserve lease -> outbox -> attempt row-lock ordering.");
 }
 
-assert.match(sql, /primary key \\(organization_id, workspace_id, user_id, outbox_id\\)/i,
+assert.match(sql, /primary key \(organization_id, workspace_id, user_id, outbox_id\)/i,
   "Attempt state must be uniquely scoped to one tenant outbox.");
-assert.match(sql, /unique \\(organization_id, workspace_id, user_id, attempt_id\\)/i,
+assert.match(sql, /unique \(organization_id, workspace_id, user_id, attempt_id\)/i,
   "Attempt identifiers must be unique within their tenant scope.");
 assert.match(sql, /on delete restrict/i,
   "Dispatch attempt history must not cascade-delete with its outbox.");
