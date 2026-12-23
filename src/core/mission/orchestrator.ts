@@ -539,12 +539,25 @@ export class MissionOrchestrator {
   ): Promise<MissionSnapshot> {
     requireCompleteScope(scope);
     const snapshot = this.create(plan);
-    await persistence.transaction(scope, async (transaction) => {
-      await transaction.create(scope, "MISSION", snapshot.mission.id, snapshot.mission);
-      for (const task of snapshot.graph.tasks) {
-        await transaction.create(scope, "TASK", task.id, task);
-      }
-    });
+    const atomicPersistence = persistence as AsyncTenantPersistenceAdapter & {
+      createMissionGraph?: (
+        tenantScope: TenantScope,
+        mission: Mission,
+        tasks: readonly MissionTask[],
+      ) => Promise<void>;
+    };
+    if (typeof atomicPersistence.createMissionGraph === "function") {
+      // PostgREST cannot share a transaction across independent RPC calls.
+      // Use one server-side RPC for the complete mission + task graph.
+      await atomicPersistence.createMissionGraph(scope, snapshot.mission, snapshot.graph.tasks);
+    } else {
+      await persistence.transaction(scope, async (transaction) => {
+        await transaction.create(scope, "MISSION", snapshot.mission.id, snapshot.mission);
+        for (const task of snapshot.graph.tasks) {
+          await transaction.create(scope, "TASK", task.id, task);
+        }
+      });
+    }
     return snapshot;
   }
 
