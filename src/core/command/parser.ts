@@ -23,26 +23,31 @@ function detectMode(input: string): CommandMode {
   if (hasAnyPhrase(text, [
     "research", "find out", "search", "compare", "dhundo", "dhundho",
     "pata karo", "talash karo", "compare karo", "jaanch karo", "jankari nikalo",
+    "खोजो", "ढूंढो", "ढूँढो", "पता लगाओ", "तुलना करो", "जांच करो",
   ])) return "RESEARCH";
 
   if (hasAnyPhrase(text, [
     "automate", "every day", "every week", "schedule", "automatic",
     "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
+    "हर दिन", "हर रोज", "रोज़", "हर हफ्ते", "समय तय करो",
   ])) return "AUTOMATE";
 
   if (hasAnyPhrase(text, [
     "create", "build", "make", "generate", "banao", "bana do", "banaye",
     "taiyar karo", "tayyar karo", "design karo", "website bana", "app bana",
+    "बनाओ", "बना दो", "तैयार करो", "डिजाइन करो",
   ])) return "CREATE";
 
   if (hasAnyPhrase(text, [
     "change", "update", "edit", "modify", "badlo", "badal do", "sudhar do",
     "theek karo", "update karo", "edit karo", "modify karo",
+    "बदल दो", "बदलो", "ठीक करो", "सुधारो",
   ])) return "MODIFY";
 
   if (hasAnyPhrase(text, [
     "execute", "send", "publish", "delete", "chalao", "run karo", "bhejo",
     "publish karo", "deploy karo", "delete karo", "hatao", "execute karo",
+    "भेजो", "चलाओ", "प्रकाशित करो", "हटाओ", "मिटाओ",
   ])) return "EXECUTE";
 
   if (text.endsWith("?") || hasAnyPhrase(text, [
