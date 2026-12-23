@@ -139,11 +139,39 @@ async function main(): Promise<void> {
         requestId: verificationRequestId,
         status: "PASSED",
         confidence: "HIGH",
+        passedCriteria: [],
+        failedCriteria: ["criterion-1"],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "Forged PASSED status with a failed required criterion.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+
+    let incompleteVerificationDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      incompleteVerificationDenied = true;
+    }
+    if (!incompleteVerificationDenied) {
+      throw new Error("Durable mission accepted PASSED status despite a failed required criterion.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 1, {
+        id: `verification-result-${verificationRequestId}`,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
         passedCriteria: ["criterion-1"],
         failedCriteria: [],
         partialCriteria: [],
         evidenceIds: [evidenceId],
-        summary: "Persisted verification passed.",
+        summary: "All required criteria passed.",
         verifiedAt: new Date().toISOString(),
       });
     });
