@@ -137,6 +137,8 @@ export async function POST(request: NextRequest) {
         durableMissionReadModel: "CONNECTED",
         workerDispatch: "NOT_YET_CONNECTED",
         workerHeartbeat: "NOT_YET_CONNECTED",
+        tenantEvidenceRecords: "CONNECTED",
+        providerReconciliationEvidence: "NOT_YET_CONNECTED",
         evidenceReadModel: "CONNECTED",
         verificationReadModel: "CONNECTED",
         approvalReadModel: "CONNECTED",
