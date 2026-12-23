@@ -25,6 +25,12 @@ begin
   end if;
 end
 $role$;
+
+-- Supabase's migration executor is postgres. Grant only this trusted
+-- administrative role membership so it can transfer SECURITY DEFINER
+-- function ownership, matching the established tenant-scope owner pattern.
+grant happy_mission_approval_rpc_owner_v2 to postgres;
+
 grant usage on schema private, public to happy_mission_approval_rpc_owner_v2;
 grant execute on function private.happy_current_authenticated_user_id()
   to happy_mission_approval_rpc_owner_v2;
