@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -35,11 +35,13 @@ export default function WorkspaceMissionBoard({
   activeMissionId,
   activeTaskId,
   onSelectActiveContext,
+  refreshKey,
 }: {
   tenant: VerifiedTenant | null;
   activeMissionId: string | null;
   activeTaskId: string | null;
   onSelectActiveContext: (missionId: string | null, taskId: string | null) => void;
+  refreshKey: number;
 }) {
   const [missions, setMissions] = useState<MissionRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -80,6 +82,10 @@ export default function WorkspaceMissionBoard({
       setLoading(false);
     }
   }, [tenant]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh, refreshKey]);
 
   return (
     <section className="mt-6 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6" aria-labelledby="mission-board-heading">
