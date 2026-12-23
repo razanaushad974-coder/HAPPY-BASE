@@ -73,6 +73,9 @@ jobs:
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
 
+      - name: Parse and apply dispatch-attempt SQL candidate on disposable local PostgreSQL
+        run: supabase db query --file supabase/drafts/20261223_worker_dispatch_attempt_rpc_candidate.sql
+
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
 
