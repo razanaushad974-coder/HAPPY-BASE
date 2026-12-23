@@ -81,7 +81,7 @@ async function main() {
     },
     sleep: async (_milliseconds, signal) => {
       assert.equal(signal.aborted, false);
-      reconciliationController.abort();
+      if (reconciliationPolls === 2) reconciliationController.abort();
     },
   });
   assert.equal(reconciliation.status, "STOPPED");
