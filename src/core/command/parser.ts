@@ -8,63 +8,57 @@ import type {
 function normalizeText(input: string): string {
   return input
     .trim()
-    .replace(/\s+/g, " ");
+    .replace(/\\s+/g, " ");
+}
+
+function hasAnyPhrase(input: string, phrases: readonly string[]): boolean {
+  return phrases.some((phrase) => {
+    const escaped = phrase.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, "u").test(input);
+  });
 }
 
 function detectMode(input: string): CommandMode {
   const text = input.toLowerCase();
 
-  if (
-    text.includes("research") ||
-    text.includes("find out") ||
-    text.includes("search") ||
-    text.includes("compare")
-  ) {
+  if (hasAnyPhrase(text, [
+    "research", "find out", "search", "compare", "dhundo", "dhundho",
+    "pata karo", "talash karo", "compare karo", "jaanch karo", "jankari nikalo",
+  ])) {
     return "RESEARCH";
   }
 
-  if (
-    text.includes("create") ||
-    text.includes("build") ||
-    text.includes("make") ||
-    text.includes("generate")
-  ) {
+  if (hasAnyPhrase(text, [
+    "create", "build", "make", "generate", "banao", "bana do", "banaye",
+    "taiyar karo", "tayyar karo", "design karo", "website bana", "app bana",
+  ])) {
     return "CREATE";
   }
 
-  if (
-    text.includes("change") ||
-    text.includes("update") ||
-    text.includes("edit") ||
-    text.includes("modify")
-  ) {
+  if (hasAnyPhrase(text, [
+    "change", "update", "edit", "modify", "badlo", "badal do", "sudhar do",
+    "theek karo", "update karo", "edit karo", "modify karo",
+  ])) {
     return "MODIFY";
   }
 
-  if (
-    text.includes("automate") ||
-    text.includes("every day") ||
-    text.includes("every week") ||
-    text.includes("schedule")
-  ) {
+  if (hasAnyPhrase(text, [
+    "automate", "every day", "every week", "schedule", "automatic",
+    "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
+  ])) {
     return "AUTOMATE";
   }
 
-  if (
-    text.includes("do ") ||
-    text.includes("execute") ||
-    text.includes("send") ||
-    text.includes("publish") ||
-    text.includes("delete")
-  ) {
+  if (hasAnyPhrase(text, [
+    "execute", "send", "publish", "delete", "chalao", "run karo", "bhejo",
+    "publish karo", "deploy karo", "delete karo", "hatao", "execute karo",
+  ])) {
     return "EXECUTE";
   }
 
   if (
     text.endsWith("?") ||
-    text.startsWith("what ") ||
-    text.startsWith("why ") ||
-    text.startsWith("how ")
+    hasAnyPhrase(text, ["what", "why", "how", "kya", "kyun", "kaise", "क्यों", "कैसे", "क्या"])
   ) {
     return "ASK";
   }
