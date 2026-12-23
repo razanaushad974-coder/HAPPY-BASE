@@ -300,7 +300,7 @@ begin
   if not found or v_attempt.attempt_id<>p_attempt_id or v_attempt.epoch<>p_epoch
      or v_attempt.claim_token<>p_claim_token or v_attempt.owner_id<>p_owner_id
      or v_attempt.expires_at<>p_expires_at then return 'STALE'; end if;
-  if v_attempt.expires_at<=clock_timestamp() then return 'EXPIRED'; end if;
+  if v_attempt.lease_until<=clock_timestamp() then return 'EXPIRED'; end if;
   if v_attempt.state='RECORDED' then return 'ALREADY_RECORDED'; end if;
   if v_attempt.state not in ('CLAIMED','START_COMMITTED') then return 'RECONCILIATION_REQUIRED'; end if;
   select * into v_lease from public.happy_mission_task_leases l
@@ -375,7 +375,7 @@ begin
      or v_attempt.expires_at<>p_attempt_expires_at then
     raise exception 'STALE_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
-  if v_attempt.expires_at<=clock_timestamp() then
+  if v_attempt.lease_until<=clock_timestamp() then
     raise exception 'EXPIRED_DISPATCH_ATTEMPT_FENCE' using errcode='55000';
   end if;
   if v_attempt.state='RECORDED' then
@@ -391,7 +391,8 @@ begin
    for update;
   if not found or v_lease.lease_id<>p_lease_id or v_lease.lease_id<>v_outbox.lease_id
      or v_lease.owner_id<>p_owner_id or v_lease.fencing_token<>p_fencing_token
-     or v_lease.fencing_token<>v_outbox.fencing_token then
+     or v_lease.fencing_token<>v_outbox.fencing_token
+     or v_lease.expires_at<=clock_timestamp() then
     raise exception 'STALE_TASK_LEASE_FENCE' using errcode='55000';
   end if;
   if v_outbox.status<>'DISPATCHED' then
