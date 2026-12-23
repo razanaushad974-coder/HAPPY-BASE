@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 27-migration chain orders authenticated tenant bootstrap, execution-
+# The 31-migration chain orders authenticated tenant bootstrap, execution-
 # capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -32,7 +32,7 @@ if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
         && -s supabase/migrations/20261208210000_0027_authenticated_tenant_record_reads.sql \
         && -n "$(grep -F '20261208210000_0027_authenticated_tenant_record_reads.sql' docs/security/supabase-staging-migration-chain.md)" ]]; then
     sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
-    echo "Complete committed 27-migration chain detected; preserve SQL and refresh checksums."
+    echo "Complete committed 31-migration chain detected; preserve SQL and refresh checksums."
     exit 0
   fi
   if [[ -f supabase/config.toml && "$existing_count" == "26" \
