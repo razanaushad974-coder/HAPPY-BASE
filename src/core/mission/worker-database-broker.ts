@@ -310,7 +310,7 @@ export interface WorkerDatabaseBroker {
   }): Promise<WorkerDispatchOutbox>;
 
   /** Claims/takes over only an expired pre-provider-start attempt for an already DISPATCHED outbox. */
-  claimDispatchAttempt(input: {
+  claimDispatchAttempt?(input: {
     tenantScope: WorkerTenantScope;
     outboxId: string;
     ownerId: string;
@@ -318,21 +318,21 @@ export interface WorkerDatabaseBroker {
   }): Promise<DispatchAttemptClaimResult>;
 
   /** Commits the one-way provider-start barrier for the exact current attempt fence. */
-  markDispatchProviderStartIntent(input: {
+  markDispatchProviderStartIntent?(input: {
     tenantScope: WorkerTenantScope;
     fence: DispatchAttemptFence;
     providerId: string;
   }): Promise<ProviderStartIntentResult>;
 
   /** Extends the current attempt fence; started attempts are never transferred to another owner. */
-  heartbeatDispatchAttempt(input: {
+  heartbeatDispatchAttempt?(input: {
     tenantScope: WorkerTenantScope;
     fence: DispatchAttemptFence;
     leaseMilliseconds: number;
   }): Promise<DispatchAttemptRecordResult>;
 
   /** Atomically records the outbox outcome and terminal attempt observation under both fences. */
-  recordDispatchAttemptOutcome(input: {
+  recordDispatchAttemptOutcome?(input: {
     tenantScope: WorkerTenantScope;
     fence: DispatchAttemptFence;
     leaseId: string;
