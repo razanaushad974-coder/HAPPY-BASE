@@ -399,7 +399,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     });
   }
 
-  async claimDispatchAttempt(input: Parameters<WorkerDatabaseBroker["claimDispatchAttempt"]>[0]): Promise<DispatchAttemptClaimResult> {
+  async claimDispatchAttempt(input: Parameters<NonNullable<WorkerDatabaseBroker["claimDispatchAttempt"]>>[0]): Promise<DispatchAttemptClaimResult> {
     const scope = scopeValues(input.tenantScope);
     nonEmpty(input.outboxId, "outboxId");
     nonEmpty(input.ownerId, "ownerId");
@@ -435,7 +435,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     });
   }
 
-  async markDispatchProviderStartIntent(input: Parameters<WorkerDatabaseBroker["markDispatchProviderStartIntent"]>[0]): Promise<ProviderStartIntentResult> {
+  async markDispatchProviderStartIntent(input: Parameters<NonNullable<WorkerDatabaseBroker["markDispatchProviderStartIntent"]>>[0]): Promise<ProviderStartIntentResult> {
     const scope = scopeValues(input.tenantScope);
     const fence = input.fence;
     for (const [field, value] of Object.entries({
@@ -476,7 +476,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     });
   }
 
-  async heartbeatDispatchAttempt(input: Parameters<WorkerDatabaseBroker["heartbeatDispatchAttempt"]>[0]): Promise<DispatchAttemptRecordResult> {
+  async heartbeatDispatchAttempt(input: Parameters<NonNullable<WorkerDatabaseBroker["heartbeatDispatchAttempt"]>>[0]): Promise<DispatchAttemptRecordResult> {
     const scope = scopeValues(input.tenantScope);
     const fence = input.fence;
     for (const [field, value] of Object.entries({
@@ -495,7 +495,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     });
   }
 
-  async recordDispatchAttemptOutcome(input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]): Promise<WorkerDispatchOutbox> {
+  async recordDispatchAttemptOutcome(input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]): Promise<WorkerDispatchOutbox> {
     const scope = scopeValues(input.tenantScope);
     const fence = input.fence;
     for (const [field, value] of Object.entries({
