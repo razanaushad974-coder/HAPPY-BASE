@@ -86,6 +86,32 @@ begin
     raise exception 'MISSION_GRAPH_FOREIGN_DEPENDENCY' using errcode = '22023';
   end if;
 
+  -- Reject cyclic dependency graphs at the database boundary as well as in
+  -- the application planner. The path array prevents recursive revisits.
+  if exists (
+    with recursive edges(task_id, dependency_id) as (
+      select task.value->>'id', dependency.value
+        from jsonb_array_elements(p_tasks) as task(value)
+        cross join lateral jsonb_array_elements_text(task.value->'dependencyIds') as dependency(value)
+    ),
+    walk(start_id, current_id, path, cycle) as (
+      select edge.task_id, edge.dependency_id,
+             array[edge.task_id, edge.dependency_id]::text[],
+             edge.task_id = edge.dependency_id
+        from edges edge
+      union all
+      select walk.start_id, edge.dependency_id,
+             walk.path || edge.dependency_id,
+             edge.dependency_id = any(walk.path)
+        from walk
+        join edges edge on edge.task_id = walk.current_id
+       where not walk.cycle
+    )
+    select 1 from walk where cycle
+  ) then
+    raise exception 'MISSION_GRAPH_CYCLE' using errcode = '22023';
+  end if;
+
   insert into public.happy_tenant_records
     (organization_id, workspace_id, user_id, entity_type, record_id, version, data)
   values
