@@ -88,22 +88,30 @@ function createAuthorizedBroker(
       await authorize("record_dispatch_outcome");
       return rawBroker.recordDispatchOutcome(input);
     },
-    claimDispatchAttempt: async (input: Parameters<WorkerDatabaseBroker["claimDispatchAttempt"]>[0]) => {
-      await authorize("claim_dispatch_attempt");
-      return rawBroker.claimDispatchAttempt(input);
-    },
-    markDispatchProviderStartIntent: async (input: Parameters<WorkerDatabaseBroker["markDispatchProviderStartIntent"]>[0]) => {
-      await authorize("mark_dispatch_provider_start_intent");
-      return rawBroker.markDispatchProviderStartIntent(input);
-    },
-    heartbeatDispatchAttempt: async (input: Parameters<WorkerDatabaseBroker["heartbeatDispatchAttempt"]>[0]) => {
-      await authorize("heartbeat_dispatch_attempt");
-      return rawBroker.heartbeatDispatchAttempt(input);
-    },
-    recordDispatchAttemptOutcome: async (input: Parameters<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>[0]) => {
-      await authorize("record_dispatch_attempt_outcome");
-      return rawBroker.recordDispatchAttemptOutcome(input);
-    },
+    ...(rawBroker.claimDispatchAttempt ? {
+      claimDispatchAttempt: async (input: Parameters<NonNullable<WorkerDatabaseBroker["claimDispatchAttempt"]>>[0]) => {
+        await authorize("claim_dispatch_attempt");
+        return rawBroker.claimDispatchAttempt!(input);
+      },
+    } : {}),
+    ...(rawBroker.markDispatchProviderStartIntent ? {
+      markDispatchProviderStartIntent: async (input: Parameters<NonNullable<WorkerDatabaseBroker["markDispatchProviderStartIntent"]>>[0]) => {
+        await authorize("mark_dispatch_provider_start_intent");
+        return rawBroker.markDispatchProviderStartIntent!(input);
+      },
+    } : {}),
+    ...(rawBroker.heartbeatDispatchAttempt ? {
+      heartbeatDispatchAttempt: async (input: Parameters<NonNullable<WorkerDatabaseBroker["heartbeatDispatchAttempt"]>>[0]) => {
+        await authorize("heartbeat_dispatch_attempt");
+        return rawBroker.heartbeatDispatchAttempt!(input);
+      },
+    } : {}),
+    ...(rawBroker.recordDispatchAttemptOutcome ? {
+      recordDispatchAttemptOutcome: async (input: Parameters<NonNullable<WorkerDatabaseBroker["recordDispatchAttemptOutcome"]>>[0]) => {
+        await authorize("record_dispatch_attempt_outcome");
+        return rawBroker.recordDispatchAttemptOutcome!(input);
+      },
+    } : {}),
     ...(rawBroker.listRecoverableDispatches ? {
       listRecoverableDispatches: async (input: Parameters<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>[0]) => {
         await authorize("list_recoverable_dispatches");
