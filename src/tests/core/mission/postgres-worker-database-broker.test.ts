@@ -171,6 +171,50 @@ async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
   assert(transactions === 0, "invalid attempt fences must fail before opening a database transaction");
 }
 
+async function verifyMalformedAttemptOutcomesFailBeforeTransaction() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const fence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  let transactions = 0;
+  const broker = new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      transactions += 1;
+      const client: PgQueryable = {
+        async query<Row>() { return { rows: [outboxRow as Row], rowCount: 1 }; },
+      };
+      return operation(client);
+    },
+  });
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const invalidInputs = [
+    { status: "UNRECOGNIZED", outcome: { reason: "bad-status" } },
+    { status: "AMBIGUOUS", outcome: cyclic },
+    { status: "AMBIGUOUS", outcome: { detail: "x".repeat(1_000_001) } },
+  ];
+  for (const invalid of invalidInputs) {
+    let rejected = false;
+    try {
+      await broker.recordDispatchAttemptOutcome({
+        tenantScope, fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+        fencingToken: 4, status: invalid.status as never, outcome: invalid.outcome as never,
+      });
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "malformed, cyclic, or oversized dispatch attempt outcomes must be rejected");
+  }
+  assert(transactions === 0, "invalid dispatch attempt outcomes must fail before opening a database transaction");
+}
+
 async function run() {
   const broker = new PostgresWorkerDatabaseBroker(session);
   const tenantScope = {
@@ -383,6 +427,7 @@ async function run() {
 
   await verifyDispatchAttemptStatusMapping();
   await verifyInvalidDispatchAttemptFencesFailBeforeTransaction();
+  await verifyMalformedAttemptOutcomesFailBeforeTransaction();
   console.log("PostgreSQL worker database broker contract: PASS");
 }
 
