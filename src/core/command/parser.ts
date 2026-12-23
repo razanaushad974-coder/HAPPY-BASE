@@ -21,16 +21,16 @@ function detectMode(input: string): CommandMode {
   const text = input.toLowerCase();
 
   if (hasAnyPhrase(text, [
-    "research", "find out", "search", "compare", "dhundo", "dhundho",
-    "pata karo", "talash karo", "compare karo", "jaanch karo", "jankari nikalo",
-    "खोजो", "ढूंढो", "ढूँढो", "पता लगाओ", "तुलना करो", "जांच करो",
-  ])) return "RESEARCH";
-
-  if (hasAnyPhrase(text, [
     "automate", "every day", "every week", "schedule", "automatic",
     "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
     "हर दिन", "हर रोज", "रोज़", "हर हफ्ते", "समय तय करो",
   ])) return "AUTOMATE";
+
+  if (hasAnyPhrase(text, [
+    "research", "find out", "search", "compare", "dhundo", "dhundho",
+    "pata karo", "talash karo", "compare karo", "jaanch karo", "jankari nikalo",
+    "खोजो", "ढूंढो", "ढूँढो", "पता लगाओ", "तुलना करो", "जांच करो",
+  ])) return "RESEARCH";
 
   if (hasAnyPhrase(text, [
     "create", "build", "make", "generate", "banao", "bana do", "banaye",
