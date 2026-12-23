@@ -51,6 +51,46 @@ async function main() {
   assert.deepEqual(backoffs, [100, 200, 250], "failure backoff must grow exponentially and remain capped");
   assert.equal(failures, 4, "worker must stop after the configured consecutive failure limit");
 
+  const recoveryBackoffController = new AbortController();
+  const recoveryBackoffs: number[] = [];
+  const recoveryFailure = await runDurableWorkerLoop({
+    signal: recoveryBackoffController.signal,
+    initialFailureBackoffMilliseconds: 50,
+    maximumFailureBackoffMilliseconds: 100,
+    maximumConsecutiveFailures: 2,
+    runOne: async () => ({ status: "RECOVERY_DISCOVERY_FAILED" }),
+    sleep: async (milliseconds) => { recoveryBackoffs.push(milliseconds); },
+  });
+  assert.equal(recoveryFailure.status, "STOPPED");
+  if (recoveryFailure.status === "STOPPED") {
+    assert.equal(recoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(recoveryFailure.lastFailure, "RECOVERY_DISCOVERY_FAILED");
+    assert.equal(recoveryFailure.consecutiveFailures, 2);
+  }
+  assert.deepEqual(recoveryBackoffs, [50], "recovery discovery failures must use bounded exponential backoff");
+
+  const reconciliationController = new AbortController();
+  let reconciliationPolls = 0;
+  const reconciliation = await runDurableWorkerLoop({
+    signal: reconciliationController.signal,
+    runOne: async () => {
+      reconciliationPolls += 1;
+      return reconciliationPolls === 1
+        ? { status: "RECONCILIATION_REQUIRED", outboxId: "outbox-ambiguous" }
+        : { status: "NO_RECOVERABLE_DISPATCH" };
+    },
+    sleep: async (_milliseconds, signal) => {
+      assert.equal(signal.aborted, false);
+      reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") {
+    assert.equal(reconciliation.reason, "ABORTED");
+    assert.equal(reconciliation.consecutiveFailures, 0);
+  }
+  assert.equal(reconciliationPolls, 2, "reconciliation-only records must not be replayed or counted as worker failures");
+
   const disconnectedController = new AbortController();
   let disconnectedSleeps = 0;
   const disconnected = await runDurableWorkerLoop({
