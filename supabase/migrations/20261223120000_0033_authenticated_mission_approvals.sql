@@ -16,7 +16,7 @@ begin
 end
 $role$;
 alter role happy_mission_approval_rpc_owner
-  with no login no superuser no createdb no createrole no inherit no replication nobypassrls;
+  with nologin nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls;
 grant usage on schema private, public to happy_mission_approval_rpc_owner;
 grant execute on function private.happy_current_authenticated_user_id()
   to happy_mission_approval_rpc_owner;
