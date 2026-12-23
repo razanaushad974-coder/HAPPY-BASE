@@ -35,6 +35,8 @@ assert.match(sql, /if v_attempt\.state='RECORDED' then[\s\S]*?return v_outbox;[\
   "Exact committed outcome readback must precede renewable-lease expiry rejection.");
 assert.match(sql, /if v_outbox\.status <> 'DISPATCHED' then return 'TERMINAL'; end if;/i,
   "Heartbeat must stop renewing an attempt after its outbox becomes terminal.");
+assert.match(sql, /if p_status is null\s+or p_status not in \('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED'\)/i,
+  "Attempt outcome RPC must reject SQL NULL status explicitly.");
 assert.match(sql, /private\.happy_require_worker_tenant_scope\([\s\S]*?'CONTROL'/i,
   "Every worker RPC must validate its authenticated tenant scope.");
 assert.doesNotMatch(sql, /grant execute on function private\.happy_worker_(?:claim|mark|heartbeat|record)_dispatch_attempt/i,
