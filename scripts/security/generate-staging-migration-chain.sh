@@ -10,6 +10,36 @@ cd "$repo_root"
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
 
+  # A checked-in migration chain is authoritative when every SQL file is
+  # represented by its checksum manifest. Bootstrap only missing CLI config;
+  # never regenerate or overwrite reviewed SQL.
+  if [[ -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 \
+        && -s supabase/migrations/20261208200000_0026_worker_dispatch_rpc_grants.sql ]]; then
+    expected_count="$(wc -l < docs/security/supabase-staging-migration-checksums.sha256 | tr -d ' ')"
+    if [[ "$existing_count" == "$expected_count" ]]; then
+      sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
+      if [[ ! -s supabase/config.toml ]]; then
+        config_tmp="$(mktemp -d)"
+        if ! (cd "$config_tmp" && supabase init); then
+          rm -rf "$config_tmp"
+          echo "Supabase CLI config bootstrap failed for checksum-verified migration chain." >&2
+          exit 2
+        fi
+        if [[ ! -s "$config_tmp/supabase/config.toml" ]]; then
+          rm -rf "$config_tmp"
+          echo "Supabase CLI did not create config.toml." >&2
+          exit 2
+        fi
+        mkdir -p supabase
+        cp "$config_tmp/supabase/config.toml" supabase/config.toml
+        rm -rf "$config_tmp"
+      fi
+      echo "Checksum-verified committed migration chain detected ($existing_count migrations); config present; SQL preserved."
+      exit 0
+    fi
+  fi
+
   if [[ -f supabase/config.toml && "$existing_count" == "27" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \
