@@ -26,6 +26,11 @@ function detectMode(input: string): CommandMode {
   ])) return "RESEARCH";
 
   if (hasAnyPhrase(text, [
+    "automate", "every day", "every week", "schedule", "automatic",
+    "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
+  ])) return "AUTOMATE";
+
+  if (hasAnyPhrase(text, [
     "create", "build", "make", "generate", "banao", "bana do", "banaye",
     "taiyar karo", "tayyar karo", "design karo", "website bana", "app bana",
   ])) return "CREATE";
@@ -34,11 +39,6 @@ function detectMode(input: string): CommandMode {
     "change", "update", "edit", "modify", "badlo", "badal do", "sudhar do",
     "theek karo", "update karo", "edit karo", "modify karo",
   ])) return "MODIFY";
-
-  if (hasAnyPhrase(text, [
-    "automate", "every day", "every week", "schedule", "automatic",
-    "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
-  ])) return "AUTOMATE";
 
   if (hasAnyPhrase(text, [
     "execute", "send", "publish", "delete", "chalao", "run karo", "bhejo",
