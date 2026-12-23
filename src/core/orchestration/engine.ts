@@ -1147,6 +1147,25 @@ contextSummary:
                         currentMission,
                     );
                 }
+
+                // MissionEngine treats FAILED/BLOCKED as terminal for new
+                // task starts. Stop this stale ready batch and the outer
+                // scheduler loop as soon as verification blocks the mission.
+                if (
+                    currentMission.status === "FAILED" ||
+                    currentMission.status === "BLOCKED" ||
+                    currentMission.status === "CANCELLED"
+                ) {
+                    break;
+                }
+            }
+
+            if (
+                currentMission.status === "FAILED" ||
+                currentMission.status === "BLOCKED" ||
+                currentMission.status === "CANCELLED"
+            ) {
+                break;
             }
         }
 
