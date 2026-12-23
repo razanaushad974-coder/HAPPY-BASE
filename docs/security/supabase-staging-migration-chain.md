@@ -36,6 +36,10 @@
 | 25 | `20261208190000_0025_worker_execution_capability_allowlist.sql` | `20261208_worker_execution_capability_allowlist_candidate.sql` |
 | 26 | `20261208200000_0026_worker_dispatch_rpc_grants.sql` | `direct exact-RPC role provisioning` |
 | 27 | `20261208210000_0027_authenticated_tenant_record_reads.sql` | `authenticated Workspace memory read RPCs` |
+| 28 | `20261209120000_0028_execution_request_membership_recheck.sql` | `re-check active tenant membership for authenticated execution requests` |
+| 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `restrict generic creation of system-owned tenant records` |
+| 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `protect system-owned records from generic mutation` |
+| 31 | `20261211101627_0031_worker_login_role.sql` | `dedicated staging worker LOGIN role, created NOLOGIN pending secret provisioning` |
 
 ## Explicit exclusions
 
