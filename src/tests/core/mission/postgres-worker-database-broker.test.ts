@@ -57,6 +57,16 @@ const session = {
           rows = [{ expires_at: "2026-11-22T00:06:00.000Z" }];
         } else if (sql.includes("happy_worker_append_dispatch_reconciliation_evidence(")) {
           rows = [{ evidence_id: "evidence-1" }];
+        } else if (sql.includes("happy_worker_claim_dispatch_attempt(")) {
+          rows = [{ status: "ACQUIRED", outbox_id: "outbox-1", attempt_id: "attempt-1", epoch: "3",
+            claim_token: "claim-token-1", owner_id: "worker-instance-1", expires_at: "2026-11-22T00:05:00.000Z" }];
+        } else if (sql.includes("happy_worker_mark_dispatch_provider_start_intent(")) {
+          rows = [{ status: "COMMITTED", outbox_id: "outbox-1", attempt_id: "attempt-1", epoch: "3",
+            claim_token: "claim-token-1", owner_id: "worker-instance-1", expires_at: "2026-11-22T00:05:00.000Z" }];
+        } else if (sql.includes("happy_worker_heartbeat_dispatch_attempt(")) {
+          rows = [{ status: "RECORDED" }];
+        } else if (sql.includes("happy_worker_record_dispatch_attempt_outcome(")) {
+          rows = [outboxRow];
         } else if (sql.includes("happy_worker_list_dispatch_reconciliation_evidence(")) {
           rows = [{
             evidence_id: "evidence-1", outbox_id: "outbox-1", idempotency_key: "idem-1",
@@ -147,6 +157,33 @@ async function run() {
   });
   assert(outcome.outboxId === "outbox-1", "recordDispatchOutcome must return the persisted outbox");
 
+  const attempt = await broker.claimDispatchAttempt({
+    tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+  });
+  assert(attempt.status === "ACQUIRED" && attempt.fence.attemptId === "attempt-1" &&
+    attempt.fence.epoch === 3 && attempt.fence.claimToken === "claim-token-1",
+    "claimDispatchAttempt must map a complete immutable attempt fence");
+
+  if (attempt.status !== "ACQUIRED") throw new Error("expected an acquired dispatch attempt");
+  const startIntent = await broker.markDispatchProviderStartIntent({
+    tenantScope, fence: attempt.fence, providerId: "provider-1",
+  });
+  assert(startIntent.status === "COMMITTED" && startIntent.fence.claimToken === attempt.fence.claimToken,
+    "provider start intent must return the exact committed fence");
+
+  const attemptHeartbeat = await broker.heartbeatDispatchAttempt({
+    tenantScope, fence: attempt.fence, leaseMilliseconds: 30_000,
+  });
+  assert(attemptHeartbeat.status === "RECORDED",
+    "dispatch attempt heartbeat must map the durable status");
+
+  const attemptOutcome = await broker.recordDispatchAttemptOutcome({
+    tenantScope, fence: attempt.fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+    fencingToken: 4, status: "AMBIGUOUS", outcome: { reason: "provider-timeout" },
+  });
+  assert(attemptOutcome.outboxId === "outbox-1",
+    "attempt outcome must return the transactionally updated outbox row");
+
   const evidenceId = await broker.appendReconciliationEvidence({
     tenantScope, outboxId: "outbox-1", evidenceId: "evidence-1",
     idempotencyKey: "idem-1", providerId: "provider-1",
@@ -168,7 +205,7 @@ async function run() {
   const emptyQueue = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(emptyQueue === null, "an empty dispatch queue must return null without fabricating work");
 
-  assert(transactionCount === 10 && calls.length === 10,
+  assert(transactionCount === 14 && calls.length === 14,
     "every fixed broker operation must execute in its own worker transaction");
   for (const call of calls) {
     const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
@@ -188,7 +225,7 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 10,
+  assert(rejected && transactionCount === 14,
     "invalid scope selectors must fail before opening a database transaction");
 
   const invalidRowSession = (row: unknown) => ({
