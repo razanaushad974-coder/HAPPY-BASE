@@ -10,15 +10,17 @@ cd "$repo_root"
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
 
-  # CI may checkout a reviewed migration chain without the generated CLI config.
-  # Verify the committed chain first, then create config only; never rewrite SQL.
-  if [[ ! -f supabase/config.toml \
-        && -f docs/security/supabase-staging-migration-chain.md \
-        && -f docs/security/supabase-staging-migration-checksums.sha256 \
-        && "$existing_count" -ge 1 ]]; then
+  # CI may checkout a reviewed migration chain without generated CLI config.
+  # Verify the existing files before creating config; never rewrite SQL.
+  if [[ ! -f supabase/config.toml && -f docs/security/supabase-staging-migration-chain.md && -f docs/security/supabase-staging-migration-checksums.sha256 && "$existing_count" -ge 1 ]]; then
+    echo "Verified migration chain found without Supabase config; bootstrapping config only."
     sha256sum -c docs/security/supabase-staging-migration-checksums.sha256
     config_tmp="$(mktemp -d)"
-    (cd "$config_tmp" && supabase init)
+    if ! (cd "$config_tmp" && supabase init); then
+      rm -rf "$config_tmp"
+      echo "Supabase CLI config bootstrap failed." >&2
+      exit 2
+    fi
     if [[ ! -s "$config_tmp/supabase/config.toml" ]]; then
       rm -rf "$config_tmp"
       echo "Supabase CLI did not create a config file." >&2
