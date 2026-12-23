@@ -28,6 +28,22 @@ async function main() {
   });
   assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
 
+  // Exercise the real timer-backed sleep: an abort during a long idle
+  // interval must wake the loop immediately rather than waiting for the timer.
+  const realSleepController = new AbortController();
+  const realSleepStartedAt = Date.now();
+  const realSleepResult = await runDurableWorkerLoop({
+    signal: realSleepController.signal,
+    idleDelayMilliseconds: 60_000,
+    runOne: async () => {
+      setTimeout(() => realSleepController.abort(), 10);
+      return { status: "NO_PENDING_DISPATCH" };
+    },
+  });
+  assert.equal(realSleepResult.status, "STOPPED");
+  if (realSleepResult.status === "STOPPED") assert.equal(realSleepResult.reason, "ABORTED");
+  assert.ok(Date.now() - realSleepStartedAt < 2_000, "abort must interrupt the real idle timer promptly");
+
   const backoffController = new AbortController();
   const backoffs: number[] = [];
   let failures = 0;
