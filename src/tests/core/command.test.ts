@@ -44,6 +44,31 @@ if (hinglishAutomate.command.mode !== "AUTOMATE") {
   throw new Error(`Hinglish AUTOMATE intent failed: ${hinglishAutomate.command.mode}`);
 }
 
+const devanagariCreate = parseCommand("Mere liye website बनाओ");
+if (devanagariCreate.command.mode !== "CREATE") {
+  throw new Error(`Devanagari CREATE intent failed: ${devanagariCreate.command.mode}`);
+}
+
+const devanagariResearch = parseCommand("Competitor को ढूंढो");
+if (devanagariResearch.command.mode !== "RESEARCH") {
+  throw new Error(`Devanagari RESEARCH intent failed: ${devanagariResearch.command.mode}`);
+}
+
+const devanagariModify = parseCommand("Is file ko ठीक करो");
+if (devanagariModify.command.mode !== "MODIFY") {
+  throw new Error(`Devanagari MODIFY intent failed: ${devanagariModify.command.mode}`);
+}
+
+const devanagariExecute = parseCommand("Report भेजो");
+if (devanagariExecute.command.mode !== "EXECUTE") {
+  throw new Error(`Devanagari EXECUTE intent failed: ${devanagariExecute.command.mode}`);
+}
+
+const devanagariAutomate = parseCommand("हर दिन report banao");
+if (devanagariAutomate.command.mode !== "AUTOMATE") {
+  throw new Error(`Devanagari AUTOMATE intent failed: ${devanagariAutomate.command.mode}`);
+}
+
 console.log("Command engine Hindi/Hinglish intent tests: PASS");
 console.log("Command engine test: PASS");
 console.log(result);
