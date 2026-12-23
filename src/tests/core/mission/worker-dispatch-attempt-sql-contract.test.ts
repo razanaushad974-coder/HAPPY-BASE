@@ -112,3 +112,39 @@ assert.match(sql, /unique \(organization_id, workspace_id, user_id, attempt_id\)
   "Attempt identifiers must be unique within their tenant scope.");
 assert.match(sql, /on delete restrict/i,
   "Dispatch attempt history must not cascade-delete with its outbox.");
+
+// Attempt fence expiry is immutable for the lifetime of one attempt. Heartbeats
+// may renew only lease_until; they must never rewrite the claim fence.
+const claimBody = rpcBody("happy_worker_claim_dispatch_attempt");
+const startBody = rpcBody("happy_worker_mark_dispatch_provider_start_intent");
+const heartbeatBody = rpcBody("happy_worker_heartbeat_dispatch_attempt");
+const outcomeBody = rpcBody("happy_worker_record_dispatch_attempt_outcome");
+
+assert.match(claimBody, /expires_at=clock_timestamp\(\)\+make_interval/i,
+  "A newly acquired or taken-over attempt must receive a database-generated immutable expiry fence.");
+assert.match(claimBody, /epoch=a\.epoch\+1[\s\S]*?claim_token=gen_random_uuid\(\)/i,
+  "An expired pre-start takeover must rotate both epoch and claim token.");
+assert.match(startBody, /set state='START_COMMITTED',provider_id=p_provider_id,updated_at=clock_timestamp\(\)/i,
+  "Provider-start intent must durably bind the provider ID before dispatch.");
+assert.doesNotMatch(heartbeatBody, /set[\s\S]{0,300}?expires_at\s*=/i,
+  "Attempt heartbeat must not mutate the immutable claim expiry fence.");
+assert.match(heartbeatBody, /set lease_until=clock_timestamp\(\)\+make_interval/i,
+  "Attempt heartbeat must renew only the renewable lease_until value.");
+assert.match(outcomeBody, /set state='RECORDED',outcome_status=p_status,updated_at=clock_timestamp\(\)/i,
+  "Outcome persistence must atomically mark the attempt recorded with its terminal status.");
+
+for (const rpc of [
+  "happy_worker_claim_dispatch_attempt",
+  "happy_worker_mark_dispatch_provider_start_intent",
+  "happy_worker_heartbeat_dispatch_attempt",
+  "happy_worker_record_dispatch_attempt_outcome",
+]) {
+  const revoke = new RegExp(
+    "revoke all on function private\\." + rpc +
+    "\\([\\s\\S]*?\\)\\s+from public,\\s*anon,\\s*authenticated,\\s*service_role",
+    "i",
+  );
+  assert.match(sql, revoke,
+    rpc + " must explicitly revoke execution from public, anon, authenticated and service_role.");
+}
+
