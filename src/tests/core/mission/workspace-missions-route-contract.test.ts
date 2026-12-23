@@ -20,6 +20,8 @@ const safeStep = (action: "UNDERSTAND" | "RESEARCH" | "TEST" | "VERIFY") => ({
 });
 assert.equal(requiresMissionApproval({ risk: "LOW", steps: [safeStep("RESEARCH")] }), false);
 assert.equal(requiresMissionApproval({ risk: "LOW", steps: [safeStep("VERIFY")] }), false);
+// TEST may invoke arbitrary code or external tooling; require explicit approval.
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [safeStep("TEST")] }), true);
 assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), action: "DELETE" }] }), true);
 assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), action: "DB_SELECT" }] }), true);
 assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), requiresApproval: true }] }), true);
