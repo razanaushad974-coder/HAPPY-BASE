@@ -46,6 +46,9 @@ assert.match(sql, /v_lease\.lease_id IS DISTINCT FROM p_lease_id[\s\S]*?v_lease\
   "Task lease fences must reject NULL lease identifiers, owners and fencing tokens.");
 assert.match(sql, /v_lease\.fencing_token IS DISTINCT FROM v_outbox\.fencing_token[\s\S]*?v_lease\.owner_id IS DISTINCT FROM p_owner_id/i,
   "Heartbeat must reject NULL task lease owners before extending an attempt lease.");
+assert.match(sql, /v_lease\.owner_id IS DISTINCT FROM p_owner_id[\s\S]*?if v_outbox\.status IS DISTINCT FROM 'DISPATCHED' then/i,
+  "Outcome recording must reject NULL task lease owners and NULL outbox status.");
+
 assert.match(sql, /private\.happy_require_worker_tenant_scope\([\s\S]*?'CONTROL'/i,
   "Every worker RPC must validate its authenticated tenant scope.");
 assert.doesNotMatch(sql, /grant execute on function private\.happy_worker_(?:claim|mark|heartbeat|record)_dispatch_attempt/i,
