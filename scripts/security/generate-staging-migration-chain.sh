@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 31-migration chain orders authenticated tenant bootstrap, execution-
+# The 33-migration chain orders authenticated tenant bootstrap, execution-
 # capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
