@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 
 const route = readFileSync("src/app/api/workspace/missions/route.ts", "utf8");
 const approvalPolicy = readFileSync("src/core/mission/approval-policy.ts", "utf8");
+const missionOrchestrator = readFileSync("src/core/mission/orchestrator.ts", "utf8");
+const supabaseAdapter = readFileSync("src/core/persistence/adapters/supabase-tenant-adapter.ts", "utf8");
+const atomicMissionMigration = readFileSync("supabase/migrations/20261223100000_0032_atomic_mission_graph_create.sql", "utf8");
 
 // A browser can tamper with the submitted plan. Only a small allowlist of
 // non-mutating steps may use the no-approval path, regardless of client flags.
@@ -50,6 +53,14 @@ assert.match(route, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.stat
 assert.match(route, /MISSION_CREATED_WAITING_APPROVAL/);
 assert.match(route, /NOT_YET_CONNECTED_FAIL_CLOSED/);
 assert.match(route, /ATOMIC_MISSION_PERSISTENCE_NOT_DEPLOYED/);
+assert.match(missionOrchestrator, /createMissionGraph/);
+assert.match(supabaseAdapter, /happy_create_mission_graph/);
+assert.match(atomicMissionMigration, /happy_create_mission_graph/);
+assert.match(atomicMissionMigration, /happy_lock_active_tenant_scope/);
+assert.match(atomicMissionMigration, /MISSION_GRAPH_CYCLE/);
+assert.match(atomicMissionMigration, /happy_tenant_scope_rpc_owner/);
+assert.match(atomicMissionMigration, /grant execute on function public\.happy_create_mission_graph/);
+
 assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 assert.doesNotMatch(route, /\.from\(["']happy_tenant_records/);
 
