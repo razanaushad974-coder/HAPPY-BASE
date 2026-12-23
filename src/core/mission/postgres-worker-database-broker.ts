@@ -443,6 +443,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       claimToken: fence.claimToken, ownerId: fence.ownerId, providerId: input.providerId,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{
         status: string;
@@ -484,6 +485,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       claimToken: fence.claimToken, ownerId: fence.ownerId,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     positiveInteger(input.leaseMilliseconds, "leaseMilliseconds");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{ status: string }>(
@@ -504,6 +506,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       leaseId: input.leaseId, ownerIdArg: input.ownerId,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     positiveInteger(input.fencingToken, "fencingToken");
     if (input.ownerId !== fence.ownerId || input.outcome === null ||
         typeof input.outcome !== "object" || Array.isArray(input.outcome)) {
@@ -646,6 +649,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       outboxId: fence.outboxId, recoveryToken: input.capability.token, providerId: input.providerId,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{
         intent_status: string; outbox_id: string; attempt_id: string | null;
@@ -688,6 +692,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       outboxId: fence.outboxId, recoveryToken: input.capability.token,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     if (!Number.isSafeInteger(input.leaseMilliseconds) || input.leaseMilliseconds < 5_000 || input.leaseMilliseconds > 300_000) {
       throw new TypeError("Invalid recovery heartbeat duration");
     }
@@ -710,6 +715,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       outboxId: fence.outboxId, recoveryToken: input.capability.token,
     })) nonEmpty(value, field);
     positiveInteger(fence.epoch, "epoch");
+    iso(fence.expiresAt, "expiresAt");
     if (!input.outcome || typeof input.outcome !== "object" || Array.isArray(input.outcome)) {
       throw new TypeError("Invalid recovered dispatch outcome");
     }
