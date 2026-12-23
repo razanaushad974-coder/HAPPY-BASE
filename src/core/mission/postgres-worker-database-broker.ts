@@ -512,11 +512,24 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         typeof input.outcome !== "object" || Array.isArray(input.outcome)) {
       throw new TypeError("Invalid dispatch attempt outcome binding");
     }
+    const outcomeStatus = enumValue(input.status, [
+      "ACKNOWLEDGED", "FAILED", "AMBIGUOUS", "RECONCILIATION_REQUIRED",
+    ] as const);
+    let serializedOutcome: string | undefined;
+    try {
+      serializedOutcome = JSON.stringify(input.outcome);
+    } catch {
+      throw new TypeError("Invalid dispatch attempt outcome JSON");
+    }
+    if (typeof serializedOutcome !== "string" || serializedOutcome.length > 1_000_000) {
+      throw new TypeError("Dispatch attempt outcome exceeds the JSON size limit");
+    }
+    const immutableOutcome = immutableJsonRecord(input.outcome);
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<OutboxRow>(
         "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
         [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId,
-          fence.expiresAt, input.leaseId, input.ownerId, input.fencingToken, input.status, input.outcome],
+          fence.expiresAt, input.leaseId, input.ownerId, input.fencingToken, outcomeStatus, immutableOutcome],
       );
       return mapOutbox(one(result.rows));
     });
