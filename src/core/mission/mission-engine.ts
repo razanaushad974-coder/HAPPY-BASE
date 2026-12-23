@@ -108,6 +108,10 @@ export class MissionEngine {
     const taskIdByStepId = new Map<string, string>(
       plan.steps.map((step, index) => [step.id, taskIds[index]] as const),
     );
+    // Older plans without declared edges retain the sequential fallback.
+    const hasDeclaredDependencies = plan.steps.some(
+      (step) => step.dependencies.length > 0,
+    );
 
     const tasks: MissionTask[] = plan.steps.map(
       (step, index) => ({
@@ -118,13 +122,17 @@ export class MissionEngine {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds: step.dependencies.map((dependencyId) => {
-          const dependencyTaskId = taskIdByStepId.get(dependencyId);
-          if (!dependencyTaskId) {
-            throw new Error(`Mission plan dependency could not be mapped: ${dependencyId}.`);
-          }
-          return dependencyTaskId;
-        }),
+        dependencyIds: hasDeclaredDependencies
+          ? step.dependencies.map((dependencyId) => {
+              const dependencyTaskId = taskIdByStepId.get(dependencyId);
+              if (!dependencyTaskId) {
+                throw new Error(`Mission plan dependency could not be mapped: ${dependencyId}.`);
+              }
+              return dependencyTaskId;
+            })
+          : index === 0
+            ? []
+            : [taskIds[index - 1]],
         dependentTaskIds: [],
         order: step.order,
         retryCount: 0,
