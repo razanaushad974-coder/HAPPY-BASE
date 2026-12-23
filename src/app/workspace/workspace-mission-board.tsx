@@ -84,7 +84,10 @@ export default function WorkspaceMissionBoard({
   }, [tenant]);
 
   useEffect(() => {
-    void refresh();
+    const handle = window.setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => window.clearTimeout(handle);
   }, [refresh, refreshKey]);
 
   return (
