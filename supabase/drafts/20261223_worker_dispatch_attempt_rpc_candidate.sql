@@ -294,6 +294,7 @@ begin
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
      and o.user_id=v_actor and o.outbox_id=p_outbox_id for update;
   if not found then return 'DENIED'; end if;
+  if v_outbox.status <> 'DISPATCHED' then return 'TERMINAL'; end if;
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
