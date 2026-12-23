@@ -96,6 +96,13 @@ export function assertSchedulerTenantSnapshotIntegrity(
     missionIds.add(mission.id);
   }
 
+  // Tenant-scoped task rows must belong to exactly one mission in this bounded snapshot.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
+  }
+
   const taskIds = new Set<string>();
   const tasksByMission = new Map<string, MissionTask[]>();
   for (const record of tasks) {
@@ -138,6 +145,10 @@ export function assertSchedulerTenantSnapshotIntegrity(
     const taskIdsForMission = new Set(missionTasks.map((task) => task.id));
     if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
+    }
+    const graphValidation = new TaskGraphEngine().validate(missionTasks);
+    if (!graphValidation.valid) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an invalid mission task graph: " + graphValidation.errors.join(" | "));
     }
   }
 }
