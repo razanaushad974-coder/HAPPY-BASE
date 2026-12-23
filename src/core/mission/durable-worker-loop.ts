@@ -7,6 +7,7 @@ export type DurableWorkerIteration =
   | ApprovedTaskEnqueueResult
   | { readonly status: "NO_READY_TASK" }
   | { readonly status: "NO_ELIGIBLE_AI_TASK" }
+  | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; readonly candidatesAttempted: number; readonly candidatesAvailable: number }
   | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" }
   | { readonly status: "SCHEDULER_SCAN_LIMIT_REACHED"; readonly missionsScanned: number; readonly tasksScanned: number };
