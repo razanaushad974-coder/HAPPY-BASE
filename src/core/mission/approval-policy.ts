@@ -6,7 +6,6 @@ import type { ExecutionPlan, PlanStepAction } from "../reasoning/types";
 const AUTO_EXECUTION_SAFE_ACTIONS = new Set<PlanStepAction>([
   "UNDERSTAND",
   "RESEARCH",
-  "TEST",
   "VERIFY",
 ]);
 
