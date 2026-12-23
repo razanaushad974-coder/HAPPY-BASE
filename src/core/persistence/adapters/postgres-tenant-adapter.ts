@@ -23,7 +23,8 @@ export interface PgQueryable {
 }
 
 export interface PgClientLike extends PgQueryable {
-  release(): void;
+  /** Passing an error destroys an unhealthy pooled connection instead of reusing it. */
+  release(error?: Error): void;
 }
 
 export interface PgPoolLike {
@@ -114,6 +115,7 @@ export class PgPoolTenantSessionProvider implements PostgresTenantSessionProvide
 
     const client = await this.pool.connect();
     let transactionOpen = false;
+    let releaseError: Error | undefined;
     try {
       await client.query("BEGIN");
       transactionOpen = true;
@@ -132,12 +134,15 @@ export class PgPoolTenantSessionProvider implements PostgresTenantSessionProvide
         try {
           await client.query("ROLLBACK");
         } catch {
-          // Preserve the original query/callback failure.
+          // A connection with an unconfirmed rollback must never return to the pool.
+          releaseError = error instanceof Error
+            ? error
+            : new Error("PostgreSQL rollback failed; discard this connection.");
         }
       }
       throw error;
     } finally {
-      client.release();
+      client.release(releaseError);
     }
   }
 }
