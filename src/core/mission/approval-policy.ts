@@ -1,4 +1,4 @@
-import type { ExecutionPlan, PlanStepAction } from "@/core/reasoning/types";
+import type { ExecutionPlan, PlanStepAction } from "../reasoning/types";
 
 // Only deterministic, non-mutating steps are eligible for the no-approval
 // path. The plan arrives from a browser and is therefore never trusted to
