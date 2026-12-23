@@ -58,7 +58,7 @@ async function main(): Promise<void> {
 
   await assert.rejects(
     adapter.createMissionGraph(scope, mission, []),
-    /INVALID_RECORD_DATA/,
+    (error: unknown) => error instanceof Error && "code" in error && error.code === "INVALID_RECORD_DATA",
   );
   assert.equal(calls.length, 1, "invalid graph must not reach the database");
 
