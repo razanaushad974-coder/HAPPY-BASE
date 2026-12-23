@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** 31-migration ordered source chain validated by isolated local replay. Hosted migration application is NOT verified: the staging SQL endpoint timed out during read-only connectivity checks. No hosted DDL, grants, or production changes are claimed. Reconcile the hosted migration ledger before any staging apply.
+**Status:** 32-migration ordered source chain validated by isolated local replay. Hosted migration application is NOT verified: the staging SQL endpoint timed out during read-only connectivity checks. No hosted DDL, grants, or production changes are claimed. Reconcile the hosted migration ledger before any staging apply.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
@@ -40,6 +40,7 @@
 | 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `restrict generic creation of system-owned tenant records` |
 | 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `protect system-owned records from generic mutation` |
 | 31 | `20261211101627_0031_worker_login_role.sql` | `dedicated staging worker LOGIN role, created NOLOGIN pending secret provisioning` |
+| 32 | `20261223100000_0032_atomic_mission_graph_create.sql` | `atomic tenant-scoped mission and task graph creation RPC` |
 
 ## Verification boundary
 
