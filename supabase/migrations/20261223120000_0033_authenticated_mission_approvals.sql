@@ -74,7 +74,6 @@ begin
       from public.happy_tenant_records r
      where r.organization_id = p_organization_id
        and r.workspace_id = p_workspace_id
-       and r.user_id = v_actor
        and r.entity_type = 'MISSION'
        and r.data->>'status' = 'WAITING_APPROVAL'
      order by r.created_at, r.record_id
@@ -152,7 +151,6 @@ begin
     from public.happy_tenant_records r
    where r.organization_id = p_organization_id
      and r.workspace_id = p_workspace_id
-     and r.user_id = v_actor
      and r.entity_type = 'MISSION'
      and r.record_id = p_mission_id
    for update;
@@ -180,7 +178,6 @@ begin
       from public.happy_tenant_records r
      where r.organization_id = p_organization_id
        and r.workspace_id = p_workspace_id
-       and r.user_id = v_actor
        and r.entity_type = 'TASK'
        and r.record_id = v_task_id
      for update;
@@ -200,7 +197,7 @@ begin
              updated_at = v_now
        where organization_id = p_organization_id
          and workspace_id = p_workspace_id
-         and user_id = v_actor
+         and user_id = v_task.user_id
          and entity_type = 'TASK'
          and record_id = v_task_id
          and version = v_task.version;
@@ -222,7 +219,7 @@ begin
          updated_at = v_now
    where organization_id = p_organization_id
      and workspace_id = p_workspace_id
-     and user_id = v_actor
+     and user_id = v_mission.user_id
      and entity_type = 'MISSION'
      and record_id = p_mission_id
      and version = p_expected_mission_version
