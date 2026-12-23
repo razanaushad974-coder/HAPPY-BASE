@@ -123,6 +123,20 @@ export async function runDurableWorkerLoop(
       continue;
     }
 
+    // Treat an invalid runtime payload as a bounded worker failure. The
+    // TypeScript contract cannot protect this process from malformed adapter
+    // implementations or untyped JavaScript integrations at runtime.
+    if (!result || typeof result !== "object" || typeof (result as { readonly status?: unknown }).status !== "string") {
+      consecutiveFailures += 1;
+      lastFailure = "WORKER_ITERATION_RESULT_INVALID";
+      if (consecutiveFailures >= maximumFailures) {
+        return { status: "STOPPED", reason: "FAILURE_LIMIT_REACHED", iterations, consecutiveFailures, lastFailure };
+      }
+      const delay = Math.min(maximumBackoff, initialBackoff * (2 ** (consecutiveFailures - 1)));
+      await sleep(delay, options.signal);
+      continue;
+    }
+
     if (result.status === "NOT_CONNECTED") {
       return { status: "STOPPED", reason: "IDENTITY_OR_DATABASE_NOT_CONNECTED", iterations, consecutiveFailures };
     }
