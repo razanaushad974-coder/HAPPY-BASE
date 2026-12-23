@@ -3,6 +3,7 @@ import { requiresMissionApproval } from "../../../core/mission/approval-policy";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync("src/app/api/workspace/missions/route.ts", "utf8");
+const approvalPolicy = readFileSync("src/core/mission/approval-policy.ts", "utf8");
 
 // A browser can tamper with the submitted plan. Only a small allowlist of
 // non-mutating steps may use the no-approval path, regardless of client flags.
@@ -40,7 +41,9 @@ assert.match(route, /UNSUPPORTED_MEDIA_TYPE/);
 assert.match(route, /INVALID_EXECUTION_PLAN/);
 assert.match(route, /requiresMissionApproval\(plan\)/);
 assert.match(route, /approval-policy/);
-assert.match(route, /plan\.risk !== "LOW"/);
+assert.match(approvalPolicy, /plan\.risk !== "LOW"/);
+assert.match(approvalPolicy, /AUTO_EXECUTION_SAFE_ACTIONS/);
+assert.match(approvalPolicy, /!AUTO_EXECUTION_SAFE_ACTIONS\.has\(step\.action\)/);
 assert.match(route, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
 assert.match(route, /MISSION_CREATED_WAITING_APPROVAL/);
 assert.match(route, /NOT_YET_CONNECTED_FAIL_CLOSED/);
