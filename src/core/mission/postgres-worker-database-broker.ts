@@ -486,11 +486,11 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     positiveInteger(fence.epoch, "epoch");
     positiveInteger(input.leaseMilliseconds, "leaseMilliseconds");
     return this.sessions.withTransaction(async (client) => {
-      const result = await client.query<{ heartbeat_status: string }>(
-        "select private.happy_worker_heartbeat_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as heartbeat_status",
+      const result = await client.query<{ status: string }>(
+        "select private.happy_worker_heartbeat_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as status",
         [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId, fence.expiresAt, input.leaseMilliseconds],
       );
-      const status = enumValue(one(result.rows).heartbeat_status, ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED", "RECONCILIATION_REQUIRED", "TERMINAL"] as const);
+      const status = enumValue(one(result.rows).status, ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED", "RECONCILIATION_REQUIRED", "TERMINAL"] as const);
       return { status };
     });
   }
