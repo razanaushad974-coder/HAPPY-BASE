@@ -64,14 +64,21 @@ jobs:
           supabase --version
           supabase config validate
 
-      - name: Start isolated local Supabase stack
-        run: supabase start
+      - name: Start isolated local Supabase stack (omit non-test services)
+        run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,analytics,realtime
 
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
 
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
+
+      - name: Parse and apply dispatch-attempt SQL candidate on disposable local PostgreSQL
+        run: |
+          DB_CONTAINER="$(docker ps --filter 'name=supabase_db_' --format '{{.Names}}' | head -n 1)"
+          test -n "$DB_CONTAINER"
+          docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \\
+            < supabase/drafts/20261223_worker_dispatch_attempt_rpc_candidate.sql
 
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
