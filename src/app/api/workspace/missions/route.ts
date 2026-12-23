@@ -9,6 +9,7 @@ import { SupabaseTenantPersistenceAdapter } from "@/core/persistence/adapters/su
 import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import type { Mission, MissionTask } from "@/core/mission/types";
 import { TaskGraphEngine } from "@/core/mission/task-graph";
+import { requiresMissionApproval } from "@/core/mission/approval-policy";
 import {
   resolveSupabaseRequestTenantContext,
   type RequestScopedSupabaseClient,
@@ -187,17 +188,6 @@ const ALLOWED_ACTIONS = new Set<PlanStepAction>([
   "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
 ]);
 const ALLOWED_RISKS = new Set<PlanRisk>(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
-const APPROVAL_REQUIRED_ACTIONS = new Set<PlanStepAction>([
-  "POST", "PUT", "PATCH", "DELETE", "DEPLOY", "PUBLISH", "CONTROL",
-  "DB_INSERT", "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
-]);
-// Client-submitted plans are untrusted: until a server-signed plan envelope is
-// available, only non-mutating reasoning/validation steps may run without an
-// explicit founder approval. A browser can alter risk and requiresApproval.
-const AUTO_EXECUTION_SAFE_ACTIONS = new Set<PlanStepAction>([
-  "UNDERSTAND", "RESEARCH", "TEST", "VERIFY",
-]);
-
 function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
@@ -331,12 +321,7 @@ export async function POST(request: NextRequest) {
       workspaceId: tenant.context.workspaceId,
       userId: tenant.context.actor.userId,
     };
-    const requiresApproval = plan.risk !== "LOW" || plan.steps.some((step) =>
-      step.requiresApproval ||
-      step.risk !== "LOW" ||
-      APPROVAL_REQUIRED_ACTIONS.has(step.action) ||
-      !AUTO_EXECUTION_SAFE_ACTIONS.has(step.action)
-    );
+    const requiresApproval = requiresMissionApproval(plan);
     const safePlan: ExecutionPlan = {
       ...plan,
       status: requiresApproval ? "WAITING_APPROVAL" : plan.status,
