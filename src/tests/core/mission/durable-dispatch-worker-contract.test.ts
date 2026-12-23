@@ -1159,6 +1159,34 @@ async function run(): Promise<void> {
     malformedIntent.reason === "START_INTENT_RESULT_INVALID" && malformedIntentProviderCalls === 0,
   "malformed start-intent RPC result must fail closed before provider execution");
 
+  let expiredFenceProviderCalls = 0;
+  const expiringFence = {
+    outboxId: "outbox-expiring-fence", attemptId: "attempt-expiring-fence", epoch: 1,
+    claimToken: "claim-token-expiring", ownerId: "worker-instance-42",
+    expiresAt: new Date(Date.now() + 40).toISOString(),
+  };
+  const expiredDuringIntent = await runDispatchAttemptBehindStartBarrier({
+    broker: {
+      async claim() { return { status: "ACQUIRED" as const, fence: expiringFence }; },
+      async markProviderStartIntent() {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return { status: "COMMITTED" as const, fence: expiringFence };
+      },
+      async recordOutcome() { throw new Error("must not record when fence expired before provider start"); },
+    },
+    outboxId: expiringFence.outboxId,
+    ownerId: expiringFence.ownerId,
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "durable-provider",
+      async dispatch() { expiredFenceProviderCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; },
+    },
+  });
+  assert(expiredDuringIntent.status === "START_BARRIER_NOT_COMMITTED" &&
+    expiredDuringIntent.reason === "ATTEMPT_FENCE_EXPIRED_BEFORE_PROVIDER_START" &&
+    expiredFenceProviderCalls === 0,
+  "attempt fence expiring during start-intent RPC must block provider side effect");
+
   console.log("Durable dispatch worker contract tests: PASS");
 }
 
