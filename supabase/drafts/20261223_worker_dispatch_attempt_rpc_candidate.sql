@@ -101,7 +101,7 @@ begin
      and o.user_id=v_actor and o.outbox_id=p_outbox_id
    for update;
   if not found then raise exception 'OUTBOX_NOT_FOUND' using errcode = 'P0002'; end if;
-  if v_outbox.status <> 'DISPATCHED' then
+  if v_outbox.status IS DISTINCT FROM 'DISPATCHED' then
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
@@ -211,7 +211,7 @@ begin
   select * into v_outbox from public.happy_execution_dispatch_outbox o
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
      and o.user_id=v_actor and o.outbox_id=p_outbox_id for update;
-  if not found or v_outbox.status <> 'DISPATCHED' then
+  if not found or v_outbox.status IS DISTINCT FROM 'DISPATCHED' then
     return query select 'RECONCILIATION_ONLY',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
@@ -294,7 +294,7 @@ begin
    where o.organization_id=p_organization_id and o.workspace_id=p_workspace_id
      and o.user_id=v_actor and o.outbox_id=p_outbox_id for update;
   if not found then return 'DENIED'; end if;
-  if v_outbox.status <> 'DISPATCHED' then return 'TERMINAL'; end if;
+  if v_outbox.status IS DISTINCT FROM 'DISPATCHED' then return 'TERMINAL'; end if;
   select * into v_attempt from private.happy_dispatch_attempts a
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id for update;
@@ -382,7 +382,7 @@ begin
     -- renewable lease expires. This cannot start or replay provider work.
     -- A retry is idempotent only when status and persisted JSONB are identical.
     if v_attempt.outcome_status=p_status
-       and v_outbox.status=p_status
+       and v_outbox.status IS NOT DISTINCT FROM p_status
        and v_outbox.outcome=p_outcome then
       return v_outbox;
     end if;
