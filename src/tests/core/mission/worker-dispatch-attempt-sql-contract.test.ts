@@ -39,8 +39,8 @@ assert.match(sql, /if p_status is null\s+or p_status not in \('ACKNOWLEDGED','AM
   "Attempt outcome RPC must reject SQL NULL status explicitly.");
 assert.match(sql, /v_attempt\.attempt_id IS DISTINCT FROM p_attempt_id[\s\S]*?v_attempt\.epoch IS DISTINCT FROM p_epoch[\s\S]*?v_attempt\.claim_token IS DISTINCT FROM p_claim_token/i,
   "Dispatch attempt fences must use NULL-safe comparisons so missing fence fields cannot bypass validation.");
-assert.match(sql, /v_lease\.lease_id IS DISTINCT FROM p_lease_id[\s\S]*?v_lease\.fencing_token IS DISTINCT FROM p_fencing_token/i,
-  "Task lease fences must reject NULL lease identifiers and fencing tokens.");
+assert.match(sql, /v_lease\.lease_id IS DISTINCT FROM p_lease_id[\s\S]*?v_lease\.owner_id IS DISTINCT FROM p_owner_id[\s\S]*?v_lease\.fencing_token IS DISTINCT FROM p_fencing_token/i,
+  "Task lease fences must reject NULL lease identifiers, owners and fencing tokens.");
 assert.match(sql, /private\.happy_require_worker_tenant_scope\([\s\S]*?'CONTROL'/i,
   "Every worker RPC must validate its authenticated tenant scope.");
 assert.doesNotMatch(sql, /grant execute on function private\.happy_worker_(?:claim|mark|heartbeat|record)_dispatch_attempt/i,
