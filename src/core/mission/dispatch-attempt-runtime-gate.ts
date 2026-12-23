@@ -178,6 +178,13 @@ export async function runDispatchAttemptBehindStartBarrier(input: {
     };
   }
 
+  // The lease may expire while the start-intent RPC is in flight. Re-check
+  // immediately before the external side effect; a committed intent alone does
+  // not authorize execution under an expired fence.
+  if (Date.parse(claim.fence.expiresAt) <= Date.now()) {
+    return { status: "START_BARRIER_NOT_COMMITTED", reason: "ATTEMPT_FENCE_EXPIRED_BEFORE_PROVIDER_START" };
+  }
+
   let outcome: DispatchAttemptOutcome;
   try {
     const observation: unknown = await input.provider.dispatch();
