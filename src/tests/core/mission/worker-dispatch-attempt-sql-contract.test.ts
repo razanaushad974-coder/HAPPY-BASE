@@ -33,6 +33,8 @@ assert.match(sql, /v_attempt\.outcome_status=p_status[\s\S]*?v_outbox\.status=p_
 assert.match(sql, /raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT'/i);
 assert.match(sql, /if v_attempt\.state='RECORDED' then[\s\S]*?return v_outbox;[\s\S]*?raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT'/i,
   "Exact committed outcome readback must precede renewable-lease expiry rejection.");
+assert.match(sql, /if v_outbox\.status <> 'DISPATCHED' then return 'TERMINAL'; end if;/i,
+  "Heartbeat must stop renewing an attempt after its outbox becomes terminal.");
 assert.match(sql, /private\.happy_require_worker_tenant_scope\([\s\S]*?'CONTROL'/i,
   "Every worker RPC must validate its authenticated tenant scope.");
 assert.doesNotMatch(sql, /grant execute on function private\.happy_worker_(?:claim|mark|heartbeat|record)_dispatch_attempt/i,
