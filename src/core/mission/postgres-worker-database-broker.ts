@@ -406,6 +406,21 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
   }
 
 
+  private validateDispatchAttemptFence(fence: DispatchAttemptFence): void {
+    if (!fence || typeof fence !== "object") {
+      throw new TypeError("Invalid dispatch attempt fence");
+    }
+    nonEmpty(fence.outboxId, "fence.outboxId");
+    nonEmpty(fence.attemptId, "fence.attemptId");
+    positiveInteger(fence.epoch, "fence.epoch");
+    nonEmpty(fence.claimToken, "fence.claimToken");
+    nonEmpty(fence.ownerId, "fence.ownerId");
+    const normalizedExpiry = iso(fence.expiresAt, "fence.expiresAt");
+    if (normalizedExpiry !== fence.expiresAt) {
+      throw new TypeError("Invalid dispatch attempt fence expiry");
+    }
+  }
+
   private mapDispatchAttemptFence(row: DispatchAttemptRpcRow): DispatchAttemptFence {
     if (typeof row.outbox_id !== "string" || typeof row.attempt_id !== "string" ||
         typeof row.claim_token !== "string" || typeof row.owner_id !== "string" ||
