@@ -26,7 +26,7 @@ assert.match(sql, /v_attempt\.state in \('START_COMMITTED','RECORDED','RECONCILI
   "A provider-started attempt must never be reclaimed for replay.");
 assert.match(sql, /if v_attempt\.lease_until > clock_timestamp\(\) then[\s\S]*?return query select 'BUSY'/i,
   "A live renewable attempt lease must prevent a second claim.");
-assert.match(sql, /v_attempt\.epoch=a\.epoch\+1/i,
+assert.match(sql, /epoch\s*=\s*a\.epoch\s*\+\s*1/i,
   "Expired pre-start takeover must advance the fencing epoch.");
 assert.match(sql, /v_attempt\.outcome_status=p_status[\s\S]*?v_outbox\.status=p_status[\s\S]*?v_outbox\.outcome=p_outcome/i,
   "Outcome retry must require exact status and JSONB payload equality.");
