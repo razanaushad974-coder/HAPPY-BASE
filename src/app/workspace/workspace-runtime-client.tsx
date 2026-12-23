@@ -175,7 +175,10 @@ export default function WorkspaceRuntimeClient() {
   return (
     <>
       <TenantContextSelector onVerified={setTenant}/>
-      <MemoryPanel tenant={tenant}/>
+      <MemoryPanel
+        key={tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "unverified"}
+        tenant={tenant}
+      />
     </>
   );
 }
