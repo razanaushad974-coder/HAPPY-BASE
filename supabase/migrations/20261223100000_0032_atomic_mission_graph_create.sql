@@ -113,8 +113,10 @@ begin
 end;
 $mission_graph$;
 
+grant create on schema public to happy_tenant_scope_rpc_owner;
 alter function public.happy_create_mission_graph(uuid, uuid, jsonb, jsonb)
   owner to happy_tenant_scope_rpc_owner;
+revoke create on schema public from happy_tenant_scope_rpc_owner;
 
 revoke all on function public.happy_create_mission_graph(uuid, uuid, jsonb, jsonb)
   from public, anon, service_role;
