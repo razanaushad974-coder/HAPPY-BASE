@@ -351,7 +351,8 @@ begin
   v_actor:=private.happy_require_worker_tenant_scope(
     p_worker_principal_id,p_organization_id,p_workspace_id,p_user_id,'CONTROL'
   );
-  if p_status not in ('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED')
+  if p_status is null
+     or p_status not in ('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED')
      or p_outcome is null or jsonb_typeof(p_outcome) is distinct from 'object' then
     raise exception 'INVALID_DISPATCH_ATTEMPT_OUTCOME' using errcode='22023';
   end if;
