@@ -96,7 +96,7 @@ async function verifyDispatchAttemptStatusMapping() {
     claimToken: "claim-token-1", ownerId: "worker-instance-1",
     expiresAt: "2026-11-22T00:05:00.000Z",
   };
-  const brokerFor = (rpc: string, status: string) => new PostgresWorkerDatabaseBroker({
+  const brokerFor = (status: string) => new PostgresWorkerDatabaseBroker({
     async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
       const client: PgQueryable = {
         async query<Row>() {
@@ -107,19 +107,19 @@ async function verifyDispatchAttemptStatusMapping() {
     },
   });
   for (const status of ["BUSY", "RECONCILIATION_ONLY", "DENIED"] as const) {
-    const result = await brokerFor("claim", status).claimDispatchAttempt({
+    const result = await brokerFor(status).claimDispatchAttempt({
       tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
     });
     assert(result.status === status, `claimDispatchAttempt must preserve ${status}`);
   }
   for (const status of ["ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const) {
-    const result = await brokerFor("start", status).markDispatchProviderStartIntent({
+    const result = await brokerFor(status).markDispatchProviderStartIntent({
       tenantScope, fence, providerId: "provider-1",
     });
     assert(result.status === status, `markDispatchProviderStartIntent must preserve ${status}`);
   }
   for (const status of ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED", "RECONCILIATION_REQUIRED", "TERMINAL"] as const) {
-    const result = await brokerFor("heartbeat", status).heartbeatDispatchAttempt({
+    const result = await brokerFor(status).heartbeatDispatchAttempt({
       tenantScope, fence, leaseMilliseconds: 30_000,
     });
     assert(result.status === status, `heartbeatDispatchAttempt must preserve ${status}`);
