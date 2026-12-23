@@ -406,7 +406,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     positiveInteger(input.leaseMilliseconds, "leaseMilliseconds");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{
-        claim_status: string;
+        status: string;
         outbox_id: string;
         attempt_id: string | null;
         epoch: number | string | null;
@@ -418,7 +418,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         [...scope, input.outboxId, input.ownerId, input.leaseMilliseconds],
       );
       const row = one(result.rows);
-      const status = enumValue(row.claim_status, ["ACQUIRED", "BUSY", "RECONCILIATION_ONLY", "DENIED"] as const);
+      const status = enumValue(row.status, ["ACQUIRED", "BUSY", "RECONCILIATION_ONLY", "DENIED"] as const);
       if (status !== "ACQUIRED") return { status };
       if (!row.attempt_id || !row.claim_token || !row.owner_id || !row.expires_at || row.outbox_id !== input.outboxId) {
         throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
@@ -445,7 +445,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     positiveInteger(fence.epoch, "epoch");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{
-        intent_status: string;
+        status: string;
         outbox_id: string;
         attempt_id: string | null;
         epoch: number | string | null;
@@ -453,11 +453,11 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
         owner_id: string | null;
         expires_at: string | Date | null;
       }>(
-        "select * from private.happy_worker_mark_dispatch_provider_start_intent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId, input.providerId],
+        "select * from private.happy_worker_mark_dispatch_provider_start_intent($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId, fence.expiresAt, input.providerId],
       );
       const row = one(result.rows);
-      const status = enumValue(row.intent_status, ["COMMITTED", "ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const);
+      const status = enumValue(row.status, ["COMMITTED", "ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const);
       if (status !== "COMMITTED") return { status };
       if (!row.attempt_id || !row.claim_token || !row.owner_id || !row.expires_at || row.outbox_id !== fence.outboxId) {
         throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
@@ -487,8 +487,8 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     positiveInteger(input.leaseMilliseconds, "leaseMilliseconds");
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<{ heartbeat_status: string }>(
-        "select private.happy_worker_heartbeat_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as heartbeat_status",
-        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId, input.leaseMilliseconds],
+        "select private.happy_worker_heartbeat_dispatch_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as heartbeat_status",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId, fence.expiresAt, input.leaseMilliseconds],
       );
       const status = enumValue(one(result.rows).heartbeat_status, ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED"] as const);
       return { status };
@@ -511,9 +511,9 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
     }
     return this.sessions.withTransaction(async (client) => {
       const result = await client.query<OutboxRow>(
-        "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-        [...scope, fence.outboxId, input.leaseId, input.ownerId, input.fencingToken,
-          fence.attemptId, fence.epoch, fence.claimToken, input.status, input.outcome],
+        "select * from private.happy_worker_record_dispatch_attempt_outcome($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+        [...scope, fence.outboxId, fence.attemptId, fence.epoch, fence.claimToken, fence.ownerId,
+          fence.expiresAt, input.leaseId, input.ownerId, input.fencingToken, input.status, input.outcome],
       );
       return mapOutbox(one(result.rows));
     });
