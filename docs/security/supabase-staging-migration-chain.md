@@ -1,6 +1,6 @@
 # HAPPY Supabase staging migration chain
 
-**Status:** 27-migration ordered source chain for isolated local replay. Migrations 0023–0027 have been applied to the explicitly authorized isolated staging project; no production apply. Hosted migration-ledger version reconciliation is still required before using `supabase db push` against staging.
+**Status:** 31-migration ordered source chain validated by isolated local replay. Hosted migration application is NOT verified: the staging SQL endpoint timed out during read-only connectivity checks. No hosted DDL, grants, or production changes are claimed. Reconcile the hosted migration ledger before any staging apply.
 **Generator:** Supabase CLI `supabase init` and `supabase migration new`.
 **PostgreSQL target:** local Supabase stack, PostgreSQL 17.
 
@@ -40,6 +40,12 @@
 | 29 | `20261210100000_0029_restrict_generic_system_record_creation.sql` | `restrict generic creation of system-owned tenant records` |
 | 30 | `20261210110000_0030_protect_system_records_from_generic_mutation.sql` | `protect system-owned records from generic mutation` |
 | 31 | `20261211101627_0031_worker_login_role.sql` | `dedicated staging worker LOGIN role, created NOLOGIN pending secret provisioning` |
+
+## Verification boundary
+
+- Local isolated PostgreSQL 17 migration replay is covered by the PR workflow; this proves migration syntax/order in the disposable test database only.
+- Hosted Supabase project connectivity, applied migration versions, grants, and the dedicated worker LOGIN principal have not been verified. Do not infer hosted state from local replay.
+- Production has not been migrated or modified.
 
 ## Explicit exclusions
 
