@@ -44,10 +44,12 @@ export default function WorkspaceCommandCenter({
   tenant,
   activeMissionId,
   activeTaskId,
+  onMissionCreated,
 }: {
   tenant: VerifiedTenant | null;
   activeMissionId: string | null;
   activeTaskId: string | null;
+  onMissionCreated: () => void;
 }) {
   const [command, setCommand] = useState("");
   const [planResult, setPlanResult] = useState<CommandResponse | null>(null);
@@ -138,6 +140,7 @@ export default function WorkspaceCommandCenter({
       setPlanTenantKey(null);
       setPlanActiveContextKey(null);
       setCommand("");
+      onMissionCreated();
     } catch (cause) {
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not save this mission.");
