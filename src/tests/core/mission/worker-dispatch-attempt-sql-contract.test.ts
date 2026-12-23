@@ -13,9 +13,9 @@ for (const rpc of [
   "happy_worker_record_dispatch_attempt_outcome",
 ]) {
   assert.match(sql, new RegExp("create or replace function private\\." + rpc + "\\(", "i"),
-    \`Candidate must define \${rpc}.\`);
+    "Candidate must define " + rpc + ".");
   assert.match(sql, new RegExp("revoke all on function private\\." + rpc + "\\(", "i"),
-    \`Candidate must withhold direct EXECUTE grants for \${rpc}.\`);
+    "Candidate must withhold direct EXECUTE grants for " + rpc + ".");
 }
 
 assert.match(sql, /create table if not exists private\.happy_dispatch_attempts/i);
