@@ -20,6 +20,7 @@ create table if not exists private.happy_dispatch_attempts (
   claim_token uuid not null,
   owner_id text not null check (length(btrim(owner_id)) > 0),
   expires_at timestamptz not null,
+  lease_until timestamptz not null,
   provider_id text,
   state text not null check (state in ('CLAIMED','START_COMMITTED','RECORDED','RECONCILIATION_ONLY')),
   outcome_status text check (outcome_status in ('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED')),
@@ -116,7 +117,7 @@ begin
         null::uuid,null::text,null::timestamptz;
       return;
     end if;
-    if v_attempt.expires_at > clock_timestamp() then
+    if v_attempt.lease_until > clock_timestamp() then
       return query select 'BUSY',null::uuid,null::uuid,null::bigint,
         null::uuid,null::text,null::timestamptz;
       return;
@@ -125,6 +126,7 @@ begin
        set attempt_id=gen_random_uuid(), epoch=a.epoch+1, claim_token=gen_random_uuid(),
            owner_id=p_owner_id,
            expires_at=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
+           lease_until=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
            provider_id=null,state='CLAIMED',outcome_status=null,updated_at=clock_timestamp()
      where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
        and a.user_id=v_actor and a.outbox_id=p_outbox_id
@@ -132,11 +134,11 @@ begin
   else
     insert into private.happy_dispatch_attempts(
       organization_id,workspace_id,user_id,outbox_id,attempt_id,epoch,claim_token,
-      owner_id,expires_at,state
+      owner_id,expires_at,lease_until,state
     ) values (
       p_organization_id,p_workspace_id,v_actor,p_outbox_id,gen_random_uuid(),1,gen_random_uuid(),
       p_owner_id,clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
-      'CLAIMED'
+      clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),'CLAIMED'
     ) returning * into v_attempt;
   end if;
 
@@ -198,7 +200,7 @@ begin
     return query select 'STALE',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
-  if v_attempt.expires_at<=clock_timestamp() then
+  if v_attempt.lease_until<=clock_timestamp() then
     return query select 'EXPIRED',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
@@ -271,7 +273,7 @@ begin
      or v_lease.fencing_token<>v_outbox.fencing_token or v_lease.owner_id<>p_owner_id
      or v_lease.expires_at<=clock_timestamp() then return 'CONFLICT'; end if;
   update private.happy_dispatch_attempts a
-     set expires_at=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
+     set lease_until=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
          updated_at=clock_timestamp()
    where a.organization_id=p_organization_id and a.workspace_id=p_workspace_id
      and a.user_id=v_actor and a.outbox_id=p_outbox_id;
