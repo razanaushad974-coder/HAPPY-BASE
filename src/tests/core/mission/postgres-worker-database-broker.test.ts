@@ -125,6 +125,50 @@ async function verifyDispatchAttemptStatusMapping() {
     assert(result.status === status, `heartbeatDispatchAttempt must preserve ${status}`);
   }
 }
+\n
+async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const validFence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  let transactions = 0;
+  const broker = new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      transactions += 1;
+      const client: PgQueryable = {
+        async query<Row>() { return { rows: [] as Row[], rowCount: 0 }; },
+      };
+      return operation(client);
+    },
+  });
+  const invalidFences = [
+    { ...validFence, epoch: 0 },
+    { ...validFence, claimToken: " " },
+    { ...validFence, expiresAt: "not-a-date" },
+  ];
+  for (const fence of invalidFences) {
+    for (const invoke of [
+      () => broker.markDispatchProviderStartIntent({ tenantScope, fence, providerId: "provider-1" }),
+      () => broker.heartbeatDispatchAttempt({ tenantScope, fence, leaseMilliseconds: 30_000 }),
+      () => broker.recordDispatchAttemptOutcome({
+        tenantScope, fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+        fencingToken: 4, status: "AMBIGUOUS", outcome: { reason: "test" },
+      }),
+    ]) {
+      let rejected = false;
+      try { await invoke(); } catch { rejected = true; }
+      assert(rejected, "invalid attempt fences must be rejected");
+    }
+  }
+  assert(transactions === 0, "invalid attempt fences must fail before opening a database transaction");
+}
 \nasync function run() {
   const broker = new PostgresWorkerDatabaseBroker(session);
   const tenantScope = {
@@ -335,7 +379,7 @@ async function verifyDispatchAttemptStatusMapping() {
     assert(malformedDenied, `Malformed database ${label} must fail closed.`);
   }
 
-  await verifyDispatchAttemptStatusMapping();\n  console.log("PostgreSQL worker database broker contract: PASS");
+  await verifyDispatchAttemptStatusMapping();\n  await verifyInvalidDispatchAttemptFencesFailBeforeTransaction();\n  console.log("PostgreSQL worker database broker contract: PASS");
 }
 
 void run();
