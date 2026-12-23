@@ -43,4 +43,16 @@ assert.match(route, /INVALID_MISSION_APPROVAL/);
 assert.match(route, /expectedMissionVersion/);
 assert.doesNotMatch(route, /body\.role|body\.userId|body\.approverId|service_role/i);
 
+
+const approvalUi = readFileSync("src/app/workspace/workspace-mission-approvals.tsx", "utf8");
+const missionBoard = readFileSync("src/app/workspace/workspace-mission-board.tsx", "utf8");
+assert.match(missionBoard, /WorkspaceMissionApprovals tenant=\{tenant\}/);
+assert.match(approvalUi, /view: "approvals"/);
+assert.match(approvalUi, /expectedMissionVersion: item\.missionVersion/);
+assert.match(approvalUi, /decision === "APPROVED"/);
+assert.match(approvalUi, /MISSION_APPROVAL_INBOX_FAILED/);
+assert.match(approvalUi, /MISSION_APPROVAL_DECISION_FAILED/);
+assert.match(approvalUi, /Decisions are submitted to the authenticated server route/);
+assert.doesNotMatch(approvalUi, /SUPABASE_SERVICE_ROLE_KEY|service_role|localStorage/);
+
 console.log("Authenticated workspace mission route contract: PASS");
