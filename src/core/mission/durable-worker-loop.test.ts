@@ -85,6 +85,21 @@ async function main() {
   }
   assert.deepEqual(recoveryBackoffs, [50], "recovery discovery failures must use bounded exponential backoff");
 
+  const malformedController = new AbortController();
+  const malformed = await runDurableWorkerLoop({
+    signal: malformedController.signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => null as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof runDurableWorkerLoop>[0]["runOne"]>>>,
+    sleep: async () => { throw new Error("failure limit must stop before backoff"); },
+  });
+  assert.deepEqual(malformed, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "malformed runtime adapter results must fail closed instead of crashing the worker process");
+
   const reconciliationController = new AbortController();
   let reconciliationPolls = 0;
   const reconciliation = await runDurableWorkerLoop({
