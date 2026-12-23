@@ -341,8 +341,27 @@ grant execute on function public.decide_authenticated_mission_approval(uuid,uuid
   to authenticated;
 
 do $assert$
+declare
+  v_role record;
+  v_list_owner text;
+  v_decide_owner text;
 begin
-  if not has_function_privilege('authenticated',
+  select rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls
+    into v_role from pg_catalog.pg_roles where rolname='happy_mission_approval_rpc_owner';
+  select pg_catalog.pg_get_userbyid(proowner) into v_list_owner
+    from pg_catalog.pg_proc
+   where oid='public.list_authenticated_mission_approvals(uuid,uuid,integer)'::regprocedure;
+  select pg_catalog.pg_get_userbyid(proowner) into v_decide_owner
+    from pg_catalog.pg_proc
+   where oid='public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)'::regprocedure;
+
+  if v_role is null
+     or v_role.rolcanlogin or v_role.rolsuper or v_role.rolcreatedb
+     or v_role.rolcreaterole or v_role.rolinherit or v_role.rolreplication
+     or v_role.rolbypassrls
+     or v_list_owner <> 'happy_mission_approval_rpc_owner'
+     or v_decide_owner <> 'happy_mission_approval_rpc_owner'
+     or not has_function_privilege('authenticated',
        'public.list_authenticated_mission_approvals(uuid,uuid,integer)','EXECUTE')
      or not has_function_privilege('authenticated',
        'public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)','EXECUTE')
@@ -351,8 +370,13 @@ begin
      or has_function_privilege('service_role',
        'public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)','EXECUTE')
      or has_table_privilege('authenticated','public.happy_tenant_records','INSERT')
-     or has_table_privilege('authenticated','public.happy_tenant_records','UPDATE') then
-    raise exception 'Mission approval RPC privilege boundary mismatch';
+     or has_table_privilege('authenticated','public.happy_tenant_records','UPDATE')
+     or has_column_privilege('happy_mission_approval_rpc_owner','public.happy_tenant_records','user_id','UPDATE')
+     or has_column_privilege('happy_mission_approval_rpc_owner','public.happy_tenant_records','organization_id','UPDATE')
+     or has_column_privilege('happy_mission_approval_rpc_owner','public.happy_tenant_records','workspace_id','UPDATE')
+     or has_table_privilege('happy_mission_approval_rpc_owner','private.organization_memberships','UPDATE')
+     or has_table_privilege('happy_mission_approval_rpc_owner','private.workspace_memberships','UPDATE') then
+    raise exception 'Mission approval RPC owner/privilege boundary mismatch';
   end if;
 end
 $assert$;
