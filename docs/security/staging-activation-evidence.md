@@ -20,10 +20,13 @@ This section records the latest checks available on 2026-12-23. Older dated sect
 ## Source validation
 
 - Integration branch: `integration/durable-worker-fenced-runtime`.
-- PR: [#63](https://github.com/razanaushad974-coder/HAPPY-BASE/pull/63).
-- Latest source commit at this snapshot: `6e424b90626cadeb4c42b181d6c52d477e33089f`.
-- HAPPY CI, AWS worker container validation, and isolated Supabase PostgreSQL 17 migration replay were queued/running when this snapshot was written. No result is claimed here; use the commit's GitHub Actions run records for final conclusions.
-- Local isolated PostgreSQL replay is not hosted staging deployment. Container validation is not ECS activation. Vercel build-rate-limit failures are not source test results.
+- PR: [#63](https://github.com/razanaushad974-coder/HAPPY-BASE/pull/63), still Draft/open/unmerged.
+- Exact validated source commit: `bcb339c0e032d29edc5d2b1c33da39671bf011b7`.
+- HAPPY CI run [51354262694](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51354262694): **PASS** — lint, TypeScript, security/contract tests, and production build.
+- AWS worker container validation run [51354262645](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51354262645): **PASS** — image build, non-root runtime, and entrypoint checks. Image was not published or deployed.
+- Isolated Supabase PostgreSQL 17 migration/ledger replay run [51354262649](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51354262649): **PASS** — clean replay and worker/JWT tenant-isolation checks. The optional generated-ledger commit step was skipped; no hosted migration/write is implied.
+- Latest code also remounts the Workspace memory panel when the verified organization/workspace changes, clearing stale tenant memory UI state. Server-side membership and tenant checks remain authoritative.
+- These are exact-commit CI and disposable local database validations. They do not prove hosted Supabase connectivity, AWS ECS provisioning, live provider dispatch, or full end-to-end readiness. Vercel preview build-rate-limit failures are not source test results.
 
 ## Activation decision
 
