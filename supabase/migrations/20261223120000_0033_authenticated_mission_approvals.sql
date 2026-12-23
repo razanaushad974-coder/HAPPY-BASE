@@ -324,12 +324,12 @@ begin
 end;
 $decide_approval$;
 
-grant create on schema public to happy_tenant_scope_rpc_owner;
+grant create on schema public to happy_mission_approval_rpc_owner;
 alter function public.list_authenticated_mission_approvals(uuid,uuid,integer)
   owner to happy_mission_approval_rpc_owner;
 alter function public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)
   owner to happy_mission_approval_rpc_owner;
-revoke create on schema public from happy_tenant_scope_rpc_owner;
+revoke create on schema public from happy_mission_approval_rpc_owner;
 
 revoke all on function public.list_authenticated_mission_approvals(uuid,uuid,integer)
   from public, anon, service_role;
