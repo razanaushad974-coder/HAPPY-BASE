@@ -139,7 +139,6 @@ export async function POST(request: NextRequest) {
         workerHeartbeat: "NOT_YET_CONNECTED",
         tenantEvidenceRecords: "CONNECTED",
         providerReconciliationEvidence: "NOT_YET_CONNECTED",
-        evidenceReadModel: "CONNECTED",
         verificationReadModel: "CONNECTED",
         approvalReadModel: "CONNECTED",
         billingTelemetry: "NOT_YET_CONNECTED",
