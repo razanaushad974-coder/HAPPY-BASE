@@ -100,7 +100,7 @@ for (const rpc of [
 ]) {
   const body = rpcBody(rpc);
   const leaseLock = body.search(/select\s+\*\s+into\s+v_lease[\s\S]*?for update/i);
-  const outboxLock = body.search(/select\s+\*\s+into\s+v_outbox[\s\S]*?for update/i);
+  const outboxLock = body.search(/select\s+\*\s+into\s+v_outbox\s+from public\.happy_execution_dispatch_outbox[^;]*?for update/i);
   const attemptLock = body.search(/select\s+\*\s+into\s+v_attempt[\s\S]*?for update/i);
   assert.ok(leaseLock >= 0 && outboxLock > leaseLock && attemptLock > outboxLock,
     rpc + " must preserve lease -> outbox -> attempt row-lock ordering.");
