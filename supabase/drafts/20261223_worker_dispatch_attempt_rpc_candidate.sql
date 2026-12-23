@@ -216,7 +216,7 @@ begin
       null::uuid,null::text,null::timestamptz; return;
   end if;
   if v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token
-     or v_lease.owner_id<>p_owner_id or v_lease.expires_at<=clock_timestamp() then
+     or v_lease.owner_id IS DISTINCT FROM p_owner_id or v_lease.expires_at<=clock_timestamp() then
     return query select 'EXPIRED',null::uuid,null::uuid,null::bigint,
       null::uuid,null::text,null::timestamptz; return;
   end if;
