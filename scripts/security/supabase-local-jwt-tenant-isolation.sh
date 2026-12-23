@@ -353,6 +353,32 @@ SQL
 }
 echo "PASS: real JWT mission approvals enforce founder role, tenant-wide inbox, cross-tenant denial, atomic decision, actor evidence and stale-version replay denial."
 
+approval_owner_audit="$(psql "$DB_URL" -XAt -F '|' -v ON_ERROR_STOP=1 <<'SQL'
+SELECT
+  (SELECT rolcanlogin::text || ':' || rolsuper::text || ':' || rolbypassrls::text
+     FROM pg_catalog.pg_roles WHERE rolname='happy_mission_approval_rpc_owner'),
+  pg_catalog.pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc
+    WHERE oid='public.list_authenticated_mission_approvals(uuid,uuid,integer)'::regprocedure)),
+  pg_catalog.pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc
+    WHERE oid='public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)'::regprocedure)),
+  has_function_privilege('authenticated','public.list_authenticated_mission_approvals(uuid,uuid,integer)','EXECUTE')::text,
+  has_function_privilege('anon','public.list_authenticated_mission_approvals(uuid,uuid,integer)','EXECUTE')::text,
+  has_function_privilege('service_role','public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)','EXECUTE')::text,
+  has_table_privilege('authenticated','public.happy_tenant_records','INSERT')::text,
+  has_table_privilege('authenticated','public.happy_tenant_records','UPDATE')::text,
+  has_column_privilege('happy_mission_approval_rpc_owner','public.happy_tenant_records','user_id','UPDATE')::text,
+  has_column_privilege('happy_mission_approval_rpc_owner','public.happy_tenant_records','organization_id','UPDATE')::text;
+SQL
+)"
+expected_approval_owner_audit="false:false:false|happy_mission_approval_rpc_owner|happy_mission_approval_rpc_owner|true|false|false|false|false|false|false"
+if [[ "$approval_owner_audit" != "$expected_approval_owner_audit" ]]; then
+  echo "Mission approval RPC owner/grant/column boundary mismatch." >&2
+  echo "Expected: $expected_approval_owner_audit" >&2
+  echo "Actual:   $approval_owner_audit" >&2
+  exit 1
+fi
+echo "PASS: mission approval RPCs use a dedicated NOLOGIN/NOBYPASSRLS owner with tenant-scoped RLS and immutable tenant/user identity columns."
+
 # Verify the exact function owners and EXECUTE surface, not just the RPC result.
 decision_owner_audit="$(psql "$DB_URL" -XAt -F '|' -v ON_ERROR_STOP=1 -c "
 SELECT
