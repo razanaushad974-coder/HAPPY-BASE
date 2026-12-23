@@ -28,13 +28,16 @@ assert.match(sql, /if v_attempt\.lease_until > clock_timestamp\(\) then[\s\S]*?r
   "A live renewable attempt lease must prevent a second claim.");
 assert.match(sql, /epoch\s*=\s*a\.epoch\s*\+\s*1/i,
   "Expired pre-start takeover must advance the fencing epoch.");
-assert.match(sql, /v_attempt\.outcome_status=p_status[\s\S]*?v_outbox\.status=p_status[\s\S]*?v_outbox\.outcome=p_outcome/i,
-  "Outcome retry must require exact status and JSONB payload equality.");
+assert.match(sql, /v_attempt\.outcome_status=p_status[\s\S]*?v_outbox\.status IS NOT DISTINCT FROM p_status[\s\S]*?v_outbox\.outcome=p_outcome/i,
+  "Outcome retry must require exact status and JSONB payload equality, including NULL-safe status comparison.");
 assert.match(sql, /raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT'/i);
 assert.match(sql, /if v_attempt\.state='RECORDED' then[\s\S]*?return v_outbox;[\s\S]*?raise exception 'DISPATCH_ATTEMPT_OUTCOME_CONFLICT'/i,
   "Exact committed outcome readback must precede renewable-lease expiry rejection.");
-assert.match(sql, /if v_outbox\.status <> 'DISPATCHED' then return 'TERMINAL'; end if;/i,
-  "Heartbeat must stop renewing an attempt after its outbox becomes terminal.");
+assert.match(sql, /if v_outbox\.status IS DISTINCT FROM 'DISPATCHED' then return 'TERMINAL'; end if;/i,
+  "Heartbeat must stop renewing an attempt after its outbox becomes terminal, including a NULL status.");
+assert.match(sql, /if v_outbox\.status IS DISTINCT FROM 'DISPATCHED' then/i,
+  "Claim and provider-start intent must fail closed for a NULL or non-dispatched outbox.");
+
 assert.match(sql, /if p_status is null\s+or p_status not in \('ACKNOWLEDGED','AMBIGUOUS','FAILED','RECONCILIATION_REQUIRED'\)/i,
   "Attempt outcome RPC must reject SQL NULL status explicitly.");
 assert.match(sql, /v_attempt\.attempt_id IS DISTINCT FROM p_attempt_id[\s\S]*?v_attempt\.epoch IS DISTINCT FROM p_epoch[\s\S]*?v_attempt\.claim_token IS DISTINCT FROM p_claim_token/i,
