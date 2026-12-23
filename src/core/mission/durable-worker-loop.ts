@@ -69,7 +69,8 @@ function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> 
       finish();
       return;
     }
-    timer = setTimeout(finish, milliseconds);
+    const scheduledTimer = setTimeout(finish, milliseconds);
+    timer = scheduledTimer;
   });
 }
 
