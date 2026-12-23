@@ -57,6 +57,16 @@ const session = {
           rows = [{ expires_at: "2026-11-22T00:06:00.000Z" }];
         } else if (sql.includes("happy_worker_append_dispatch_reconciliation_evidence(")) {
           rows = [{ evidence_id: "evidence-1" }];
+        } else if (sql.includes("happy_worker_claim_dispatch_attempt(")) {
+          rows = [{ status: "ACQUIRED", outbox_id: "outbox-1", attempt_id: "attempt-1", epoch: "3",
+            claim_token: "claim-token-1", owner_id: "worker-instance-1", expires_at: "2026-11-22T00:05:00.000Z" }];
+        } else if (sql.includes("happy_worker_mark_dispatch_provider_start_intent(")) {
+          rows = [{ status: "COMMITTED", outbox_id: "outbox-1", attempt_id: "attempt-1", epoch: "3",
+            claim_token: "claim-token-1", owner_id: "worker-instance-1", expires_at: "2026-11-22T00:05:00.000Z" }];
+        } else if (sql.includes("happy_worker_heartbeat_dispatch_attempt(")) {
+          rows = [{ status: "RECORDED" }];
+        } else if (sql.includes("happy_worker_record_dispatch_attempt_outcome(")) {
+          rows = [outboxRow];
         } else if (sql.includes("happy_worker_list_dispatch_reconciliation_evidence(")) {
           rows = [{
             evidence_id: "evidence-1", outbox_id: "outbox-1", idempotency_key: "idem-1",
@@ -72,6 +82,138 @@ const session = {
     return operation(client);
   },
 };
+
+
+async function verifyDispatchAttemptStatusMapping() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const fence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  const brokerFor = (status: string) => new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      const client: PgQueryable = {
+        async query<Row>() {
+          return { rows: [{ status }] as Row[], rowCount: 1 };
+        },
+      };
+      return operation(client);
+    },
+  });
+  for (const status of ["BUSY", "RECONCILIATION_ONLY", "DENIED"] as const) {
+    const result = await brokerFor(status).claimDispatchAttempt({
+      tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    });
+    assert(result.status === status, `claimDispatchAttempt must preserve ${status}`);
+  }
+  for (const status of ["ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"] as const) {
+    const result = await brokerFor(status).markDispatchProviderStartIntent({
+      tenantScope, fence, providerId: "provider-1",
+    });
+    assert(result.status === status, `markDispatchProviderStartIntent must preserve ${status}`);
+  }
+  for (const status of ["RECORDED", "ALREADY_RECORDED", "STALE", "EXPIRED", "CONFLICT", "DENIED", "RECONCILIATION_REQUIRED", "TERMINAL"] as const) {
+    const result = await brokerFor(status).heartbeatDispatchAttempt({
+      tenantScope, fence, leaseMilliseconds: 30_000,
+    });
+    assert(result.status === status, `heartbeatDispatchAttempt must preserve ${status}`);
+  }
+}
+
+
+async function verifyInvalidDispatchAttemptFencesFailBeforeTransaction() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const validFence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  let transactions = 0;
+  const broker = new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      transactions += 1;
+      const client: PgQueryable = {
+        async query<Row>() { return { rows: [] as Row[], rowCount: 0 }; },
+      };
+      return operation(client);
+    },
+  });
+  const invalidFences = [
+    { ...validFence, epoch: 0 },
+    { ...validFence, claimToken: " " },
+    { ...validFence, expiresAt: "not-a-date" },
+  ];
+  for (const fence of invalidFences) {
+    for (const invoke of [
+      () => broker.markDispatchProviderStartIntent({ tenantScope, fence, providerId: "provider-1" }),
+      () => broker.heartbeatDispatchAttempt({ tenantScope, fence, leaseMilliseconds: 30_000 }),
+      () => broker.recordDispatchAttemptOutcome({
+        tenantScope, fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+        fencingToken: 4, status: "AMBIGUOUS", outcome: { reason: "test" },
+      }),
+    ]) {
+      let rejected = false;
+      try { await invoke(); } catch { rejected = true; }
+      assert(rejected, "invalid attempt fences must be rejected");
+    }
+  }
+  assert(transactions === 0, "invalid attempt fences must fail before opening a database transaction");
+}
+
+async function verifyMalformedAttemptOutcomesFailBeforeTransaction() {
+  const tenantScope = {
+    workerPrincipalId: "worker-principal-1",
+    organizationId: "org-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+  };
+  const fence = {
+    outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+    claimToken: "claim-token-1", ownerId: "worker-instance-1",
+    expiresAt: "2026-11-22T00:05:00.000Z",
+  };
+  let transactions = 0;
+  const broker = new PostgresWorkerDatabaseBroker({
+    async withTransaction<T>(operation: (client: PgQueryable) => Promise<T>): Promise<T> {
+      transactions += 1;
+      const client: PgQueryable = {
+        async query<Row>() { return { rows: [outboxRow as Row], rowCount: 1 }; },
+      };
+      return operation(client);
+    },
+  });
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const invalidInputs = [
+    { status: "UNRECOGNIZED", outcome: { reason: "bad-status" } },
+    { status: "AMBIGUOUS", outcome: cyclic },
+    { status: "AMBIGUOUS", outcome: { detail: "x".repeat(1_000_001) } },
+  ];
+  for (const invalid of invalidInputs) {
+    let rejected = false;
+    try {
+      await broker.recordDispatchAttemptOutcome({
+        tenantScope, fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+        fencingToken: 4, status: invalid.status as never, outcome: invalid.outcome as never,
+      });
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "malformed, cyclic, or oversized dispatch attempt outcomes must be rejected");
+  }
+  assert(transactions === 0, "invalid dispatch attempt outcomes must fail before opening a database transaction");
+}
 
 async function run() {
   const broker = new PostgresWorkerDatabaseBroker(session);
@@ -147,6 +289,33 @@ async function run() {
   });
   assert(outcome.outboxId === "outbox-1", "recordDispatchOutcome must return the persisted outbox");
 
+  const attempt = await broker.claimDispatchAttempt({
+    tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+  });
+  assert(attempt.status === "ACQUIRED" && attempt.fence.attemptId === "attempt-1" &&
+    attempt.fence.epoch === 3 && attempt.fence.claimToken === "claim-token-1",
+    "claimDispatchAttempt must map a complete immutable attempt fence");
+
+  if (attempt.status !== "ACQUIRED") throw new Error("expected an acquired dispatch attempt");
+  const startIntent = await broker.markDispatchProviderStartIntent({
+    tenantScope, fence: attempt.fence, providerId: "provider-1",
+  });
+  assert(startIntent.status === "COMMITTED" && startIntent.fence.claimToken === attempt.fence.claimToken,
+    "provider start intent must return the exact committed fence");
+
+  const attemptHeartbeat = await broker.heartbeatDispatchAttempt({
+    tenantScope, fence: attempt.fence, leaseMilliseconds: 30_000,
+  });
+  assert(attemptHeartbeat.status === "RECORDED",
+    "dispatch attempt heartbeat must map the durable status");
+
+  const attemptOutcome = await broker.recordDispatchAttemptOutcome({
+    tenantScope, fence: attempt.fence, leaseId: "lease-1", ownerId: "worker-instance-1",
+    fencingToken: 4, status: "AMBIGUOUS", outcome: { reason: "provider-timeout" },
+  });
+  assert(attemptOutcome.outboxId === "outbox-1",
+    "attempt outcome must return the transactionally updated outbox row");
+
   const evidenceId = await broker.appendReconciliationEvidence({
     tenantScope, outboxId: "outbox-1", evidenceId: "evidence-1",
     idempotencyKey: "idem-1", providerId: "provider-1",
@@ -168,7 +337,7 @@ async function run() {
   const emptyQueue = await broker.claimNextDispatch({ tenantScope, ownerId: "worker-instance-1" });
   assert(emptyQueue === null, "an empty dispatch queue must return null without fabricating work");
 
-  assert(transactionCount === 10 && calls.length === 10,
+  assert(transactionCount === 14 && calls.length === 14,
     "every fixed broker operation must execute in its own worker transaction");
   for (const call of calls) {
     const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
@@ -188,7 +357,7 @@ async function run() {
   } catch {
     rejected = true;
   }
-  assert(rejected && transactionCount === 10,
+  assert(rejected && transactionCount === 14,
     "invalid scope selectors must fail before opening a database transaction");
 
   const invalidRowSession = (row: unknown) => ({
@@ -231,6 +400,21 @@ async function run() {
       tenantScope, missionId: "mission-1", taskId: "task-1",
       ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
     })],
+    ["dispatch attempt fence", {
+      status: "ACQUIRED", outbox_id: "outbox-1", attempt_id: "attempt-1",
+      epoch: "0", claim_token: "claim-token-1", owner_id: "worker-instance-1",
+      expires_at: "2026-11-22T00:05:00.000Z",
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimDispatchAttempt({
+      tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+    ["dispatch start intent status", { status: "UNKNOWN" },
+      (b: PostgresWorkerDatabaseBroker) => b.markDispatchProviderStartIntent({
+        tenantScope,
+        fence: { outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+          claimToken: "claim-token-1", ownerId: "worker-instance-1",
+          expiresAt: "2026-11-22T00:05:00.000Z" },
+        providerId: "provider-1",
+      })],
   ] as const) {
     let malformedDenied = false;
     try {
@@ -241,6 +425,9 @@ async function run() {
     assert(malformedDenied, `Malformed database ${label} must fail closed.`);
   }
 
+  await verifyDispatchAttemptStatusMapping();
+  await verifyInvalidDispatchAttemptFencesFailBeforeTransaction();
+  await verifyMalformedAttemptOutcomesFailBeforeTransaction();
   console.log("PostgreSQL worker database broker contract: PASS");
 }
 

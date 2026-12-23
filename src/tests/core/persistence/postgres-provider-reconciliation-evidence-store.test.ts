@@ -152,6 +152,40 @@ async function main(): Promise<void> {
     catch (error) { rejected = error instanceof Error && error.message === item.expected; }
     assert(rejected && calls.length === 1, "malformed evidence must fail before database access: " + item.expected);
   }
+  const malformedReadCases: Array<{ observation: unknown; observedAt: unknown; expected: string }> = [
+    { observation: "{not-json", observedAt: "2026-11-21T10:00:00.000Z", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: "not-a-date", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: null, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: { status: "SUCCEEDED", providerRequestId: "remote-123" }, observedAt: 0, expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+    { observation: "{\"status\":\"SUCCEEDED\",\"providerRequestId\":\"" + "x".repeat(17000) + "\"}", observedAt: "2026-11-21T10:00:00.000Z", expected: "RECONCILIATION_PERSISTED_EVIDENCE_INVALID" },
+  ];
+  for (const item of malformedReadCases) {
+    const malformedReadStore = new PostgresProviderReconciliationEvidenceStore({
+      ...sessions,
+      async withSession<T>(_boundScope: CompleteScope, operation: SessionOperation<T>) {
+        const client: PgQueryable = {
+          async query<Row>() {
+            return { rows: [{
+              evidence_id: evidenceId, outbox_id: outboxId, idempotency_key: "stable-key-1",
+              provider_id: "provider-a", observation_status: "SUCCEEDED",
+              observed_at: item.observedAt, observation: item.observation,
+            }] as Row[], rowCount: 1 };
+          },
+        };
+        return operation(client);
+      },
+    }, scope, () => evidenceId);
+    let rejected = false;
+    try {
+      await malformedReadStore.listForExecution({
+        outboxId, missionId: "mission-1", taskId: "task-1", executionRequestId: "execution-1",
+      });
+    } catch (error) {
+      rejected = error instanceof Error && error.message === item.expected;
+    }
+    assert(rejected, "malformed persisted evidence must fail closed: " + item.expected);
+  }
+
   console.log("PostgreSQL provider reconciliation evidence store tests: PASS");
 }
 void main();

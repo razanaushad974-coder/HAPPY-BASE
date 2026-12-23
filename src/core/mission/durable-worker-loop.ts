@@ -1,12 +1,14 @@
-import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult, DurableRecoveryPollResult } from "./durable-dispatch-worker-contract";
 import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 
 export type DurableWorkerIteration =
   | DurableDispatchPollResult
+  | DurableRecoveryPollResult
   | WorkerRuntimeComposition
   | ApprovedTaskEnqueueResult
   | { readonly status: "NO_READY_TASK" }
   | { readonly status: "NO_ELIGIBLE_AI_TASK" }
+  | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; readonly candidatesAttempted: number; readonly candidatesAvailable: number }
   | { readonly status: "NOT_CONNECTED"; readonly missing: "TENANT_PERSISTENCE" }
   | { readonly status: "SCHEDULER_SCAN_LIMIT_REACHED"; readonly missionsScanned: number; readonly tasksScanned: number };
@@ -49,13 +51,21 @@ export type DurableWorkerLoopResult =
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted || milliseconds <= 0) return Promise.resolve();
   return new Promise((resolve) => {
+    let settled = false;
     const finish = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       signal.removeEventListener("abort", finish);
       resolve();
     };
-    const timer = setTimeout(finish, milliseconds);
+
+    // Subscribe before arming the timer, then re-check. This closes the
+    // abort-between-check-and-subscribe race that could otherwise delay
+    // graceful shutdown by the full idle/backoff interval.
     signal.addEventListener("abort", finish, { once: true });
+    const timer = setTimeout(finish, milliseconds);
+    if (signal.aborted) finish();
   });
 }
 
@@ -113,6 +123,20 @@ export async function runDurableWorkerLoop(
       continue;
     }
 
+    // Treat an invalid runtime payload as a bounded worker failure. The
+    // TypeScript contract cannot protect this process from malformed adapter
+    // implementations or untyped JavaScript integrations at runtime.
+    if (!result || typeof result !== "object" || typeof (result as { readonly status?: unknown }).status !== "string") {
+      consecutiveFailures += 1;
+      lastFailure = "WORKER_ITERATION_RESULT_INVALID";
+      if (consecutiveFailures >= maximumFailures) {
+        return { status: "STOPPED", reason: "FAILURE_LIMIT_REACHED", iterations, consecutiveFailures, lastFailure };
+      }
+      const delay = Math.min(maximumBackoff, initialBackoff * (2 ** (consecutiveFailures - 1)));
+      await sleep(delay, options.signal);
+      continue;
+    }
+
     if (result.status === "NOT_CONNECTED") {
       return { status: "STOPPED", reason: "IDENTITY_OR_DATABASE_NOT_CONNECTED", iterations, consecutiveFailures };
     }
@@ -130,7 +154,8 @@ export async function runDurableWorkerLoop(
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
     }
     if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK" ||
-        result.status === "NO_ELIGIBLE_AI_TASK" || result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED") {
+        result.status === "NO_ELIGIBLE_AI_TASK" || result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED" ||
+        result.status === "NO_RECOVERABLE_DISPATCH" || result.status === "RECONCILIATION_REQUIRED") {
       consecutiveFailures = 0;
       await sleep(idleDelay, options.signal);
       continue;
@@ -143,7 +168,9 @@ export async function runDurableWorkerLoop(
     if (
       result.status === "CLAIM_FAILED" ||
       result.status === "LEASE_RENEWAL_FAILED" ||
-      result.status === "OUTCOME_PERSISTENCE_FAILED"
+      result.status === "OUTCOME_PERSISTENCE_FAILED" ||
+      result.status === "RECOVERY_DISCOVERY_FAILED" ||
+      result.status === "RECOVERY_CLAIM_FAILED"
     ) {
       consecutiveFailures += 1;
       lastFailure = result.status;

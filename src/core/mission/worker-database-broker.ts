@@ -1,4 +1,10 @@
 import type { ExecutionRequest } from "../execution/types";
+import type {
+  DispatchAttemptFence,
+  DispatchAttemptClaimResult,
+  ProviderStartIntentResult,
+  DispatchAttemptRecordResult,
+} from "./dispatch-attempt-runtime-gate";
 
 import {
   isVerifiedWorkerIdentity,
@@ -39,6 +45,15 @@ export type WorkerBrokerOperation =
   | "claim_task"
   | "enqueue_dispatch"
   | "record_dispatch_outcome"
+  | "claim_dispatch_attempt"
+  | "mark_dispatch_provider_start_intent"
+  | "heartbeat_dispatch_attempt"
+  | "record_dispatch_attempt_outcome"
+  | "recover_dispatch_attempt"
+  | "mark_recovered_provider_start_intent"
+  | "heartbeat_recovered_dispatch_attempt"
+  | "record_recovered_dispatch_outcome"
+  | "list_recoverable_dispatches"
   | "append_reconciliation_evidence"
   | "list_reconciliation_evidence"
   | "claim_next_dispatch"
@@ -48,6 +63,15 @@ const OPERATION_CAPABILITY: Readonly<Record<WorkerBrokerOperation, WorkerCapabil
   claim_task: "CONTROL",
   enqueue_dispatch: "CONTROL",
   record_dispatch_outcome: "CONTROL",
+  claim_dispatch_attempt: "CONTROL",
+  mark_dispatch_provider_start_intent: "CONTROL",
+  heartbeat_dispatch_attempt: "CONTROL",
+  record_dispatch_attempt_outcome: "CONTROL",
+  recover_dispatch_attempt: "CONTROL",
+  mark_recovered_provider_start_intent: "CONTROL",
+  heartbeat_recovered_dispatch_attempt: "CONTROL",
+  record_recovered_dispatch_outcome: "CONTROL",
+  list_recoverable_dispatches: "CONTROL",
   append_reconciliation_evidence: "VERIFY",
   list_reconciliation_evidence: "VERIFY",
   claim_next_dispatch: "CONTROL",
@@ -181,6 +205,46 @@ export interface WorkerReconciliationEvidence {
   readonly observation: Readonly<Record<string, unknown>>;
 }
 
+
+/** A one-time bearer capability. The raw token is returned only by the recovery claim RPC. */
+export interface DispatchRecoveryCapability {
+  readonly token: string;
+  readonly expiresAt: string;
+}
+
+export type DispatchRecoveryClaimResult =
+  | { readonly status: "RECOVERED"; readonly fence: DispatchAttemptFence; readonly capability: DispatchRecoveryCapability }
+  | { readonly status: "BUSY" | "RECONCILIATION_REQUIRED" | "RECOVERY_ALREADY_ISSUED" | "DENIED" };
+
+export type DispatchRecoveryIntentResult =
+  | { readonly status: "COMMITTED"; readonly fence: DispatchAttemptFence }
+  | { readonly status: "ALREADY_COMMITTED" | "STALE" | "EXPIRED" | "RECONCILIATION_REQUIRED" | "DENIED" };
+
+export type RecoverableDispatchCandidate =
+  | {
+      readonly status: "RECOVERY_CANDIDATE";
+      readonly outboxId: string;
+      readonly missionId: string;
+      readonly taskId: string;
+      readonly executionRequestId: string;
+      readonly leaseId: string;
+      readonly fencingToken: number;
+      readonly attemptEpoch: number;
+      readonly attemptExpiresAt: string;
+      readonly idempotencyKey: string;
+      readonly payloadDigest: string;
+      readonly request: ExecutionRequest;
+    }
+  | {
+      readonly status: "RECONCILIATION_REQUIRED" | "BUSY";
+      readonly outboxId: string;
+      readonly missionId: string;
+      readonly taskId: string;
+      readonly executionRequestId: string;
+      readonly attemptEpoch: number | null;
+      readonly attemptExpiresAt: string | null;
+    };
+
 /**
  * Fixed-operation broker contract. Implementations must use a dedicated
  * PostgreSQL LOGIN role and call only the worker-specific SECURITY DEFINER
@@ -241,6 +305,78 @@ export interface WorkerDatabaseBroker {
     leaseId: string;
     ownerId: string;
     fencingToken: number;
+    status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
+    outcome: Readonly<Record<string, unknown>>;
+  }): Promise<WorkerDispatchOutbox>;
+
+  /** Claims/takes over only an expired pre-provider-start attempt for an already DISPATCHED outbox. */
+  claimDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    outboxId: string;
+    ownerId: string;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptClaimResult>;
+
+  /** Commits the one-way provider-start barrier for the exact current attempt fence. */
+  markDispatchProviderStartIntent?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    providerId: string;
+  }): Promise<ProviderStartIntentResult>;
+
+  /** Extends the current attempt fence; started attempts are never transferred to another owner. */
+  heartbeatDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptRecordResult>;
+
+  /** Atomically records the outbox outcome and terminal attempt observation under both fences. */
+  recordDispatchAttemptOutcome?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    leaseId: string;
+    ownerId: string;
+    fencingToken: number;
+    status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
+    outcome: Readonly<Record<string, unknown>>;
+  }): Promise<WorkerDispatchOutbox>;
+
+
+  /** Bounded discovery only; returned IDs are selectors, never authority to recover. */
+  listRecoverableDispatches?(input: {
+    tenantScope: WorkerTenantScope;
+    limit: number;
+  }): Promise<readonly RecoverableDispatchCandidate[]>;
+
+  /** Rotates only a provably pre-start attempt; never changes the original task lease/outbox binding. */
+  recoverDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    outboxId: string;
+    leaseMilliseconds: number;
+  }): Promise<DispatchRecoveryClaimResult>;
+
+  /** One-way provider-start barrier; an unknown RPC result must prevent provider invocation. */
+  markRecoveredProviderStartIntent?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
+    providerId: string;
+  }): Promise<DispatchRecoveryIntentResult>;
+
+  /** Extends only the recovered attempt, never the original task lease. */
+  heartbeatRecoveredDispatchAttempt?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
+    leaseMilliseconds: number;
+  }): Promise<DispatchAttemptRecordResult>;
+
+  /** Separate recovery-aware transaction; must not call the legacy lease-owner outcome RPC. */
+  recordRecoveredDispatchOutcome?(input: {
+    tenantScope: WorkerTenantScope;
+    fence: DispatchAttemptFence;
+    capability: DispatchRecoveryCapability;
     status: "ACKNOWLEDGED" | "AMBIGUOUS" | "FAILED" | "RECONCILIATION_REQUIRED";
     outcome: Readonly<Record<string, unknown>>;
   }): Promise<WorkerDispatchOutbox>;

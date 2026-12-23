@@ -6,68 +6,53 @@ import type {
 } from "./types";
 
 function normalizeText(input: string): string {
-  return input
-    .trim()
-    .replace(/\s+/g, " ");
+  return input.trim().replace(/\s+/g, " ");
+}
+
+function hasAnyPhrase(input: string, phrases: readonly string[]): boolean {
+  return phrases.some((phrase) => {
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = "(^|[^\\p{L}\\p{N}_])" + escaped + "(?=$|[^\\p{L}\\p{N}_])";
+    return new RegExp(pattern, "u").test(input);
+  });
 }
 
 function detectMode(input: string): CommandMode {
   const text = input.toLowerCase();
 
-  if (
-    text.includes("research") ||
-    text.includes("find out") ||
-    text.includes("search") ||
-    text.includes("compare")
-  ) {
-    return "RESEARCH";
-  }
+  if (hasAnyPhrase(text, [
+    "automate", "every day", "every week", "schedule", "automatic",
+    "har din", "roz", "har hafte", "schedule karo", "automatic chalao",
+    "हर दिन", "हर रोज", "रोज़", "हर हफ्ते", "समय तय करो",
+  ])) return "AUTOMATE";
 
-  if (
-    text.includes("create") ||
-    text.includes("build") ||
-    text.includes("make") ||
-    text.includes("generate")
-  ) {
-    return "CREATE";
-  }
+  if (hasAnyPhrase(text, [
+    "research", "find out", "search", "compare", "dhundo", "dhundho",
+    "pata karo", "talash karo", "compare karo", "jaanch karo", "jankari nikalo",
+    "खोजो", "ढूंढो", "ढूँढो", "पता लगाओ", "तुलना करो", "जांच करो",
+  ])) return "RESEARCH";
 
-  if (
-    text.includes("change") ||
-    text.includes("update") ||
-    text.includes("edit") ||
-    text.includes("modify")
-  ) {
-    return "MODIFY";
-  }
+  if (hasAnyPhrase(text, [
+    "create", "build", "make", "generate", "banao", "bana do", "banaye",
+    "taiyar karo", "tayyar karo", "design karo", "website bana", "app bana",
+    "बनाओ", "बना दो", "तैयार करो", "डिजाइन करो",
+  ])) return "CREATE";
 
-  if (
-    text.includes("automate") ||
-    text.includes("every day") ||
-    text.includes("every week") ||
-    text.includes("schedule")
-  ) {
-    return "AUTOMATE";
-  }
+  if (hasAnyPhrase(text, [
+    "change", "update", "edit", "modify", "badlo", "badal do", "sudhar do",
+    "theek karo", "update karo", "edit karo", "modify karo",
+    "बदल दो", "बदलो", "ठीक करो", "सुधारो",
+  ])) return "MODIFY";
 
-  if (
-    text.includes("do ") ||
-    text.includes("execute") ||
-    text.includes("send") ||
-    text.includes("publish") ||
-    text.includes("delete")
-  ) {
-    return "EXECUTE";
-  }
+  if (hasAnyPhrase(text, [
+    "execute", "send", "publish", "delete", "chalao", "run karo", "bhejo",
+    "publish karo", "deploy karo", "delete karo", "hatao", "execute karo",
+    "भेजो", "चलाओ", "प्रकाशित करो", "हटाओ", "मिटाओ",
+  ])) return "EXECUTE";
 
-  if (
-    text.endsWith("?") ||
-    text.startsWith("what ") ||
-    text.startsWith("why ") ||
-    text.startsWith("how ")
-  ) {
-    return "ASK";
-  }
+  if (text.endsWith("?") || hasAnyPhrase(text, [
+    "what", "why", "how", "kya", "kyun", "kaise", "क्यों", "कैसे", "क्या",
+  ])) return "ASK";
 
   return "PLAN";
 }
@@ -77,7 +62,6 @@ export function parseCommand(
   source: CommandSource = "TEXT",
 ): CommandParseResult {
   const normalizedInput = normalizeText(rawInput);
-
   const command: HappyCommand = {
     id: crypto.randomUUID(),
     rawInput,
@@ -86,15 +70,11 @@ export function parseCommand(
     mode: detectMode(normalizedInput),
     createdAt: new Date().toISOString(),
   };
-
   const requiresClarification = normalizedInput.length === 0;
-
   return {
     command,
     confidence: requiresClarification ? 0 : 0.85,
     requiresClarification,
-    clarificationReason: requiresClarification
-      ? "The command is empty."
-      : undefined,
+    clarificationReason: requiresClarification ? "The command is empty." : undefined,
   };
 }

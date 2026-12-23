@@ -12,7 +12,7 @@ This repository is an active development project. A module being present in sour
 - Founder dashboard and Workspace OS foundations are present.
 - Tenant-scoped persistence, mission orchestration, worker identity and recovery components have substantial source-level implementations and contract tests.
 - Gemini is the original AI provider integration.
-- Groq, OpenAI and Anthropic adapters are being added through the unified AI gateway in the development PR linked below.
+- Groq, OpenAI and Anthropic adapters are integrated into the unified AI gateway source. Configured credentials are not proof of live provider health; live smoke tests remain a separately approved staging gate.
 - Hosted worker activation, live provider smoke tests, staging SQL/RPC verification and full browser-to-database end-to-end acceptance remain environment-dependent gates.
 
 Do not infer production readiness from a passing unit or contract test. Use the deployment and verification gates in this document.
@@ -84,7 +84,7 @@ The Workspace panel's database-verification status must remain unresolved until 
 
 ## Development pull requests
 
-- Multi-provider gateway work: https://github.com/razanaushad974-coder/HAPPY-BASE/pull/18
+- Multi-provider gateway integration: merged PR https://github.com/razanaushad974-coder/HAPPY-BASE/pull/18
 - Worker/runtime hardening: https://github.com/razanaushad974-coder/HAPPY-BASE/pull/17
 
 These pull requests are development work, not evidence of a completed production release. Review and merge only after their CI, code review and environment-specific acceptance gates pass.

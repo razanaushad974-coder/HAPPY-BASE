@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExecutionEngine } from "../execution/engine";
 import type { TenantScope } from "../state/types";
-import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
+import { runNextRecoveredDispatch, type IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { WorkerTenantScope } from "./worker-database-broker";
 import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
@@ -60,6 +60,38 @@ export function createAwsEcsPostgresHappyWorker(
         return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
       }
       return composition.broker.listAuthorizedTenantScopes();
+    },
+
+
+    /**
+     * Checks Model B recovery before the pending queue. Recovery is fenced by
+     * the dedicated worker broker and uses a one-time capability; it never
+     * renews the original task lease or falls back to legacy dispatch.
+     */
+    async runOneRecoveredDispatch(scope: WorkerTenantScope) {
+      const composition = await orchestrator.prepareWorkerRuntimeOperation("list_recoverable_dispatches");
+      if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+      const broker = composition.broker;
+      if (!broker.listRecoverableDispatches || !broker.recoverDispatchAttempt ||
+          !broker.markRecoveredProviderStartIntent || !broker.heartbeatRecoveredDispatchAttempt ||
+          !broker.recordRecoveredDispatchOutcome) {
+        return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
+      }
+      const dispatch = resolveProvider(scope);
+      const identityProvider = dependencies.identityProvider;
+      if (!identityProvider) {
+        return { status: "NOT_CONNECTED" as const, missing: "IDENTITY_PROVIDER" as const };
+      }
+      return runNextRecoveredDispatch({
+        broker: broker as Required<Pick<typeof broker,
+          "listRecoverableDispatches" | "recoverDispatchAttempt" |
+          "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
+          "recordRecoveredDispatchOutcome">>,
+        tenantScope: scope,
+        leaseMilliseconds,
+        identityProvider,
+        provider: dispatch.provider,
+      });
     },
 
     runOneReadyTask(scope: WorkerTenantScope) {

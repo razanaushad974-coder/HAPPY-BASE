@@ -4,7 +4,10 @@ import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-
 import type { ExecutionEngine } from "../execution/engine";
 import { ExecutionEngineDispatchProvider } from "./execution-engine-dispatch-provider";
 import type { TenantScope } from "../state/types";
-import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
+import {
+  runNextRecoveredDispatch,
+  type IdempotentDispatchProvider,
+} from "./durable-dispatch-worker-contract";
 import type { ProviderStatusReader } from "./provider-dispatch-reconciliation";
 import type { WorkerTenantScope } from "./worker-database-broker";
 import {
@@ -85,6 +88,29 @@ export function createVercelPostgresHappyWorker(input: {
         ...(dispatch.reconciliationProvider
           ? { reconciliationProvider: dispatch.reconciliationProvider }
           : {}),
+      });
+    },
+
+    /** Performs one Model B recovery poll; it never renews the original task lease. */
+    async runOneRecoveredDispatch(workerScope: WorkerTenantScope) {
+      const composition = await orchestrator.prepareWorkerRuntimeOperation("list_recoverable_dispatches");
+      if (composition.status !== "COMPOSITION_AVAILABLE") return composition;
+      const broker = composition.broker;
+      if (!broker.listRecoverableDispatches || !broker.recoverDispatchAttempt ||
+          !broker.markRecoveredProviderStartIntent || !broker.heartbeatRecoveredDispatchAttempt ||
+          !broker.recordRecoveredDispatchOutcome) {
+        return { status: "NOT_CONNECTED" as const, missing: "DATABASE_BROKER" as const };
+      }
+      const dispatch = resolveProvider(workerScope);
+      return runNextRecoveredDispatch({
+        broker: broker as Required<Pick<typeof broker,
+          "listRecoverableDispatches" | "recoverDispatchAttempt" |
+          "markRecoveredProviderStartIntent" | "heartbeatRecoveredDispatchAttempt" |
+          "recordRecoveredDispatchOutcome">>,
+        tenantScope: workerScope,
+        leaseMilliseconds,
+        identityProvider: dependencies.identityProvider!,
+        provider: dispatch.provider,
       });
     },
 

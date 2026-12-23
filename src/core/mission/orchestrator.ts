@@ -96,6 +96,13 @@ export function assertSchedulerTenantSnapshotIntegrity(
     missionIds.add(mission.id);
   }
 
+  // Tenant-scoped task rows must belong to exactly one mission in this bounded snapshot.
+  for (const record of tasks) {
+    if (!missionIds.has(record.data.missionId)) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an orphan task outside the supplied mission snapshot.");
+    }
+  }
+
   const taskIds = new Set<string>();
   const tasksByMission = new Map<string, MissionTask[]>();
   for (const record of tasks) {
@@ -139,6 +146,57 @@ export function assertSchedulerTenantSnapshotIntegrity(
     if (missionTasks.some((task) => task.dependencyIds.some((dependencyId) => !taskIdsForMission.has(dependencyId)))) {
       throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler task dependency references a task outside its mission graph.");
     }
+    const graphValidation = new TaskGraphEngine().validate(missionTasks);
+    if (!graphValidation.valid) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Scheduler received an invalid mission task graph: " + graphValidation.errors.join(" | "));
+    }
+  }
+}
+
+function assertPersistedVerificationPassed(
+  request: VerificationRequest,
+  verification: VerificationResult,
+): void {
+  const criteria = Array.isArray(request.criteria) ? request.criteria : [];
+  const required = criteria.filter((criterion) => criterion?.required === true);
+  const criterionIds = criteria.map((criterion) => criterion?.id);
+  const passed = Array.isArray(verification.passedCriteria) ? verification.passedCriteria : [];
+  const failed = Array.isArray(verification.failedCriteria) ? verification.failedCriteria : [];
+  const partial = Array.isArray(verification.partialCriteria) ? verification.partialCriteria : [];
+  const evidenceIds = Array.isArray(verification.evidenceIds) ? verification.evidenceIds : [];
+
+  const malformedCriteria =
+    criteria.length === 0 ||
+    required.length === 0 ||
+    criterionIds.some((id) => typeof id !== "string" || !id.trim()) ||
+    new Set(criterionIds).size !== criterionIds.length;
+  const malformedResult =
+    !Array.isArray(verification.passedCriteria) ||
+    !Array.isArray(verification.failedCriteria) ||
+    !Array.isArray(verification.partialCriteria) ||
+    !Array.isArray(verification.evidenceIds) ||
+    new Set(passed).size !== passed.length ||
+    new Set(failed).size !== failed.length ||
+    new Set(partial).size !== partial.length ||
+    new Set(evidenceIds).size !== evidenceIds.length ||
+    evidenceIds.length === 0 ||
+    [...passed, ...failed, ...partial].some((id) => typeof id !== "string" || !criterionIds.includes(id));
+
+  if (
+    malformedCriteria ||
+    malformedResult ||
+    verification.status !== "PASSED" ||
+    verification.confidence !== "HIGH" ||
+    required.some((criterion) =>
+      !passed.includes(criterion.id) ||
+      failed.includes(criterion.id) ||
+      partial.includes(criterion.id)
+    )
+  ) {
+    throw new TenantPersistenceError(
+      "INVALID_RECORD_DATA",
+      "Persisted verification does not prove that every required criterion passed with high confidence and bound evidence.",
+    );
   }
 }
 
@@ -424,12 +482,10 @@ export class MissionOrchestrator {
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
-            verification.data.requestId !== verificationRequestId ||
-            verification.data.status !== "PASSED" ||
-            !Array.isArray(verification.data.evidenceIds) ||
-            verification.data.evidenceIds.length === 0) {
-          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not PASSED or is not bound to this mission task.");
+            verification.data.requestId !== verificationRequestId) {
+          throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
+        assertPersistedVerificationPassed(verificationRequest.data, verification.data);
         const evidence = await Promise.all(
           verification.data.evidenceIds.map((evidenceId) =>
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
@@ -483,17 +539,38 @@ export class MissionOrchestrator {
   ): Promise<MissionSnapshot> {
     requireCompleteScope(scope);
     const snapshot = this.create(plan);
-    await persistence.transaction(scope, async (transaction) => {
-      await transaction.create(scope, "MISSION", snapshot.mission.id, snapshot.mission);
-      for (const task of snapshot.graph.tasks) {
-        await transaction.create(scope, "TASK", task.id, task);
-      }
-    });
+    const atomicPersistence = persistence as AsyncTenantPersistenceAdapter & {
+      createMissionGraph?: (
+        tenantScope: TenantScope,
+        mission: Mission,
+        tasks: readonly MissionTask[],
+      ) => Promise<void>;
+    };
+    if (typeof atomicPersistence.createMissionGraph === "function") {
+      // PostgREST cannot share a transaction across independent RPC calls.
+      // Use one server-side RPC for the complete mission + task graph.
+      await atomicPersistence.createMissionGraph(scope, snapshot.mission, snapshot.graph.tasks);
+    } else {
+      await persistence.transaction(scope, async (transaction) => {
+        await transaction.create(scope, "MISSION", snapshot.mission.id, snapshot.mission);
+        for (const task of snapshot.graph.tasks) {
+          await transaction.create(scope, "TASK", task.id, task);
+        }
+      });
+    }
     return snapshot;
   }
 
   create(plan: ExecutionPlan): MissionSnapshot {
     const mission = this.missionEngine.createMission(plan);
+    const taskIdByStepId = new Map<string, string>(
+      plan.steps.map((step, index) => [step.id, mission.taskIds[index]] as const),
+    );
+    // Legacy planners may omit dependency edges entirely. Preserve their
+    // historical sequential execution, while honoring explicit DAG edges.
+    const hasDeclaredDependencies = plan.steps.some(
+      (step) => step.dependencies.length > 0,
+    );
 
     const tasks: MissionTask[] = plan.steps.map(
       (step, index) => ({
@@ -504,8 +581,15 @@ export class MissionOrchestrator {
         description: step.description,
         targetReference: step.targetReference,
         status: "PENDING",
-        dependencyIds:
-          index === 0
+        dependencyIds: hasDeclaredDependencies
+          ? step.dependencies.map((dependencyId) => {
+              const dependencyTaskId = taskIdByStepId.get(dependencyId);
+              if (!dependencyTaskId) {
+                throw new Error(`Mission plan dependency could not be mapped: ${dependencyId}.`);
+              }
+              return dependencyTaskId;
+            })
+          : index === 0
             ? []
             : [mission.taskIds[index - 1]],
         dependentTaskIds: [],
@@ -520,6 +604,7 @@ export class MissionOrchestrator {
     );
 
     const graph = this.graphEngine.buildGraph(tasks);
+    mission.rootTaskIds = graph.roots;
 
     return {
       mission,

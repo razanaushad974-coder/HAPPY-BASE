@@ -7,13 +7,14 @@ import {
 } from "../async-tenant-repository";
 import type { EntityType } from "../types";
 import type { TenantScope } from "../../state/types";
+import type { Mission, MissionTask } from "../../mission/types";
 
 type CompleteScope = TenantScope & { userId: string };
 type DbResult<T = unknown> = { data: T; error: { code?: string; message?: string } | null };
 
 export interface SupabaseTenantPersistenceClient {
   rpc(
-    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record",
+    name: "happy_get_tenant_record" | "happy_list_tenant_records" | "happy_create_tenant_record" | "happy_update_tenant_record" | "happy_delete_tenant_record" | "happy_create_mission_graph",
     args: Record<string, unknown>,
   ): PromiseLike<DbResult<unknown>>;
 }
@@ -182,6 +183,22 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     if (error) mapError(error);
     if (typeof data !== "boolean") throw new Error("SUPABASE_TENANT_PERSISTENCE_INVALID_DELETE_RESULT");
     return data;
+  }
+
+  async createMissionGraph(scope: CompleteScope, mission: Mission, tasks: readonly MissionTask[]): Promise<void> {
+    completeScope(scope);
+    if (!mission || typeof mission.id !== "string" || !mission.id.trim() ||
+        !Array.isArray(tasks) || tasks.length < 1 || tasks.length > 100 ||
+        tasks.some((task) => !task || task.missionId !== mission.id || !task.id?.trim())) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Mission graph is malformed or exceeds the bounded task count.");
+    }
+    const { error } = await this.client.rpc("happy_create_mission_graph", {
+      p_organization_id: scope.organizationId,
+      p_workspace_id: scope.workspaceId,
+      p_mission: JSON.parse(serialize(mission.id, mission)) as Record<string, unknown>,
+      p_tasks: JSON.parse(JSON.stringify(tasks)) as Record<string, unknown>[],
+    });
+    if (error) mapError(error);
   }
 
   async transaction<T>(_scope: CompleteScope, _operation: (transaction: AsyncTenantPersistenceAdapter) => Promise<T>): Promise<T> {

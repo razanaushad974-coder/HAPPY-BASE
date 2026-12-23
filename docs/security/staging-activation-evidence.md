@@ -1,3 +1,41 @@
+# Current revalidation — 2026-12-23 (supersedes earlier snapshots for current readiness)
+
+This section records the latest checks available on 2026-12-23. Older dated sections below remain historical evidence and must not be treated as a fresh current-state check.
+
+## Hosted Supabase
+
+- Project: `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`), region `ap-northeast-1`.
+- The Supabase control plane reported `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.000`.
+- A read-only SQL connectivity probe (`SELECT current_user, session_user, current_database(), version(), now()`) timed out. Migration/table listing also timed out in the latest checks.
+- Therefore current hosted schema, migration ledger, role grants, dedicated worker LOGIN/session identity, and tenant data are **not freshly verified**. Historical successful migration/catalog checks below remain historical only; they do not establish current connectivity or readiness.
+- No hosted DDL, grants, inserts, or migration writes were performed during this revalidation. Do not retry bulk migration push or infer that the 31-file local source chain is applied remotely.
+
+## AWS staging
+
+- AWS identity lookup succeeded for account `388439401318`.
+- ECS cluster listing and ECR repository description were denied by an explicit AWS Organizations SCP (`p-t80njdh8`, policy under organization `o-xxle4127tu`).
+- The deny is an organization-level control and is not overridden by the assumed `AccountFullAccessRole`.
+- No AWS resource mutation, ECS task launch, ECR publication, IAM change, or network change was attempted. Staging worker deployment remains blocked until the AWS Organizations administrator grants the narrowly scoped staging permissions.
+
+## Source validation
+
+- Integration branch: `integration/durable-worker-fenced-runtime`.
+- PR: [#63](https://github.com/razanaushad974-coder/HAPPY-BASE/pull/63), still Draft/open/unmerged.
+- Exact validated source commit: `70edf3dfba3c69a848a885620298123916b13de0`.
+- HAPPY CI run [51365564392](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51365564392): **PASS** — lint, TypeScript, security/contract tests, and production build.
+- AWS worker container validation run [51365564579](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51365564579): **PASS** — image build, non-root runtime, and entrypoint checks. Image was not published or deployed.
+- Isolated Supabase PostgreSQL 17 migration/ledger replay run [51365564360](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/51365564360): **PASS** — clean replay and worker/JWT tenant-isolation checks. The optional generated-ledger commit step was skipped; no hosted migration/write is implied.
+- Latest code also remounts the Workspace memory panel when the verified organization/workspace changes, clearing stale tenant memory UI state. Server-side membership and tenant checks remain authoritative.
+- These are exact-commit CI and disposable local database validations. They do not prove hosted Supabase connectivity, AWS ECS provisioning, live provider dispatch, or full end-to-end readiness. Vercel preview build-rate-limit failures are not source test results.
+
+## Activation decision
+
+**BLOCKED — no end-to-end hosted worker activation is established.** Required gates remain: live database connectivity and migration-ledger reconciliation; real founder-authenticated tenant and active memberships; dedicated worker LOGIN and principal registration; verified database `session_user` and `current_user`; least-privilege secrets and AWS task permissions; destination-restricted network path within the ₹1,000/month ceiling; and hosted tenant-isolation, approval, fencing, crash-recovery, provider-idempotency, and reconciliation acceptance tests.
+
+Production remains untouched.
+
+---
+
 # Current verified staging state — 2026-12-10 (supersedes older snapshots below)
 
 This is the current evidence snapshot for isolated staging only. It supersedes earlier statements in this file that migration 0030 was only a candidate, and any older CI/image/migration counts.
