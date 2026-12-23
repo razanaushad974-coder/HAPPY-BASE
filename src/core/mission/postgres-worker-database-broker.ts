@@ -455,7 +455,7 @@ export class PostgresWorkerDatabaseBroker implements WorkerDatabaseBroker {
       const row = one(result.rows);
       if (row.status === "COMMITTED") return { status: "COMMITTED", fence: this.mapDispatchAttemptFence(row) };
       if (["ALREADY_COMMITTED", "STALE", "EXPIRED", "RECONCILIATION_ONLY", "DENIED"].includes(row.status)) {
-        return { status: row.status as ProviderStartIntentResult["status"] };
+        return { status: row.status as Exclude<ProviderStartIntentResult["status"], "COMMITTED"> };
       }
       throw new PostgresWorkerDatabaseBrokerError("WORKER_BROKER_INVALID_DATABASE_ROW");
     });
