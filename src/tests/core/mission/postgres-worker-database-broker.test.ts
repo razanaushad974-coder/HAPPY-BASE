@@ -268,6 +268,21 @@ async function run() {
       tenantScope, missionId: "mission-1", taskId: "task-1",
       ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
     })],
+    ["dispatch attempt fence", {
+      status: "ACQUIRED", outbox_id: "outbox-1", attempt_id: "attempt-1",
+      epoch: "0", claim_token: "claim-token-1", owner_id: "worker-instance-1",
+      expires_at: "2026-11-22T00:05:00.000Z",
+    }, (b: PostgresWorkerDatabaseBroker) => b.claimDispatchAttempt({
+      tenantScope, outboxId: "outbox-1", ownerId: "worker-instance-1", leaseMilliseconds: 30_000,
+    })],
+    ["dispatch start intent status", { status: "UNKNOWN" },
+      (b: PostgresWorkerDatabaseBroker) => b.markDispatchProviderStartIntent({
+        tenantScope,
+        fence: { outboxId: "outbox-1", attemptId: "attempt-1", epoch: 3,
+          claimToken: "claim-token-1", ownerId: "worker-instance-1",
+          expiresAt: "2026-11-22T00:05:00.000Z" },
+        providerId: "provider-1",
+      })],
   ] as const) {
     let malformedDenied = false;
     try {
