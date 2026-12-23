@@ -64,8 +64,8 @@ jobs:
           supabase --version
           supabase config validate
 
-      - name: Start isolated local Supabase stack
-        run: supabase start
+      - name: Start isolated local Supabase stack (omit non-test services)
+        run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,analytics,realtime
 
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
