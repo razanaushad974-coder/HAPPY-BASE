@@ -49,11 +49,11 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
   const [message, setMessage] = useState("Approval inbox is available to authorized founders.");
   const [error, setError] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     if (!tenant) {
       setItems([]);
       setMessage("Verify a workspace to view its approval inbox.");
-      return;
+      return false;
     }
     setLoading(true);
     setError(false);
@@ -75,10 +75,12 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
       setMessage(skipped
         ? `${valid.length} approval requests loaded; ${skipped} unsupported records safely hidden.`
         : `${valid.length} approval requests loaded from the verified workspace.`);
+      return true;
     } catch (cause) {
       setItems([]);
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not load approval inbox.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -113,7 +115,10 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
       const payload = await response.json() as { status?: string };
       if (!response.ok) throw new Error(payload.status || "MISSION_APPROVAL_DECISION_FAILED");
       setMessage(`Mission ${decision.toLowerCase()} successfully recorded. Refreshing inbox…`);
-      await refresh();
+      const refreshed = await refresh();
+      if (!refreshed) {
+        setMessage(`Mission ${decision.toLowerCase()} was recorded, but the inbox could not refresh. Use Refresh approvals to confirm the latest state.`);
+      }
     } catch (cause) {
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not record approval decision.");
