@@ -14,6 +14,7 @@ import {
   type IdempotentDispatchProvider,
   type PersistedDispatchOutcome,
 } from "../../../core/mission/durable-dispatch-worker-contract";
+import { runDispatchAttemptBehindStartBarrier } from "../../../core/mission/dispatch-attempt-runtime-gate";
 import {
   TrustedWorkerIdentityProvider,
   type VerifiedWorkerCredentialClaims,
@@ -1110,6 +1111,53 @@ async function run(): Promise<void> {
   });
   assert(emptyQueueResult.status === "NO_PENDING_DISPATCH",
     "durable worker must report an empty queue without executing a provider");
+
+  // Malformed database/RPC adapter payloads must fail closed before provider execution.
+  let malformedClaimProviderCalls = 0;
+  const malformedClaim = await runDispatchAttemptBehindStartBarrier({
+    broker: {
+      async claim() { return null as never; },
+      async markProviderStartIntent() { throw new Error("must not run after malformed claim"); },
+      async recordOutcome() { throw new Error("must not run after malformed claim"); },
+    },
+    outboxId: "outbox-malformed-claim",
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "durable-provider",
+      async dispatch() { malformedClaimProviderCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; },
+    },
+  });
+  assert(malformedClaim.status === "DENIED" && malformedClaimProviderCalls === 0,
+    "malformed claim RPC result must fail closed without invoking provider");
+
+  let malformedIntentProviderCalls = 0;
+  const malformedIntent = await runDispatchAttemptBehindStartBarrier({
+    broker: {
+      async claim(input) {
+        return {
+          status: "ACQUIRED" as const,
+          fence: {
+            outboxId: input.outboxId, attemptId: "attempt-malformed-intent", epoch: 1,
+            claimToken: "claim-token", ownerId: input.ownerId,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+        };
+      },
+      async markProviderStartIntent() { return null as never; },
+      async recordOutcome() { throw new Error("must not record after malformed start intent"); },
+    },
+    outboxId: "outbox-malformed-intent",
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    provider: {
+      providerId: "durable-provider",
+      async dispatch() { malformedIntentProviderCalls += 1; return { status: "ACKNOWLEDGED", outcome: {} }; },
+    },
+  });
+  assert(malformedIntent.status === "START_BARRIER_NOT_COMMITTED" &&
+    malformedIntent.reason === "START_INTENT_RESULT_INVALID" && malformedIntentProviderCalls === 0,
+  "malformed start-intent RPC result must fail closed before provider execution");
 
   console.log("Durable dispatch worker contract tests: PASS");
 }
