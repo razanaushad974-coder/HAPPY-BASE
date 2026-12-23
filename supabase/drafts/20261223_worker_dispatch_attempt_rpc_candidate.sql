@@ -309,7 +309,7 @@ begin
      and l.user_id=v_actor and l.mission_id=v_outbox.mission_id and l.task_id=v_outbox.task_id
    for update;
   if not found or v_lease.lease_id IS DISTINCT FROM v_outbox.lease_id
-     or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token or v_lease.owner_id<>p_owner_id
+     or v_lease.fencing_token IS DISTINCT FROM v_outbox.fencing_token or v_lease.owner_id IS DISTINCT FROM p_owner_id
      or v_lease.expires_at<=clock_timestamp() then return 'CONFLICT'; end if;
   update private.happy_dispatch_attempts a
      set lease_until=clock_timestamp()+make_interval(secs=>p_lease_milliseconds::double precision/1000),
