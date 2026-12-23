@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
+import { requiresMissionApproval } from "../../../core/mission/approval-policy";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync("src/app/api/workspace/missions/route.ts", "utf8");
+
+// A browser can tamper with the submitted plan. Only a small allowlist of
+// non-mutating steps may use the no-approval path, regardless of client flags.
+const safeStep = (action: "UNDERSTAND" | "RESEARCH" | "TEST" | "VERIFY") => ({
+  id: action,
+  order: 1,
+  action,
+  title: action,
+  description: "safe test step",
+  dependencies: [],
+  requiresApproval: false,
+  risk: "LOW" as const,
+  verificationRequired: true,
+});
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [safeStep("RESEARCH")] }), false);
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [safeStep("VERIFY")] }), false);
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), action: "DELETE" }] }), true);
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), action: "DB_SELECT" }] }), true);
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), requiresApproval: true }] }), true);
+assert.equal(requiresMissionApproval({ risk: "LOW", steps: [{ ...safeStep("RESEARCH"), risk: "HIGH" }] }), true);
+assert.equal(requiresMissionApproval({ risk: "HIGH", steps: [safeStep("RESEARCH")] }), true);
 
 // Contract-level checks complement the TypeScript build. The route must bind
 // every read/write to the request JWT and independently verified membership.
@@ -16,10 +38,8 @@ assert.match(route, /MAX_CREATE_BODY_BYTES/);
 assert.match(route, /ORIGIN_NOT_ALLOWED/);
 assert.match(route, /UNSUPPORTED_MEDIA_TYPE/);
 assert.match(route, /INVALID_EXECUTION_PLAN/);
-assert.match(route, /APPROVAL_REQUIRED_ACTIONS/);
-assert.match(route, /AUTO_EXECUTION_SAFE_ACTIONS/);
-assert.match(route, /Client-submitted plans are untrusted/);
-assert.match(route, /!AUTO_EXECUTION_SAFE_ACTIONS\.has\(step\.action\)/);
+assert.match(route, /requiresMissionApproval\(plan\)/);
+assert.match(route, /approval-policy/);
 assert.match(route, /plan\.risk !== "LOW"/);
 assert.match(route, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
 assert.match(route, /MISSION_CREATED_WAITING_APPROVAL/);
