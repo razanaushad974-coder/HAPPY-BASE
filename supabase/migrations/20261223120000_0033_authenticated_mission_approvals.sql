@@ -5,11 +5,76 @@ begin;
 
 -- The approval RPC derives the caller from auth.uid() and independently
 -- rechecks active organization/workspace membership plus founder ownership.
--- Only the narrowly scoped tenant RPC owner may inspect role columns.
-grant select (role) on private.organization_memberships
-  to happy_tenant_scope_rpc_owner;
-grant select (role) on private.workspace_memberships
-  to happy_tenant_scope_rpc_owner;
+-- Dedicated NOLOGIN owner: do not broaden the generic tenant persistence
+-- owner. This role can read/update records only inside the caller's active
+-- tenant and is reachable solely through the two founder-checked RPCs.
+do $role$
+begin
+  if not exists (select 1 from pg_catalog.pg_roles where rolname='happy_mission_approval_rpc_owner') then
+    create role happy_mission_approval_rpc_owner;
+  end if;
+end
+$role$;
+alter role happy_mission_approval_rpc_owner
+  with no login no superuser no createdb no createrole no inherit no replication nobypassrls;
+grant usage on schema private, public to happy_mission_approval_rpc_owner;
+grant execute on function private.happy_current_authenticated_user_id()
+  to happy_mission_approval_rpc_owner;
+grant execute on function public.happy_lock_active_tenant_scope(uuid,uuid)
+  to happy_mission_approval_rpc_owner;
+grant execute on function public.happy_has_active_tenant_scope(uuid,uuid)
+  to happy_mission_approval_rpc_owner;
+
+-- The approval owner has read-only visibility of canonical membership rows.
+-- It cannot mutate identity or membership data.
+drop policy if exists happy_mission_approval_rpc_owner_select on private.organizations;
+create policy happy_mission_approval_rpc_owner_select on private.organizations
+  for select to happy_mission_approval_rpc_owner using (true);
+drop policy if exists happy_mission_approval_rpc_owner_select on private.workspaces;
+create policy happy_mission_approval_rpc_owner_select on private.workspaces
+  for select to happy_mission_approval_rpc_owner using (true);
+drop policy if exists happy_mission_approval_rpc_owner_select on private.organization_memberships;
+create policy happy_mission_approval_rpc_owner_select on private.organization_memberships
+  for select to happy_mission_approval_rpc_owner using (true);
+drop policy if exists happy_mission_approval_rpc_owner_select on private.workspace_memberships;
+create policy happy_mission_approval_rpc_owner_select on private.workspace_memberships
+  for select to happy_mission_approval_rpc_owner using (true);
+
+grant select (organization_id, status) on private.organizations
+  to happy_mission_approval_rpc_owner;
+grant select (organization_id, workspace_id, status) on private.workspaces
+  to happy_mission_approval_rpc_owner;
+grant select (organization_id, user_id, status, role) on private.organization_memberships
+  to happy_mission_approval_rpc_owner;
+grant select (organization_id, workspace_id, user_id, status, role) on private.workspace_memberships
+  to happy_mission_approval_rpc_owner;
+
+-- The dedicated owner may inspect tenant records and update only their JSON
+-- payload/version/timestamp. The RLS policy limits every row to the active
+-- JWT tenant; user_id and tenant identity columns are never writable.
+drop policy if exists happy_mission_approval_rpc_owner_select on public.happy_tenant_records;
+create policy happy_mission_approval_rpc_owner_select on public.happy_tenant_records
+  for select to happy_mission_approval_rpc_owner
+  using (public.happy_has_active_tenant_scope(organization_id, workspace_id));
+drop policy if exists happy_mission_approval_rpc_owner_insert on public.happy_tenant_records;
+create policy happy_mission_approval_rpc_owner_insert on public.happy_tenant_records
+  for insert to happy_mission_approval_rpc_owner
+  with check (
+    user_id = private.happy_current_authenticated_user_id()
+    and version = 1
+    and public.happy_has_active_tenant_scope(organization_id, workspace_id)
+  );
+drop policy if exists happy_mission_approval_rpc_owner_update on public.happy_tenant_records;
+create policy happy_mission_approval_rpc_owner_update on public.happy_tenant_records
+  for update to happy_mission_approval_rpc_owner
+  using (public.happy_has_active_tenant_scope(organization_id, workspace_id))
+  with check (public.happy_has_active_tenant_scope(organization_id, workspace_id));
+
+grant select on public.happy_tenant_records to happy_mission_approval_rpc_owner;
+grant insert (organization_id, workspace_id, user_id, entity_type, record_id, version, data, created_at, updated_at)
+  on public.happy_tenant_records to happy_mission_approval_rpc_owner;
+grant update (data, version, updated_at) on public.happy_tenant_records
+  to happy_mission_approval_rpc_owner;
 
 create or replace function public.list_authenticated_mission_approvals(
   p_organization_id uuid,
@@ -261,9 +326,9 @@ $decide_approval$;
 
 grant create on schema public to happy_tenant_scope_rpc_owner;
 alter function public.list_authenticated_mission_approvals(uuid,uuid,integer)
-  owner to happy_tenant_scope_rpc_owner;
+  owner to happy_mission_approval_rpc_owner;
 alter function public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)
-  owner to happy_tenant_scope_rpc_owner;
+  owner to happy_mission_approval_rpc_owner;
 revoke create on schema public from happy_tenant_scope_rpc_owner;
 
 revoke all on function public.list_authenticated_mission_approvals(uuid,uuid,integer)
