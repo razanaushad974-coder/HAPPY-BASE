@@ -94,59 +94,48 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
 export function extractWorkspaceFileOperation(
   input: unknown,
 ): WorkspaceFileOperationRequest | null {
-  if (
-    typeof input !== "object" ||
-    input === null
-  ) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return null;
   }
 
-  const value =
-    input as {
-      operation?: unknown;
-      action?: unknown;
-      path?: unknown;
-      destinationPath?: unknown;
-      content?: unknown;
-      expectedPreviousContentHash?: unknown;
-      changes?: unknown;
-      fileChanges?: unknown;
-    };
+  const value = input as Record<string, unknown>;
+  const allowed = new Set([
+    "operation", "action", "path", "destinationPath", "content",
+    "expectedPreviousContentHash", "changes", "fileChanges",
+  ]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) return null;
 
-  const direct = normalizeOperation(
-    value as Record<string, unknown>,
-  );
+  if (value.operation !== undefined && value.action !== undefined &&
+      value.operation !== value.action) return null;
 
-  if (direct) {
-    return direct;
+  const hasChanges = value.changes !== undefined;
+  const hasFileChanges = value.fileChanges !== undefined;
+  if (hasChanges && hasFileChanges) return null;
+
+  const hasDirectFields = ["operation", "action", "path", "destinationPath",
+    "content", "expectedPreviousContentHash"].some((key) => value[key] !== undefined);
+
+  if (hasDirectFields) {
+    if (hasChanges || hasFileChanges) return null;
+    return normalizeOperation(value);
   }
 
-  const candidates =
-    Array.isArray(value.changes)
-      ? value.changes
-      : Array.isArray(value.fileChanges)
-        ? value.fileChanges
-        : [];
-
-  for (const candidate of candidates) {
-    if (
-      typeof candidate !== "object" ||
-      candidate === null
-    ) {
-      continue;
-    }
-
-    const normalized =
-      normalizeOperation(
-        candidate as Record<string, unknown>,
-      );
-
-    if (normalized) {
-      return normalized;
-    }
-  }
-
-  return null;
+  const candidates = hasChanges ? value.changes : hasFileChanges ? value.fileChanges : undefined;
+  if (!Array.isArray(candidates) || candidates.length !== 1) return null;
+  const candidate = candidates[0];
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return null;
+  const normalized = normalizeOperation(candidate as Record<string, unknown>);
+  if (!normalized) return null;
+  const candidateKeys = Object.keys(candidate);
+  const candidateAllowed = new Set([
+    "operation", "action", "path", "destinationPath", "content",
+    "expectedPreviousContentHash",
+  ]);
+  if (candidateKeys.some((key) => !candidateAllowed.has(key))) return null;
+  const record = candidate as Record<string, unknown>;
+  if (record.operation !== undefined && record.action !== undefined &&
+      record.operation !== record.action) return null;
+  return normalized;
 }
 
 /**
