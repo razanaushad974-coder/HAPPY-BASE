@@ -51,6 +51,26 @@ function normalizeOperation(
     return null;
   }
 
+  const hasDestination = value.destinationPath !== undefined;
+  const hasContent = value.content !== undefined;
+  const hasExpectedHash = value.expectedPreviousContentHash !== undefined;
+  if (
+    ((action === "CREATE" || action === "MODIFY") &&
+      typeof value.content !== "string") ||
+    ((action === "COPY" || action === "MOVE" || action === "RENAME") &&
+      typeof value.destinationPath !== "string") ||
+    ((action === "READ" || action === "DELETE") &&
+      (hasContent || hasDestination || hasExpectedHash)) ||
+    ((action === "CREATE" || action === "MODIFY") && hasDestination) ||
+    ((action === "COPY" || action === "MOVE" || action === "RENAME") &&
+      (hasContent || hasExpectedHash)) ||
+    (hasExpectedHash &&
+      (typeof value.expectedPreviousContentHash !== "string" ||
+        value.expectedPreviousContentHash.trim().length === 0))
+  ) {
+    return null;
+  }
+
   return {
     action,
     path: value.path,
