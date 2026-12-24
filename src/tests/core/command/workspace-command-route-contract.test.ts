@@ -49,7 +49,7 @@ assert.match(ui, /plan: planResult\.plan/);
 assert.match(ui, /No task was executed/);
 assert.match(ui, /planResult\.plan\.status !== "READY" && planResult\.plan\.status !== "WAITING_APPROVAL"/);
 assert.doesNotMatch(ui, /\/api\/execution|approveMission|executeTask|runWorker/i);
-assert.ok(runtime.includes("<WorkspaceCommandCenter key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onMissionCreated={onMissionCreated}/>"));
+assert.match(runtime, /<WorkspaceCommandCenter key=\{tenantKey\} tenant=\{tenant\} activeMissionId=\{activeMissionId\} activeTaskId=\{activeTaskId\} onMissionCreated=\{onMissionChanged\}\/>/);
 assert.ok(runtime.includes("<WorkspaceMissionBoard key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onSelectActiveContext={selectActiveContext} refreshKey={missionRefreshKey}/>"));
 assert.match(missionBoard, /\/api\/workspace\/missions/);
 assert.match(missionBoard, /method: "GET"/);
