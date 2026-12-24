@@ -138,6 +138,18 @@ async function main(): Promise<void> {
   );
   expectResolved(devanagariExplicitProject, "PROJECT", "project-happy");
 
+  const devanagariExplicitMission = resolveContext(
+    { activeMissionId: "mission-001" },
+    "इस मिशन को continue करो",
+  );
+  expectResolved(devanagariExplicitMission, "MISSION", "mission-001");
+
+  const devanagariExplicitTask = resolveContext(
+    { activeTaskId: "task-001" },
+    "इस टास्क को complete करो",
+  );
+  expectResolved(devanagariExplicitTask, "TASK", "task-001");
+
   // ==================================================
   // UNKNOWN REFERENCE
   // ==================================================
