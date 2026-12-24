@@ -33,6 +33,18 @@ function main(): void {
     );
   }
 
+  for (const [input, expected] of [
+    ["Open the browser", "CONTROL"],
+    ["Browser kholo", "CONTROL"],
+    ["ब्राउज़र खोलो", "CONTROL"],
+    ["App band karo", "CONTROL"],
+  ] as const) {
+    const detected = engine.create(input);
+    if (detected.mode !== expected) {
+      throw new Error(`Founder CONTROL intent failed for "${input}": ${detected.mode}`);
+    }
+  }
+
   console.log("Founder command test: PASS");
 
   console.log({
