@@ -657,10 +657,21 @@ $assertions$;
 -- this candidate, so the append-only ledger must authorize that exact role.
 grant execute on function private.happy_is_active_mission_approver_scope(uuid,uuid)
   to happy_mission_approval_rpc_owner_v2;
+grant select on public.happy_tenant_records to happy_mission_approval_rpc_owner_v2;
 grant insert (
   organization_id,workspace_id,mission_id,requester_user_id,approver_user_id,
   decision,reason,mission_version_before,mission_version_after,occurred_at
 ) on private.mission_approval_events to happy_mission_approval_rpc_owner_v2;
+drop policy if exists happy_tenant_records_mission_approval_select_v2
+  on public.happy_tenant_records;
+create policy happy_tenant_records_mission_approval_select_v2
+  on public.happy_tenant_records
+  for select to happy_mission_approval_rpc_owner_v2
+  using (
+    entity_type in ('MISSION','TASK')
+    and user_id<>private.happy_current_authenticated_user_id()
+    and private.happy_is_active_mission_approver_scope(organization_id,workspace_id)
+  );
 drop policy if exists happy_mission_approval_event_insert_v2
   on private.mission_approval_events;
 create policy happy_mission_approval_event_insert_v2
@@ -676,7 +687,12 @@ create policy happy_mission_approval_event_insert_v2
          and m.user_id=mission_approval_events.requester_user_id
          and m.entity_type='MISSION'
          and m.record_id=mission_approval_events.mission_id
-         and m.version=mission_approval_events.mission_version_before
+         and m.version=mission_approval_events.mission_version_after
+         and m.data->>'status' =
+           case mission_approval_events.decision
+             when 'APPROVED' then 'READY'
+             when 'REJECTED' then 'CANCELLED'
+           end
     )
   );
 
