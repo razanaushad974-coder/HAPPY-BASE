@@ -1321,6 +1321,10 @@ export class HappyOrchestrationEngine {
                 missionId: currentMission.id,
                 status: currentMission.status,
                 progressPercent: currentMission.progressPercent,
+                tasks: currentTasks.map((task) => ({
+                    id: task.id,
+                    status: task.status,
+                })),
                 completedTaskIds: currentMission.completedTaskIds,
                 blockedTaskIds: currentMission.blockedTaskIds,
                 failedTaskIds: currentMission.failedTaskIds,
