@@ -614,6 +614,13 @@ ALTER FUNCTION public.decide_authenticated_mission_approval(uuid,uuid,text,bigin
 -- required EXECUTE privilege so SECURITY DEFINER calls remain functional.
 GRANT EXECUTE ON FUNCTION private.happy_is_active_mission_approver_scope(uuid,uuid)
   TO happy_mission_approval_rpc_owner_v2;
+-- Restore the helper's SECURITY DEFINER principal too. The candidate harness
+-- temporarily owns it with the legacy role; leaving it there makes its table
+-- access depend on legacy grants after the RPCs return to the hardened v2 role.
+GRANT CREATE ON SCHEMA private TO happy_mission_approval_rpc_owner_v2;
+ALTER FUNCTION private.happy_is_active_mission_approver_scope(uuid,uuid)
+  OWNER TO happy_mission_approval_rpc_owner_v2;
+REVOKE CREATE ON SCHEMA private FROM happy_mission_approval_rpc_owner_v2;
 REVOKE CREATE ON SCHEMA public FROM happy_mission_approval_rpc_owner_v2;
 SQL
 
