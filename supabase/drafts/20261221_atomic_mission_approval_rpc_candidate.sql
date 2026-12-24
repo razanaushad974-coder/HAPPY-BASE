@@ -230,6 +230,8 @@ alter function private.happy_is_active_mission_approver_scope(uuid,uuid)
   owner to happy_mission_approval_rpc_owner;
 revoke all on function private.happy_is_active_mission_approver_scope(uuid,uuid)
   from public,anon,authenticated,service_role;
+grant execute on function private.happy_is_active_mission_approver_scope(uuid,uuid)
+  to happy_mission_approval_rpc_owner;
 revoke all on function private.reject_mission_approval_event_mutation()
   from public,anon,authenticated,service_role;
 revoke create on schema private from happy_mission_approval_rpc_owner;
