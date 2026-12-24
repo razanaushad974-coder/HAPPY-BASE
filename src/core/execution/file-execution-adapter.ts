@@ -89,6 +89,28 @@ function normalizeOperation(
   };
 }
 
+function hasValidOperationShape(operation: WorkspaceFileOperationRequest): boolean {
+  const hasContent = operation.content !== undefined;
+  const hasDestination = operation.destinationPath !== undefined;
+  const hasExpectedHash = operation.expectedPreviousContentHash !== undefined;
+  switch (operation.action) {
+    case "CREATE":
+      return hasContent && !hasDestination && !hasExpectedHash;
+    case "MODIFY":
+      return hasContent && !hasDestination;
+    case "COPY":
+    case "MOVE":
+    case "RENAME":
+      return hasDestination && !hasContent && !hasExpectedHash &&
+        operation.path !== operation.destinationPath;
+    case "READ":
+    case "DELETE":
+      return !hasContent && !hasDestination && !hasExpectedHash;
+    default:
+      return false;
+  }
+}
+
 function isSafeRelativeWorkspacePath(value: string): boolean {
   if (!value.trim() || [...value].some((character) => character.charCodeAt(0) < 32)) return false;
   const firstCharacter = value.charCodeAt(0);
@@ -186,6 +208,8 @@ export class FileExecutionAdapter
   implements ExecutionAdapter
 {
   public readonly capability = "FILE" as const;
+  /** Serialize authorization + execution on this request-scoped adapter. */
+  private executionQueue: Promise<void> = Promise.resolve();
 
   constructor(
     /**
@@ -220,7 +244,16 @@ export class FileExecutionAdapter
     );
   }
 
-  async execute(
+  execute(request: ExecutionRequest): Promise<ExecutionResult> {
+    const run = this.executionQueue.then(
+      () => this.executeExclusive(request),
+      () => this.executeExclusive(request),
+    );
+    this.executionQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async executeExclusive(
     request: ExecutionRequest,
   ): Promise<ExecutionResult> {
     const startedAt =
@@ -255,6 +288,14 @@ export class FileExecutionAdapter
         ),
         error:
           "No valid file operation was supplied.",
+      };
+    }
+
+    // Enforce complete action-specific fields before consuming approval.
+    if (!hasValidOperationShape(operation)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation fields do not match the selected operation contract.",
       };
     }
 
