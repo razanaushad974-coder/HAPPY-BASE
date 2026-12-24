@@ -1332,7 +1332,9 @@ export class HappyOrchestrationEngine {
                 evidenceIds: [...new Set(allEvidenceIds)],
                 verifiedAt: new Date().toISOString(),
             }),
-            confidence: "HIGH" as const,
+            // Only a fully completed mission with all required task gates passed is high-confidence memory.
+            // Partial, blocked, failed, or disconnected outcomes remain low-trust context.
+            confidence: finalStatus === "COMPLETED" ? "HIGH" as const : "LOW" as const,
             source: "PIPELINE_MISSION_OUTCOME",
         };
         if (existingOutcomeMemory[0]) {
