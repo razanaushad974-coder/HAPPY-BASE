@@ -785,6 +785,7 @@ contextSummary:
         const transitionTask = async (
             taskId: string,
             status: import("../mission/types").TaskStatus,
+            verificationRequestId?: string,
         ): Promise<{ mission: typeof currentMission; tasks: typeof currentTasks }> => {
             if (durableTenantScope && this.tenantPersistence) {
                 const persisted = await this.mission.transitionTaskDurable({
@@ -793,6 +794,7 @@ contextSummary:
                     missionId: currentMission.id,
                     taskId,
                     status,
+                    ...(verificationRequestId ? { verificationRequestId } : {}),
                 });
                 return { mission: persisted.mission, tasks: persisted.graph.tasks };
             }
@@ -1127,7 +1129,7 @@ contextSummary:
                     sawBlocked = true;
                 }
 
-                const finalized = await transitionTask(task.id, finalTaskStatus);
+                const finalized = await transitionTask(task.id, finalTaskStatus, verificationRequestId);
                 currentMission = finalized.mission;
                 currentTasks = finalized.tasks;
 
