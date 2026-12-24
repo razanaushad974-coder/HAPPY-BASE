@@ -4,6 +4,9 @@ on:
   pull_request:
     branches:
       - platform/full-happy-audit-and-integration
+      - integration/authenticated-mission-approvals
+      - feat/model-b-recovery-capability-runtime-contract
+      - feat/file-execution-request-scoped-composition
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
@@ -11,8 +14,14 @@ on:
       - "scripts/security/generate-staging-migration-chain.sh"
       - "scripts/security/supabase-local-jwt-tenant-isolation.sh"
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
+      - "scripts/security/postgres-model-b-recovery-foundation-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
+      - "scripts/security/supabase-local-mission-approval-integration.sh"
+      - "scripts/security/postgres-model-b-recovery-rpc-integration.sh"
+      - "supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql"
       - "docs/security/supabase-staging-migration-chain.md"
       - "docs/security/supabase-staging-migration-checksums.sha256"
+      - "src/tests/core/mission/model-b-recovery-*.test.ts"
       - ".github/workflows/staging-migration-chain.yml"
   push:
     branches:
@@ -26,6 +35,9 @@ on:
       - "scripts/security/supabase-local-worker-tenant-persistence-integration.sh"
       - "docs/security/supabase-staging-migration-chain.md"
       - "docs/security/supabase-staging-migration-checksums.sha256"
+      - "scripts/security/postgres-model-b-recovery-foundation-integration.sh"
+      - "scripts/security/supabase-local-atomic-mission-graph-integration.sh"
+      - "scripts/security/supabase-local-mission-approval-integration.sh"
       - ".github/workflows/staging-migration-chain.yml"
 
 permissions:
@@ -68,6 +80,11 @@ jobs:
           supabase --version
           supabase config validate
 
+      - name: Disable unused local email catcher for database-only integration
+        run: |
+          sed -i '/^\\[local_smtp\\]/,/^\\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
+          grep -A2 '^\\[local_smtp\\]' supabase/config.toml
+
       - name: Start isolated local Supabase stack (omit non-test services)
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,analytics,realtime
 
@@ -76,6 +93,21 @@ jobs:
 
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
+
+      - name: Apply canonical FILE grant lifecycle candidate on disposable local Supabase only
+        run: |
+          eval "$(supabase status --output env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+
+      - name: Verify atomic mission graph RPCs with real local Supabase JWTs
+        run: bash scripts/security/supabase-local-atomic-mission-graph-integration.sh
+
+      - name: Verify mission founder approval with real local Supabase JWTs
+        run: bash scripts/security/supabase-local-mission-approval-integration.sh
+
+      - name: Verify Model B recovery RPC lifecycle on disposable PostgreSQL 17
+        run: bash scripts/security/postgres-model-b-recovery-foundation-integration.sh
 
       - name: Parse and apply dispatch-attempt SQL candidate on disposable local PostgreSQL
         run: |
