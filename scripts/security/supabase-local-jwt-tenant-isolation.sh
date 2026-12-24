@@ -373,21 +373,26 @@ jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY"
   cat "$tmp_dir/mission-founder-decision-result.json" >&2
   exit 1
 }
-rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_NOT_FOUND
+rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_VERSION_CONFLICT
+# The approval RPC writes immutable evidence to private.mission_approval_events,
+# not to the generic happy_tenant_records table. Assert both JWT actors and the
+# mission/task state against that canonical append-only event.
 approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
-  -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
-SELECT r.user_id::text || ':' || (r.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
-FROM public.happy_tenant_records r
-JOIN public.happy_tenant_records m ON m.organization_id=r.organization_id
- AND m.workspace_id=r.workspace_id AND m.entity_type='MISSION' AND m.record_id=:'mission_id'
-JOIN public.happy_tenant_records t ON t.organization_id=r.organization_id
- AND t.workspace_id=r.workspace_id AND t.entity_type='TASK'
+  -v workspace_a="$workspace_a" -v mission_id="$mission_id" \
+  -v user_a="$user_a" -v user_b="$user_b" <<'SQL'
+SELECT e.requester_user_id::text || ':' || e.approver_user_id::text || ':'
+       || e.decision || ':' || (m.data->>'status') || ':' || (t.data->>'status')
+FROM private.mission_approval_events e
+JOIN public.happy_tenant_records m ON m.organization_id=e.organization_id
+ AND m.workspace_id=e.workspace_id AND m.entity_type='MISSION' AND m.record_id=e.mission_id
+JOIN public.happy_tenant_records t ON t.organization_id=m.organization_id
+ AND t.workspace_id=m.workspace_id AND t.entity_type='TASK'
  AND t.record_id=(m.data->'taskIds'->>0)
-WHERE r.organization_id=:'org_a' AND r.workspace_id=:'workspace_a'
- AND r.entity_type='APPROVAL' AND r.record_id=:'mission_id' || ':1';
+WHERE e.organization_id=:'org_a' AND e.workspace_id=:'workspace_a'
+ AND e.mission_id=:'mission_id';
 SQL
 )"
-[[ "$approval_evidence" == "$user_b:APPROVED:READY:PENDING" ]] || {
+[[ "$approval_evidence" == "$user_a:$user_b:APPROVED:READY:PENDING" ]] || {
   echo "Approval evidence/mission/task state mismatch: $approval_evidence" >&2
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'DIAGNOSTIC_SQL' >&2
 SELECT entity_type, record_id, user_id, version, data
@@ -398,9 +403,13 @@ WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
       SELECT jsonb_array_elements_text(data->'taskIds')
       FROM public.happy_tenant_records
       WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
-        AND entity_type='MISSION' AND record_id=:'mission_id'))
-    OR (entity_type='APPROVAL' AND record_id LIKE :'mission_id' || ':%'))
-ORDER BY entity_type, record_id;
+        AND entity_type='MISSION' AND record_id=:'mission_id'));
+SELECT organization_id, workspace_id, mission_id, requester_user_id,
+       approver_user_id, decision, mission_version_before,
+       mission_version_after, occurred_at
+FROM private.mission_approval_events
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND mission_id=:'mission_id';
 DIAGNOSTIC_SQL
   exit 1
 }
