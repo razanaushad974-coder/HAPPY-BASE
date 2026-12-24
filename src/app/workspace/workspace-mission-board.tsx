@@ -93,7 +93,7 @@ export default function WorkspaceMissionBoard({
 
   return (
     <>
-    <WorkspaceMissionApprovals tenant={tenant} />
+    <WorkspaceMissionApprovals tenant={tenant} refreshKey={refreshKey} />
     <section className="mt-6 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6" aria-labelledby="mission-board-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
