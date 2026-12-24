@@ -378,8 +378,8 @@ rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token
 # tenant ledger. Assert requester, authenticated founder actor, decision, and
 # resulting mission/task state from that persisted record.
 approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
-  -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'SQL'
-SELECT m.user_id::text || ':' || a.user_id::text || ':'
+  -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
+SELECT m.user_id::text || ':' || (a.data->>'actorUserId') || ':'
        || (a.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
 FROM public.happy_tenant_records a
 JOIN public.happy_tenant_records m
@@ -392,7 +392,7 @@ WHERE a.organization_id=:'org_a' AND a.workspace_id=:'workspace_a'
   AND a.entity_type='APPROVAL'
   AND a.record_id=:'mission_id' || ':1'
   AND a.data->>'missionId'=:'mission_id'
-  AND a.data->>'actorUserId'=a.user_id::text
+  AND a.data->>'actorUserId'=:'user_b'
   AND a.data->>'missionVersionBeforeDecision'='1'
   AND a.data->>'missionVersionAfterDecision'='2';
 SQL
