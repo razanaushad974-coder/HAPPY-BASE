@@ -298,6 +298,19 @@ SQL
 # Mission-level approval is tenant-wide: a FOUNDER/OWNER can approve a
 # mission created by another active workspace member. A member cannot list or
 # decide approvals, and cross-tenant selectors never disclose another inbox.
+# Promote the separate test principal to the exact founder/owner role
+# required by the approval RPC. Earlier tenant-context tests intentionally
+# exercised this principal as a regular member.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_b="$user_b" -v org_a="$org_a" -v workspace_a="$workspace_a" <<'SQL'
+UPDATE private.organization_memberships
+   SET role='FOUNDER'
+ WHERE organization_id=:'org_a' AND user_id=:'user_b' AND status='ACTIVE';
+UPDATE private.workspace_memberships
+   SET role='OWNER'
+ WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+   AND user_id=:'user_b' AND status='ACTIVE';
+SQL
+
 mission_id="jwt-member-mission-${run_suffix}"
 task_id="jwt-member-task-${run_suffix}"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
