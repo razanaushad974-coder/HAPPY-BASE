@@ -771,6 +771,8 @@ export async function dispatchClaimedOutboxItem(
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
       (observation as { provider: string }).provider === provider.providerId &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
+      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&
       typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
@@ -779,7 +781,7 @@ export async function dispatchClaimedOutboxItem(
       const failure = observation as Extract<ProviderDispatchObservation, { kind: "DEFINITIVE_FAILURE" }>;
       outcome = {
         status: "FAILED",
-        outcome: { provider: failure.provider, code: failure.code, message: failure.message },
+        outcome: { provider: failure.provider, providerRequestId: failure.providerRequestId, code: failure.code, message: failure.message },
       };
     } else {
       // An unknown or malformed response cannot prove either success or failure.
@@ -829,10 +831,12 @@ export async function dispatchClaimedOutboxItem(
 
 
 export type DurableRecoveryPollResult =
+  | { readonly status: "RECOVERY_CONFIGURATION_INVALID" }
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
+  | { readonly status: "RECOVERY_BUSY"; readonly outboxId: string }
   | { readonly status: "PROCESSED"; readonly outboxId: string; readonly result: DispatchWorkerResult };
 
 /**
@@ -879,7 +883,7 @@ export async function runNextRecoveredDispatch(input: {
       typeof input.broker.markRecoveredProviderStartIntent !== "function" ||
       typeof input.broker.heartbeatRecoveredDispatchAttempt !== "function" ||
       typeof input.broker.recordRecoveredDispatchOutcome !== "function") {
-    return { status: "NO_RECOVERABLE_DISPATCH" };
+    return { status: "RECOVERY_CONFIGURATION_INVALID" };
   }
 
   let candidates: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>;
@@ -955,7 +959,9 @@ export async function runNextRecoveredDispatch(input: {
   if (recovered.status !== "RECOVERED") {
     return recovered.status === "RECONCILIATION_REQUIRED"
       ? { status: "RECONCILIATION_REQUIRED", outboxId: candidate.outboxId }
-      : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+      : recovered.status === "BUSY"
+        ? { status: "RECOVERY_BUSY", outboxId: candidate.outboxId }
+        : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
   const { fence, capability } = recovered;
   if (
