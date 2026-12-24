@@ -600,13 +600,16 @@ grep -q "MISSION_APPROVAL_EVIDENCE_IS_APPEND_ONLY" "$tmp_dir/immutable.err" || {
 }
 
 # The legacy candidate harness temporarily reassigns the RPCs to its
-# candidate owner role. Restore the canonical migration's hardened owner so
-# subsequent tenant-isolation checks observe the actual committed schema.
+# candidate owner role. PostgreSQL requires the new owner to have CREATE on
+# the containing schema during ownership transfer. Grant it only for this
+# disposable local-test cleanup, then immediately restore the hardened ACL.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+GRANT CREATE ON SCHEMA public TO happy_mission_approval_rpc_owner_v2;
 ALTER FUNCTION public.list_authenticated_mission_approvals(uuid,uuid,integer)
   OWNER TO happy_mission_approval_rpc_owner_v2;
 ALTER FUNCTION public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)
   OWNER TO happy_mission_approval_rpc_owner_v2;
+REVOKE CREATE ON SCHEMA public FROM happy_mission_approval_rpc_owner_v2;
 SQL
 
 echo "Atomic mission approval PostgreSQL + authenticated founder JWT integration: PASS"
