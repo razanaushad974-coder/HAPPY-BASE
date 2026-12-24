@@ -302,7 +302,7 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
-          (operation.action === "READ" && typeof candidate.content !== "string") ||
+          (operation.action === "READ" && (typeof candidate.content !== "string" || candidate.changedFiles.length > 0)) ||
           (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
           ...baseResult(request, "FAILED", startedAt),
