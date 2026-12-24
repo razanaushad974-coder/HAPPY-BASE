@@ -82,8 +82,8 @@ jobs:
 
       - name: Disable unused local email catcher for database-only integration
         run: |
-          sed -i '/^\\[local_smtp\\]/,/^\\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
-          grep -A2 '^\\[local_smtp\\]' supabase/config.toml
+          sed -i '/^\[local_smtp\\]/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
+          grep -A2 '^\[local_smtp\\]' supabase/config.toml
 
       - name: Start isolated local Supabase stack (omit non-test services)
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,analytics,realtime
