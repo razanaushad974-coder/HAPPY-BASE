@@ -389,6 +389,19 @@ SQL
 )"
 [[ "$approval_evidence" == "$user_b:APPROVED:READY:PENDING" ]] || {
   echo "Approval evidence/mission/task state mismatch: $approval_evidence" >&2
+  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'DIAGNOSTIC_SQL' >&2
+SELECT entity_type, record_id, user_id, version, data
+FROM public.happy_tenant_records
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND ((entity_type='MISSION' AND record_id=:'mission_id')
+    OR (entity_type='TASK' AND record_id IN (
+      SELECT jsonb_array_elements_text(data->'taskIds')
+      FROM public.happy_tenant_records
+      WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+        AND entity_type='MISSION' AND record_id=:'mission_id'))
+    OR (entity_type='APPROVAL' AND record_id LIKE :'mission_id' || ':%'))
+ORDER BY entity_type, record_id;
+DIAGNOSTIC_SQL
   exit 1
 }
 echo "PASS: real JWT mission approvals enforce founder role, tenant-wide inbox, cross-tenant denial, atomic decision, actor evidence and stale-version replay denial."
