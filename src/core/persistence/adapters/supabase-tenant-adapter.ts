@@ -450,13 +450,13 @@ export class SupabaseTenantPersistenceAdapter implements AsyncTenantPersistenceA
     });
     if (error) mapError(error);
 
-    const result = data as { mission?: { organization_id?: string; workspace_id?: string; user_id?: string; record_id?: string; version?: number }; task_count?: number } | null;
-    if (!result || result.mission?.organization_id !== scope.organizationId ||
-        result.mission.workspace_id !== scope.workspaceId ||
-        result.mission.user_id !== scope.userId ||
-        result.mission.record_id !== mission.id ||
-        result.mission.version !== 1 ||
-        result.task_count !== tasks.length) {
+    // The SECURITY DEFINER RPC verifies the authenticated actor and locked
+    // tenant scope internally. Its public result is deliberately minimal and
+    // camel-cased: { missionId, taskCount, status }.
+    const result = data as { missionId?: string; taskCount?: number; status?: string } | null;
+    if (!result || result.missionId !== missionSnapshot.id ||
+        result.taskCount !== taskSnapshots.length ||
+        result.status !== "CREATED") {
       throw new Error("SUPABASE_ATOMIC_MISSION_GRAPH_INVALID_RESULT");
     }
   }
