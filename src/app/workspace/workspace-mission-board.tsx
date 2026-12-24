@@ -37,12 +37,14 @@ export default function WorkspaceMissionBoard({
   activeTaskId,
   onSelectActiveContext,
   refreshKey,
+  onMissionChanged,
 }: {
   tenant: VerifiedTenant | null;
   activeMissionId: string | null;
   activeTaskId: string | null;
   onSelectActiveContext: (missionId: string | null, taskId: string | null) => void;
   refreshKey: number;
+  onMissionChanged: () => void;
 }) {
   const [missions, setMissions] = useState<MissionRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -93,7 +95,7 @@ export default function WorkspaceMissionBoard({
 
   return (
     <>
-    <WorkspaceMissionApprovals tenant={tenant} refreshKey={refreshKey} />
+    <WorkspaceMissionApprovals tenant={tenant} refreshKey={refreshKey} onDecisionRecorded={onMissionChanged} />
     <section className="mt-6 rounded-2xl border border-white/[0.09] bg-white/[0.025] p-5 sm:p-6" aria-labelledby="mission-board-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
