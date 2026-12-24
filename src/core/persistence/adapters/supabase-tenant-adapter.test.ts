@@ -82,16 +82,7 @@ function fixture(): { adapter: SupabaseTenantPersistenceAdapter; calls: Array<{ 
         const mission = args.p_mission as { id: string };
         const tasks = args.p_tasks as unknown[];
         return {
-          data: {
-            mission: {
-              organization_id: args.p_organization_id,
-              workspace_id: args.p_workspace_id,
-              user_id: "user-1",
-              record_id: mission.id,
-              version: 1,
-            },
-            task_count: tasks.length,
-          },
+          data: { missionId: mission.id, taskCount: tasks.length, status: "CREATED" },
           error: null,
         };
       }
