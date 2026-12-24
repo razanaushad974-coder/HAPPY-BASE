@@ -373,7 +373,7 @@ jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY"
   cat "$tmp_dir/mission-founder-decision-result.json" >&2
   exit 1
 }
-rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_VERSION_CONFLICT
+rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_NOT_FOUND
 approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
   -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
 SELECT r.user_id::text || ':' || (r.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
