@@ -13,6 +13,7 @@ export interface NamedExecutorContext {
   executor: AuthenticatedApprovalActor;
   /** Loaded from the durable server-owned execution request, never request JSON. */
   requesterUserId: string;
+  inputDigest: string;
   organizationId: string;
   workspaceId: string;
 }
