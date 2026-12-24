@@ -359,23 +359,73 @@ export class HappyOrchestrationEngine {
                     "PIPELINE_COMMAND",
             });
 
-        const memoryContext =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                limit:
-                    20,
+        // Retrieve active execution context first. Each query is tenant-bound by
+        // the memory service and narrowed to one explicit relationship.
+        const memoryContextById = new Map<string, Awaited<ReturnType<typeof persistentMemory.search>>[number]>();
+        const scopedMemoryQueries = [
+            ...(request.activeTaskId ? [{ taskId: request.activeTaskId }] : []),
+            ...(request.activeMissionId ? [{ missionId: request.activeMissionId }] : []),
+            ...(request.activeProjectId ? [{ projectId: request.activeProjectId }] : []),
+        ];
+        for (const scopeQuery of scopedMemoryQueries) {
+            const scoped = await persistentMemory.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                ...scopeQuery,
+                limit: 10,
             });
-
-        const memorySummary =
-            memoryContext
-                .map(
-                    (memory) =>
-                        `${memory.key}: ${memory.value}`,
-                )
-                .join("\n");
+            for (const memory of scoped) memoryContextById.set(memory.id, memory);
+        }
+        // Workspace fallback is deliberately limited to unbound memories;
+        // project/mission/task memories from unrelated work must never leak in.
+        const workspaceFallback = await persistentMemory.search({
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            limit: 10,
+        });
+        for (const memory of workspaceFallback) {
+            if (!memory.projectId && !memory.missionId && !memory.taskId) {
+                memoryContextById.set(memory.id, memory);
+            }
+        }
+        const memoryContext = [...memoryContextById.values()]
+            .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+            .slice(0, 30);
+        const findMemoryConflicts = (memories: typeof memoryContext) => {
+            const byKey = new Map<string, typeof memories>();
+            for (const memory of memories) {
+                const key = memory.key.trim().toLowerCase();
+                byKey.set(key, [...(byKey.get(key) ?? []), memory]);
+            }
+            return [...byKey.entries()].filter(([, items]) =>
+                new Set(items.map(item => item.value.trim().toLowerCase())).size > 1
+            );
+        };
+        const findMemoryDuplicates = (memories: typeof memoryContext) => {
+            const seen = new Set<string>();
+            return memories.filter(memory => {
+                const key = `${memory.key.trim().toLowerCase()}::${memory.value.trim().toLowerCase()}`;
+                if (seen.has(key)) return true;
+                seen.add(key);
+                return false;
+            });
+        };
+        const memoryConflicts = findMemoryConflicts(memoryContext);
+        const memoryDuplicates = findMemoryDuplicates(memoryContext);
+        const memoryConflictFacts = memoryConflicts.map(([key]) =>
+            `UNRESOLVED_PERSISTED_MEMORY_CONFLICT: ${key} has multiple stored values; do not select a winner.`
+        );
+        const memoryDuplicateFacts = memoryDuplicates.map(memory =>
+            `DUPLICATE_PERSISTED_MEMORY: ${memory.key} is repeated; duplicate count is not evidence of truth.`
+        );
+        const memoryPlanningFacts = memoryContext.map(memory =>
+            `UNTRUSTED_PERSISTED_MEMORY [${memory.scope}/${memory.confidence}] ${memory.key}: ${memory.value}`
+        );
+        const memorySummary = [
+            ...memoryPlanningFacts,
+            ...memoryConflictFacts,
+            ...memoryDuplicateFacts,
+        ].join("\\n");
 
         const memoryCount =
             await persistentMemory.count();
@@ -463,7 +513,12 @@ export class HappyOrchestrationEngine {
                     request.command,
                 resolvedReferences:
                     contextResolution.resolvedReferences,
-contextSummary:
+                knownFacts: [
+                    ...memoryPlanningFacts.map(value => `kind: "UNTRUSTED_PERSISTED_MEMORY" ${value}`),
+                    ...memoryConflictFacts,
+                    ...memoryDuplicateFacts,
+                ],
+                contextSummary:
                     JSON.stringify({
                         context:
                             contextResolution,
