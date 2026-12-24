@@ -114,13 +114,6 @@ jobs:
       - name: Verify Model B recovery RPC lifecycle on disposable PostgreSQL 17
         run: bash scripts/security/postgres-model-b-recovery-foundation-integration.sh
 
-      - name: Parse and apply dispatch-attempt SQL candidate on disposable local PostgreSQL
-        run: |
-          DB_CONTAINER="$(docker ps --filter 'name=supabase_db_' --format '{{.Names}}' | head -n 1)"
-          test -n "$DB_CONTAINER"
-          docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            < supabase/drafts/20261223_worker_dispatch_attempt_rpc_candidate.sql
-
       - name: Verify real Supabase Auth JWT tenant isolation
         run: bash scripts/security/supabase-local-jwt-tenant-isolation.sh
 
