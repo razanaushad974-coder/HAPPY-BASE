@@ -309,7 +309,7 @@ async function run(): Promise<void> {
       providerId: "configured-provider",
       supportsIdempotencyKeys: true,
       async dispatch() {
-        return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", code: "REJECTED", message: "failed" };
+        return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", providerRequestId: "attacker-request", code: "REJECTED", message: "failed" };
       },
     },
     recorderFor(async (_item, outcome) => { spoofedFailureObservation = outcome; }), testStartBarrier,
