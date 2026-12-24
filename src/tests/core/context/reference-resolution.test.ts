@@ -120,6 +120,25 @@ async function main(): Promise<void> {
   );
 
   // ==================================================
+  // DEVANAGARI / HINDI GENERIC REFERENCES
+  // ==================================================
+
+  const hindiPronouns = ["इसको update करो", "उसको update करो", "इसे ठीक करो", "ये वाला update करो"];
+  for (const command of hindiPronouns) {
+    const hindi = resolveContext(
+      { activeProjectId: "project-happy" },
+      command,
+    );
+    expectResolved(hindi, "PROJECT", "project-happy");
+  }
+
+  const devanagariExplicitProject = resolveContext(
+    { activeProjectId: "project-happy" },
+    "इस प्रोजेक्ट को publish करो",
+  );
+  expectResolved(devanagariExplicitProject, "PROJECT", "project-happy");
+
+  // ==================================================
   // UNKNOWN REFERENCE
   // ==================================================
 
