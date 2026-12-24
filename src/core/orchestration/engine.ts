@@ -1303,6 +1303,43 @@ export class HappyOrchestrationEngine {
             persisted: true,
         };
 
+        const existingOutcomeMemory = await persistentMemory.search({
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            missionId: currentMission.id,
+            key: `mission-outcome:${currentMission.id}`,
+            limit: 1,
+        });
+        const missionOutcomeMemory = {
+            type: "MISSION" as const,
+            scope: "MISSION" as const,
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            missionId: currentMission.id,
+            key: `mission-outcome:${currentMission.id}`,
+            value: JSON.stringify({
+                missionId: currentMission.id,
+                status: currentMission.status,
+                progressPercent: currentMission.progressPercent,
+                completedTaskIds: currentMission.completedTaskIds,
+                blockedTaskIds: currentMission.blockedTaskIds,
+                failedTaskIds: currentMission.failedTaskIds,
+                finalStatus,
+                evidenceIds: [...new Set(allEvidenceIds)],
+                verifiedAt: new Date().toISOString(),
+            }),
+            confidence: "HIGH" as const,
+            source: "PIPELINE_MISSION_OUTCOME",
+        };
+        if (existingOutcomeMemory[0]) {
+            await persistentMemory.update(existingOutcomeMemory[0].id, {
+                value: missionOutcomeMemory.value,
+                confidence: missionOutcomeMemory.confidence,
+            });
+        } else {
+            await persistentMemory.remember(missionOutcomeMemory);
+        }
+
         await state.audit().create(
             `audit-final-${request.id}`,
             {
