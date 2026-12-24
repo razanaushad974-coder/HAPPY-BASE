@@ -7,7 +7,7 @@ async function main(): Promise<void> {
   const adapter = new SupabaseTenantPersistenceAdapter({
     async rpc(name, args) {
       calls.push({ name, args });
-      return { data: { status: "CREATED" }, error: null };
+      return { data: { missionId: "mission-1", taskCount: 1, status: "CREATED" }, error: null };
     },
   });
 
