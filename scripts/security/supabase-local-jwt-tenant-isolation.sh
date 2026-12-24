@@ -330,10 +330,21 @@ list_payload="$scope_a"
 rpc "mission-member-list-denied" list_authenticated_mission_approvals "$token_a" "$list_payload" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-cross-tenant-list-denied" list_authenticated_mission_approvals "$token_b" "$scope_b" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-founder-list" list_authenticated_mission_approvals "$token_b" "$scope_a" success
-jq -e --arg mission "$mission_id" '(.approvals // .missions) as $items | ($items | length) == 1 and $items[0].missionId == $mission and ($items[0].missionVersion // $items[0].version) == 1' \
+jq -e --arg mission "$mission_id" '(.approvals // .missions) as $items | ($items | length) == 1 and $items[0].missionId == $mission and ($items[0].missionVersion // $items[0].version) == 1 and $items[0].status == "WAITING_APPROVAL"' \
   "$tmp_dir/mission-founder-list-result.json" >/dev/null || {
   echo "Founder inbox did not include a different member's pending mission." >&2
   cat "$tmp_dir/mission-founder-list-result.json" >&2
+  exit 1
+}
+approval_status_before_decision="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'SQL'
+SELECT data->>'status' || ':' || version::text
+FROM public.happy_tenant_records
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND entity_type='MISSION' AND record_id=:'mission_id';
+SQL
+)"
+[[ "$approval_status_before_decision" == "WAITING_APPROVAL:1" ]] || {
+  echo "Mission approval fixture changed before founder decision: $approval_status_before_decision" >&2
   exit 1
 }
 decision_payload="$(jq -cn --arg org "$org_a" --arg ws "$workspace_a" --arg mission "$mission_id" \
