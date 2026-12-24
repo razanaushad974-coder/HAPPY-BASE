@@ -91,6 +91,11 @@ jobs:
       - name: Replay all committed migrations from an empty local database
         run: supabase db reset
 
+      - name: Apply partial blocked mission scheduler candidate on disposable local Supabase only
+        run: |
+          eval "$(supabase status --output env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261221_partial_blocked_mission_scheduler_candidate.sql
+
       - name: Verify dedicated worker LOGIN and tenant persistence RPCs on disposable local Supabase
         run: bash scripts/security/supabase-local-worker-tenant-persistence-integration.sh
 
