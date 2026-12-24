@@ -91,7 +91,7 @@ function detectMode(text: string): FounderCommandMode {
   if (
     value.includes("control") ||
     value.includes("manage") ||
-    /(^|\\s)(open|close|start|stop|launch|kholo|khol do|band karo|chalu karo|shuru karo|rok do)(?=$|\\s|[,.!?])/u.test(value) ||
+    /(^|\s)(open|close|start|stop|launch|kholo|khol do|band karo|chalu karo|shuru karo|rok do)(?=$|\s|[,.!?])/u.test(value) ||
     /(खोलो|खोल दो|बंद करो|चालू करो|शुरू करो|रोक दो)/u.test(value)
   ) {
     return "CONTROL";
