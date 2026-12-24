@@ -42,7 +42,7 @@ function normalize(item: Record<string, unknown>): Approval | null {
   };
 }
 
-export default function WorkspaceMissionApprovals({ tenant, refreshKey }: { tenant: Tenant | null; refreshKey: number }) {
+export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisionRecorded }: { tenant: Tenant | null; refreshKey: number; onDecisionRecorded: () => void }) {
   const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -114,7 +114,8 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey }: { tena
       });
       const payload = await response.json() as { status?: string };
       if (!response.ok) throw new Error(payload.status || "MISSION_APPROVAL_DECISION_FAILED");
-      setMessage(`Mission ${decision.toLowerCase()} successfully recorded. Refreshing inbox…`);
+      setMessage(`Mission ${decision.toLowerCase()} successfully recorded. Refreshing mission board and inbox…`);
+      onDecisionRecorded();
       const refreshed = await refresh();
       if (!refreshed) {
         setMessage(`Mission ${decision.toLowerCase()} was recorded, but the inbox could not refresh. Use Refresh approvals to confirm the latest state.`);
@@ -125,7 +126,7 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey }: { tena
     } finally {
       setBusyId(null);
     }
-  }, [tenant, refresh]);
+  }, [tenant, refresh, onDecisionRecorded]);
 
   return (
     <section className="mt-6 rounded-2xl border border-amber-200/15 bg-amber-200/[0.025] p-5 sm:p-6" aria-labelledby="mission-approvals-heading">
