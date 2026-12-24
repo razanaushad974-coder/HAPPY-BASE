@@ -249,6 +249,16 @@ export class FileExecutionAdapter
       };
     }
 
+    // The persisted execution request action is the authority. An input
+    // envelope cannot substitute a different operation (for example, CREATE
+    // inside a DELETE request) and reach either authorization or execution.
+    if (operation.action !== request.action) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE input operation does not match the persisted request action.",
+      };
+    }
+
     // Do not let a remote provider weaken the relative-path contract that
     // the local executor enforces itself.
     if (!isSafeRelativeWorkspacePath(operation.path) ||
