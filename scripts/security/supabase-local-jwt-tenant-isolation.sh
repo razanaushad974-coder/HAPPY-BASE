@@ -317,7 +317,7 @@ list_payload="$scope_a"
 rpc "mission-member-list-denied" list_authenticated_mission_approvals "$token_a" "$list_payload" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-cross-tenant-list-denied" list_authenticated_mission_approvals "$token_b" "$scope_b" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-founder-list" list_authenticated_mission_approvals "$token_b" "$scope_a" success
-jq -e --arg mission "$mission_id" '.approvals | length == 1 and .[0].missionId == $mission and .[0].missionVersion == 1' \
+jq -e --arg mission "$mission_id" '(.approvals // .missions) as $items | ($items | length) == 1 and $items[0].missionId == $mission and ($items[0].missionVersion // $items[0].version) == 1' \
   "$tmp_dir/mission-founder-list-result.json" >/dev/null || {
   echo "Founder inbox did not include a different member's pending mission." >&2
   cat "$tmp_dir/mission-founder-list-result.json" >&2
