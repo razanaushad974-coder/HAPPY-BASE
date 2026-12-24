@@ -64,6 +64,21 @@ if (devanagariExecute.command.mode !== "EXECUTE") {
   throw new Error(`Devanagari EXECUTE intent failed: ${devanagariExecute.command.mode}`);
 }
 
+const controlEnglish = parseCommand("Open the browser");
+if (controlEnglish.command.mode !== "CONTROL") {
+  throw new Error(`English CONTROL intent failed: ${controlEnglish.command.mode}`);
+}
+
+const controlHinglish = parseCommand("Browser kholo");
+if (controlHinglish.command.mode !== "CONTROL") {
+  throw new Error(`Hinglish CONTROL intent failed: ${controlHinglish.command.mode}`);
+}
+
+const controlHindi = parseCommand("ब्राउज़र खोलो");
+if (controlHindi.command.mode !== "CONTROL") {
+  throw new Error(`Devanagari CONTROL intent failed: ${controlHindi.command.mode}`);
+}
+
 const devanagariAutomate = parseCommand("हर दिन report banao");
 if (devanagariAutomate.command.mode !== "AUTOMATE") {
   throw new Error(`Devanagari AUTOMATE intent failed: ${devanagariAutomate.command.mode}`);
