@@ -302,7 +302,8 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
-          (operation.action === "READ" && typeof candidate.content !== "string")) {
+          (operation.action === "READ" && typeof candidate.content !== "string") ||
+          (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
           ...baseResult(request, "FAILED", startedAt),
           error: "Tenant workspace executor returned an invalid or mismatched operation result.",
