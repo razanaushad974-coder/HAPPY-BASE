@@ -651,4 +651,34 @@ begin
 end
 $assertions$;
 
+
+-- The canonical migration owns the authenticated RPCs with the hardened
+-- v2 role. The local integration harness restores that owner after replaying
+-- this candidate, so the append-only ledger must authorize that exact role.
+grant execute on function private.happy_is_active_mission_approver_scope(uuid,uuid)
+  to happy_mission_approval_rpc_owner_v2;
+grant insert (
+  organization_id,workspace_id,mission_id,requester_user_id,approver_user_id,
+  decision,reason,mission_version_before,mission_version_after,occurred_at
+) on private.mission_approval_events to happy_mission_approval_rpc_owner_v2;
+drop policy if exists happy_mission_approval_event_insert_v2
+  on private.mission_approval_events;
+create policy happy_mission_approval_event_insert_v2
+  on private.mission_approval_events
+  for insert to happy_mission_approval_rpc_owner_v2
+  with check (
+    approver_user_id=private.happy_current_authenticated_user_id()
+    and private.happy_is_active_mission_approver_scope(organization_id,workspace_id)
+    and exists (
+      select 1 from public.happy_tenant_records m
+       where m.organization_id=mission_approval_events.organization_id
+         and m.workspace_id=mission_approval_events.workspace_id
+         and m.user_id=mission_approval_events.requester_user_id
+         and m.entity_type='MISSION'
+         and m.record_id=mission_approval_events.mission_id
+         and m.version=mission_approval_events.mission_version_before
+    )
+  );
+
+
 commit;
