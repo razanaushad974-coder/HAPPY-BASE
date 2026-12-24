@@ -321,7 +321,9 @@ INSERT INTO public.happy_tenant_records
 VALUES
   (:'org_a',:'workspace_a',:'user_a','MISSION',:'mission_id',1,
    jsonb_build_object('id',:'mission_id','goal','Member-created task','status','WAITING_APPROVAL',
-     'taskIds',jsonb_build_array(:'task_id'),'approvalReason','Risky action requires founder approval')),
+     'taskIds',jsonb_build_array(:'task_id'),'completedTaskIds','[]'::jsonb,
+     'failedTaskIds','[]'::jsonb,'blockedTaskIds','[]'::jsonb,'progressPercent',0,
+     'approvalReason','Risky action requires founder approval')),
   (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING',
      'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb));
