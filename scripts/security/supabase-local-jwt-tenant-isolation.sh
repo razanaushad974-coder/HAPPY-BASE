@@ -295,6 +295,90 @@ VALUES
    '{"id":"jwt-founder-task","missionId":"jwt-founder-mission","status":"READY"}'::jsonb);
 SQL
 
+# Mission-level approval is tenant-wide: a FOUNDER/OWNER can approve a
+# mission created by another active workspace member. A member cannot list or
+# decide approvals, and cross-tenant selectors never disclose another inbox.
+mission_id="jwt-member-mission-${run_suffix}"
+task_id="jwt-member-task-${run_suffix}"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v user_a="$user_a" -v org_a="$org_a" -v workspace_a="$workspace_a" \
+  -v mission_id="$mission_id" -v task_id="$task_id" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org_a',:'workspace_a',:'user_a','MISSION',:'mission_id',1,
+   jsonb_build_object('id',:'mission_id','goal','Member-created task','status','WAITING_APPROVAL',
+     'taskIds',jsonb_build_array(:'task_id'),'approvalReason','Risky action requires founder approval')),
+  (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
+   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING',
+     'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb));
+SQL
+list_payload="$scope_a"
+rpc "mission-member-list-denied" list_authenticated_mission_approvals "$token_a" "$list_payload" MISSION_APPROVAL_NOT_AUTHORIZED
+rpc "mission-cross-tenant-list-denied" list_authenticated_mission_approvals "$token_b" "$scope_b" MISSION_APPROVAL_NOT_AUTHORIZED
+rpc "mission-founder-list" list_authenticated_mission_approvals "$token_b" "$scope_a" success
+jq -e --arg mission "$mission_id" '.approvals | length == 1 and .[0].missionId == $mission and .[0].missionVersion == 1' \
+  "$tmp_dir/mission-founder-list-result.json" >/dev/null || {
+  echo "Founder inbox did not include a different member's pending mission." >&2
+  cat "$tmp_dir/mission-founder-list-result.json" >&2
+  exit 1
+}
+decision_payload="$(jq -cn --arg org "$org_a" --arg ws "$workspace_a" --arg mission "$mission_id" \
+  '{p_organization_id:$org,p_workspace_id:$ws,p_mission_id:$mission,p_expected_mission_version:1,p_decision:"APPROVED",p_reason:"Verified founder approval integration test"}')"
+rpc "mission-member-decision-denied" decide_authenticated_mission_approval "$token_a" "$decision_payload" MISSION_APPROVAL_NOT_AUTHORIZED
+rpc "mission-founder-decision" decide_authenticated_mission_approval "$token_b" "$decision_payload" success
+jq -e --arg mission "$mission_id" '.missionId == $mission and .missionStatus == "READY" and .missionVersion == 2 and .decision == "APPROVED"' \
+  "$tmp_dir/mission-founder-decision-result.json" >/dev/null || {
+  echo "Founder approval did not atomically advance the mission." >&2
+  cat "$tmp_dir/mission-founder-decision-result.json" >&2
+  exit 1
+}
+rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_VERSION_CONFLICT
+approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
+  -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
+SELECT r.user_id::text || ':' || (r.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
+FROM public.happy_tenant_records r
+JOIN public.happy_tenant_records m ON m.organization_id=r.organization_id
+ AND m.workspace_id=r.workspace_id AND m.entity_type='MISSION' AND m.record_id=:'mission_id'
+JOIN public.happy_tenant_records t ON t.organization_id=r.organization_id
+ AND t.workspace_id=r.workspace_id AND t.entity_type='TASK'
+ AND t.record_id=(m.data->'taskIds'->>0)
+WHERE r.organization_id=:'org_a' AND r.workspace_id=:'workspace_a'
+ AND r.entity_type='APPROVAL' AND r.record_id=:'mission_id' || ':1';
+SQL
+)"
+[[ "$approval_evidence" == "$user_b:APPROVED:READY:PENDING" ]] || {
+  echo "Approval evidence/mission/task state mismatch: $approval_evidence" >&2
+  exit 1
+}
+echo "PASS: real JWT mission approvals enforce founder role, tenant-wide inbox, cross-tenant denial, atomic decision, actor evidence and stale-version replay denial."
+
+approval_owner_audit="$(psql "$DB_URL" -XAt -F '|' -v ON_ERROR_STOP=1 <<'SQL'
+SELECT
+  (SELECT rolcanlogin::text || ':' || rolsuper::text || ':' || rolbypassrls::text
+     FROM pg_catalog.pg_roles WHERE rolname='happy_mission_approval_rpc_owner_v2'),
+  pg_catalog.pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc
+    WHERE oid='public.list_authenticated_mission_approvals(uuid,uuid,integer)'::regprocedure)),
+  pg_catalog.pg_get_userbyid((SELECT proowner FROM pg_catalog.pg_proc
+    WHERE oid='public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)'::regprocedure)),
+  has_function_privilege('authenticated','public.list_authenticated_mission_approvals(uuid,uuid,integer)','EXECUTE')::text,
+  has_function_privilege('anon','public.list_authenticated_mission_approvals(uuid,uuid,integer)','EXECUTE')::text,
+  has_function_privilege('service_role','public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)','EXECUTE')::text,
+  has_table_privilege('authenticated','public.happy_tenant_records','INSERT')::text,
+  has_table_privilege('authenticated','public.happy_tenant_records','UPDATE')::text,
+  has_column_privilege('happy_mission_approval_rpc_owner_v2','public.happy_tenant_records','user_id','UPDATE')::text,
+  has_column_privilege('happy_mission_approval_rpc_owner_v2','public.happy_tenant_records','organization_id','UPDATE')::text;
+SQL
+)"
+expected_approval_owner_audit="false:false:false|happy_mission_approval_rpc_owner_v2|happy_mission_approval_rpc_owner_v2|true|false|false|false|false|false|false"
+if [[ "$approval_owner_audit" != "$expected_approval_owner_audit" ]]; then
+  echo "Mission approval RPC owner/grant/column boundary mismatch." >&2
+  echo "Expected: $expected_approval_owner_audit" >&2
+  echo "Actual:   $approval_owner_audit" >&2
+  exit 1
+fi
+echo "PASS: mission approval RPCs use a dedicated NOLOGIN/NOBYPASSRLS owner with tenant-scoped RLS and immutable tenant/user identity columns."
+
 # Verify the exact function owners and EXECUTE surface, not just the RPC result.
 decision_owner_audit="$(psql "$DB_URL" -XAt -F '|' -v ON_ERROR_STOP=1 -c "
 SELECT

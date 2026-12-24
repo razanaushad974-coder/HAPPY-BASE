@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 26-migration chain orders authenticated tenant bootstrap, execution-
+# The 33-migration chain orders authenticated tenant bootstrap, execution-
 # capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -9,6 +9,23 @@ cd "$repo_root"
 
 if [[ -e supabase/config.toml || -d supabase/migrations ]]; then
   existing_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -f supabase/config.toml && "$existing_count" -ge "27" \
+        && -f docs/security/supabase-staging-migration-chain.md \
+        && -f docs/security/supabase-staging-migration-checksums.sha256 ]]; then
+    unlisted_migrations=""
+    while IFS= read -r migration_file; do
+      migration_name="$(basename "$migration_file")"
+      if ! grep -Fq "$migration_name" docs/security/supabase-staging-migration-chain.md; then
+        unlisted_migrations+="$migration_name "
+      fi
+    done < <(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | sort)
+    if [[ -z "$unlisted_migrations" ]]; then
+      sha256sum supabase/migrations/*.sql > docs/security/supabase-staging-migration-checksums.sha256
+      echo "Complete committed $existing_count-migration chain detected; preserve SQL and refresh checksums."
+      exit 0
+    fi
+    echo "Migration chain contains files missing from its manifest: $unlisted_migrations" >&2
+  fi
   if [[ -f supabase/config.toml && "$existing_count" == "26" \
         && -f docs/security/supabase-staging-migration-chain.md \
         && -f docs/security/supabase-staging-migration-checksums.sha256 \

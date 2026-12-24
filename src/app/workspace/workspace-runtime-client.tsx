@@ -2,6 +2,8 @@
 
 import { useCallback, useState, type FormEvent } from "react";
 import TenantContextSelector from "./tenant-context-selector";
+import WorkspaceCommandCenter from "./workspace-command-center";
+import WorkspaceMissionBoard from "./workspace-mission-board";
 
 type VerifiedTenant = {
   organizationId: string;
@@ -172,10 +174,25 @@ function MemoryPanel({ tenant }: { tenant: VerifiedTenant | null }) {
 
 export default function WorkspaceRuntimeClient() {
   const [tenant, setTenant] = useState<VerifiedTenant | null>(null);
+  const [activeMissionId, setActiveMissionId] = useState<string | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [missionRefreshKey, setMissionRefreshKey] = useState(0);
+  const onMissionCreated = useCallback(() => setMissionRefreshKey((value) => value + 1), []);
+  const selectActiveContext = useCallback((missionId: string | null, taskId: string | null) => {
+    setActiveMissionId(missionId);
+    setActiveTaskId(taskId);
+  }, []);
+  const tenantKey = tenant ? `${tenant.organizationId}:${tenant.workspaceId}` : "locked";
   return (
     <>
-      <TenantContextSelector onVerified={setTenant}/>
-      <MemoryPanel tenant={tenant}/>
+      <TenantContextSelector onVerified={(value) => {
+        setTenant(value);
+        setActiveMissionId(null);
+        setActiveTaskId(null);
+      }}/>
+      <WorkspaceCommandCenter key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onMissionCreated={onMissionCreated}/>
+      <WorkspaceMissionBoard key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onSelectActiveContext={selectActiveContext} refreshKey={missionRefreshKey}/>
+      <MemoryPanel key={tenantKey} tenant={tenant}/>
     </>
   );
 }

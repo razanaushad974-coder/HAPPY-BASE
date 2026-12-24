@@ -70,21 +70,42 @@ export class PostgresProviderReconciliationEvidenceStore implements ProviderReco
         [organizationId, workspaceId, binding.outboxId, binding.missionId, binding.taskId, binding.executionRequestId],
       );
       return result.rows.map((row) => {
-        const observation = typeof row.observation === "string"
-          ? JSON.parse(row.observation) as unknown
-          : row.observation;
-        if (!row || typeof row.evidence_id !== "string" || !UUID_PATTERN.test(row.evidence_id) ||
-            row.outbox_id !== binding.outboxId ||
-            typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() ||
-            typeof row.provider_id !== "string" || !row.provider_id.trim() ||
-            !["SUCCEEDED", "FAILED", "PROCESSING", "NOT_FOUND", "UNKNOWN"].includes(row.observation_status) ||
-            !observation || typeof observation !== "object" || Array.isArray(observation)) {
+        if (!row || typeof row !== "object") {
           throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
         }
-        const observedAt = row.observed_at instanceof Date ? row.observed_at.toISOString() : new Date(row.observed_at).toISOString();
-        if (!Number.isFinite(Date.parse(observedAt))) throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        let observation: unknown;
+        try {
+          if (typeof row.observation === "string" && Buffer.byteLength(row.observation, "utf8") > MAX_OBSERVATION_BYTES) {
+            throw new Error("observation too large");
+          }
+          observation = typeof row.observation === "string"
+            ? JSON.parse(row.observation) as unknown
+            : row.observation;
+        } catch {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        if (typeof row.evidence_id !== "string" || !UUID_PATTERN.test(row.evidence_id) ||
+            typeof row.outbox_id !== "string" || !UUID_PATTERN.test(row.outbox_id) ||
+            row.outbox_id !== binding.outboxId ||
+            typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > MAX_IDENTIFIER_LENGTH ||
+            typeof row.provider_id !== "string" || !row.provider_id.trim() || row.provider_id.length > MAX_IDENTIFIER_LENGTH ||
+            !["SUCCEEDED", "FAILED", "PROCESSING", "NOT_FOUND", "UNKNOWN"].includes(row.observation_status) ||
+            !observation || typeof observation !== "object" || Array.isArray(observation) ||
+            (!(row.observed_at instanceof Date) && typeof row.observed_at !== "string")) {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        const observedAtDate = row.observed_at instanceof Date
+          ? row.observed_at
+          : new Date(row.observed_at);
+        if (!Number.isFinite(observedAtDate.getTime())) {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
+        const observedAt = observedAtDate.toISOString();
         const safeObservation = toSafeObservation({ observation } as ProviderReconciliationEvidence);
-        if (safeObservation.status !== row.observation_status) throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        if (safeObservation.status !== row.observation_status ||
+            Buffer.byteLength(JSON.stringify(safeObservation), "utf8") > MAX_OBSERVATION_BYTES) {
+          throw new Error("RECONCILIATION_PERSISTED_EVIDENCE_INVALID");
+        }
         return {
           evidenceId: row.evidence_id,
           outboxId: row.outbox_id,

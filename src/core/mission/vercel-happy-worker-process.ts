@@ -1,4 +1,4 @@
-import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult } from "./durable-dispatch-worker-contract";
+import type { ApprovedTaskEnqueueResult, DurableDispatchPollResult, DurableRecoveryPollResult } from "./durable-dispatch-worker-contract";
 import type { WorkerRuntimeComposition } from "./worker-runtime-composition";
 import { runDurableWorkerLoop, type DurableWorkerIteration, type DurableWorkerLoopOptions, type DurableWorkerLoopResult } from "./durable-worker-loop";
 import type { WorkerTenantScope } from "./worker-database-broker";
@@ -15,6 +15,8 @@ export interface WorkerTenantScopeSource {
 }
 
 export interface OneDispatchWorker extends Partial<WorkerTenantScopeSource> {
+  /** Recovery is always checked before new PENDING work. */
+  runOneRecoveredDispatch?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableRecoveryPollResult>;
   runOnePendingDispatch(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult>;
   /** Finds and runs one dependency-ready durable mission task after outbox recovery is checked. */
   runOneReadyTask?(scope: WorkerTenantScope): Promise<WorkerRuntimeComposition | DurableDispatchPollResult | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NO_ELIGIBLE_AI_TASK" } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } | { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number }>;
@@ -107,11 +109,22 @@ export function runHappyWorkerProcess(
       const startIndex = nextTenantScopeIndex % scopes.length;
       for (let offset = 0; offset < scopes.length; offset += 1) {
         const index = (startIndex + offset) % scopes.length;
+        let recoveryResult: DurableRecoveryPollResult | WorkerRuntimeComposition | undefined;
+        if (options.worker.runOneRecoveredDispatch) {
+          recoveryResult = await options.worker.runOneRecoveredDispatch(scopes[index]);
+          if (recoveryResult.status === "NOT_CONNECTED" || recoveryResult.status === "DENIED") return recoveryResult;
+          if (recoveryResult.status === "PROCESSED" || recoveryResult.status === "RECOVERY_CLAIM_FAILED" ||
+              recoveryResult.status === "RECOVERY_DISCOVERY_FAILED") {
+            nextTenantScopeIndex = (index + 1) % scopes.length;
+            return recoveryResult;
+          }
+        }
+
         let result: DurableWorkerIteration | ApprovedTaskEnqueueResult | { status: "NO_READY_TASK" } | { status: "NO_ELIGIBLE_AI_TASK" } | { status: "SCHEDULER_CANDIDATE_LIMIT_REACHED"; candidatesAttempted: number; candidatesAvailable: number } | { status: "NOT_CONNECTED"; missing: "TENANT_PERSISTENCE" } | { status: "SCHEDULER_SCAN_LIMIT_REACHED"; missionsScanned: number; tasksScanned: number } =
           await options.worker.runOnePendingDispatch(scopes[index]);
         if (result.status === "NOT_CONNECTED" || result.status === "DENIED") return result;
-        // Recover existing durable outbox work first. Only when the queue is
-        // empty do we discover a new dependency-ready mission task.
+        // Recovery runs before the pending queue. If it found a reconciliation-
+        // only outbox, retain that signal but still allow unrelated PENDING work.
         if (result.status === "NO_PENDING_DISPATCH" && options.worker.runOneReadyTask) {
           result = await options.worker.runOneReadyTask(scopes[index]);
         }
@@ -119,6 +132,10 @@ export function runHappyWorkerProcess(
         if (result.status !== "NO_PENDING_DISPATCH" && result.status !== "NO_READY_TASK") {
           nextTenantScopeIndex = (index + 1) % scopes.length;
           return result;
+        }
+        if (recoveryResult?.status === "RECONCILIATION_REQUIRED") {
+          nextTenantScopeIndex = (index + 1) % scopes.length;
+          return recoveryResult;
         }
       }
 

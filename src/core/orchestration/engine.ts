@@ -829,6 +829,24 @@ contextSummary:
             }
 
             for (const task of readyTasks) {
+                // The ready list is a snapshot. A prior task in this batch may
+                // have failed and blocked descendants, so re-check the live
+                // task status and dependency completion before starting work.
+                const latestTask = currentTasks.find((item) => item.id === task.id);
+                if (
+                    !latestTask ||
+                    (latestTask.status !== "PENDING" && latestTask.status !== "READY") ||
+                    !latestTask.dependencyIds.every((dependencyId) =>
+                        currentTasks.some((dependency) =>
+                            dependency.id === dependencyId &&
+                            dependency.missionId === currentMission.id &&
+                            dependency.status === "COMPLETED"
+                        )
+                    )
+                ) {
+                    continue;
+                }
+
                 const running = await transitionTask(task.id, "RUNNING");
                 currentMission = running.mission;
                 currentTasks = running.tasks;
@@ -1129,6 +1147,25 @@ contextSummary:
                         currentMission,
                     );
                 }
+
+                // MissionEngine treats FAILED/BLOCKED as terminal for new
+                // task starts. Stop this stale ready batch and the outer
+                // scheduler loop as soon as verification blocks the mission.
+                if (
+                    currentMission.status === "FAILED" ||
+                    currentMission.status === "BLOCKED" ||
+                    currentMission.status === "CANCELLED"
+                ) {
+                    break;
+                }
+            }
+
+            if (
+                currentMission.status === "FAILED" ||
+                currentMission.status === "BLOCKED" ||
+                currentMission.status === "CANCELLED"
+            ) {
+                break;
             }
         }
 

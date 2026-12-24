@@ -28,6 +28,22 @@ async function main() {
   });
   assert.equal(idlePolls, 2, "worker must stop polling after graceful abort");
 
+  // Exercise the real timer-backed sleep: an abort during a long idle
+  // interval must wake the loop immediately rather than waiting for the timer.
+  const realSleepController = new AbortController();
+  const realSleepStartedAt = Date.now();
+  const realSleepResult = await runDurableWorkerLoop({
+    signal: realSleepController.signal,
+    idleDelayMilliseconds: 60_000,
+    runOne: async () => {
+      setTimeout(() => realSleepController.abort(), 10);
+      return { status: "NO_PENDING_DISPATCH" };
+    },
+  });
+  assert.equal(realSleepResult.status, "STOPPED");
+  if (realSleepResult.status === "STOPPED") assert.equal(realSleepResult.reason, "ABORTED");
+  assert.ok(Date.now() - realSleepStartedAt < 2_000, "abort must interrupt the real idle timer promptly");
+
   const backoffController = new AbortController();
   const backoffs: number[] = [];
   let failures = 0;
@@ -50,6 +66,61 @@ async function main() {
   }
   assert.deepEqual(backoffs, [100, 200, 250], "failure backoff must grow exponentially and remain capped");
   assert.equal(failures, 4, "worker must stop after the configured consecutive failure limit");
+
+  const recoveryBackoffController = new AbortController();
+  const recoveryBackoffs: number[] = [];
+  const recoveryFailure = await runDurableWorkerLoop({
+    signal: recoveryBackoffController.signal,
+    initialFailureBackoffMilliseconds: 50,
+    maximumFailureBackoffMilliseconds: 100,
+    maximumConsecutiveFailures: 2,
+    runOne: async () => ({ status: "RECOVERY_DISCOVERY_FAILED" }),
+    sleep: async (milliseconds) => { recoveryBackoffs.push(milliseconds); },
+  });
+  assert.equal(recoveryFailure.status, "STOPPED");
+  if (recoveryFailure.status === "STOPPED") {
+    assert.equal(recoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(recoveryFailure.lastFailure, "RECOVERY_DISCOVERY_FAILED");
+    assert.equal(recoveryFailure.consecutiveFailures, 2);
+  }
+  assert.deepEqual(recoveryBackoffs, [50], "recovery discovery failures must use bounded exponential backoff");
+
+  const malformedController = new AbortController();
+  const malformed = await runDurableWorkerLoop({
+    signal: malformedController.signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => null as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof runDurableWorkerLoop>[0]["runOne"]>>>,
+    sleep: async () => { throw new Error("failure limit must stop before backoff"); },
+  });
+  assert.deepEqual(malformed, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "malformed runtime adapter results must fail closed instead of crashing the worker process");
+
+  const reconciliationController = new AbortController();
+  let reconciliationPolls = 0;
+  const reconciliation = await runDurableWorkerLoop({
+    signal: reconciliationController.signal,
+    runOne: async () => {
+      reconciliationPolls += 1;
+      return reconciliationPolls === 1
+        ? { status: "RECONCILIATION_REQUIRED", outboxId: "outbox-ambiguous" }
+        : { status: "NO_RECOVERABLE_DISPATCH" };
+    },
+    sleep: async (_milliseconds, signal) => {
+      assert.equal(signal.aborted, false);
+      if (reconciliationPolls === 2) reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") {
+    assert.equal(reconciliation.reason, "ABORTED");
+    assert.equal(reconciliation.consecutiveFailures, 0);
+  }
+  assert.equal(reconciliationPolls, 2, "reconciliation-only records must not be replayed or counted as worker failures");
 
   const disconnectedController = new AbortController();
   let disconnectedSleeps = 0;

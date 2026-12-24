@@ -13,6 +13,26 @@ async function main(): Promise<void> {
   if (plan.status !== "READY") throw new Error("Expected a READY plan for durable creation.");
 
   const snapshot = await orchestrator.createDurable(plan, scope, persistence);
+
+  let atomicGraphWrites = 0;
+  const atomicOnlyPersistence = {
+    async createMissionGraph(receivedScope: typeof scope, receivedMission: typeof snapshot.mission, receivedTasks: typeof snapshot.graph.tasks) {
+      if (receivedScope.userId !== scope.userId ||
+          receivedMission.id.length === 0 ||
+          receivedTasks.length !== snapshot.graph.tasks.length) {
+        throw new Error("Atomic mission graph received an unexpected tenant or graph.");
+      }
+      atomicGraphWrites += 1;
+    },
+    async transaction() {
+      throw new Error("Supabase-style persistence must not use independent PostgREST transactions.");
+    },
+  } as unknown as typeof persistence;
+  await orchestrator.createDurable(plan, scope, atomicOnlyPersistence);
+  if (atomicGraphWrites !== 1) {
+    throw new Error("Durable mission creation did not use the atomic graph persistence capability.");
+  }
+
   const mission = await persistence.get<{ id: string }>(scope, "MISSION", snapshot.mission.id);
   const tasks = await persistence.list(otherUser, { entityType: "TASK" });
   const ownTasks = await persistence.list(scope, { entityType: "TASK" });
@@ -139,11 +159,39 @@ async function main(): Promise<void> {
         requestId: verificationRequestId,
         status: "PASSED",
         confidence: "HIGH",
+        passedCriteria: [],
+        failedCriteria: ["criterion-1"],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "Forged PASSED status with a failed required criterion.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+
+    let incompleteVerificationDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      incompleteVerificationDenied = true;
+    }
+    if (!incompleteVerificationDenied) {
+      throw new Error("Durable mission accepted PASSED status despite a failed required criterion.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 1, {
+        id: `verification-result-${verificationRequestId}`,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
         passedCriteria: ["criterion-1"],
         failedCriteria: [],
         partialCriteria: [],
         evidenceIds: [evidenceId],
-        summary: "Persisted verification passed.",
+        summary: "All required criteria passed.",
         verifiedAt: new Date().toISOString(),
       });
     });
