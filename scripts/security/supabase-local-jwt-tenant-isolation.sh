@@ -373,7 +373,7 @@ jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY"
   cat "$tmp_dir/mission-founder-decision-result.json" >&2
   exit 1
 }
-rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_NOT_FOUND
+rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_VERSION_CONFLICT
 # The approval RPC writes immutable evidence to the dedicated mission
 # approval event ledger. Assert requester, authenticated founder approver,
 # decision, version transition, and resulting mission/task state.
