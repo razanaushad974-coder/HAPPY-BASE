@@ -177,7 +177,7 @@ export default function WorkspaceRuntimeClient() {
   const [activeMissionId, setActiveMissionId] = useState<string | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [missionRefreshKey, setMissionRefreshKey] = useState(0);
-  const onMissionCreated = useCallback(() => setMissionRefreshKey((value) => value + 1), []);
+  const onMissionChanged = useCallback(() => setMissionRefreshKey((value) => value + 1), []);
   const selectActiveContext = useCallback((missionId: string | null, taskId: string | null) => {
     setActiveMissionId(missionId);
     setActiveTaskId(taskId);
@@ -190,8 +190,8 @@ export default function WorkspaceRuntimeClient() {
         setActiveMissionId(null);
         setActiveTaskId(null);
       }}/>
-      <WorkspaceCommandCenter key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onMissionCreated={onMissionCreated}/>
-      <WorkspaceMissionBoard key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onSelectActiveContext={selectActiveContext} refreshKey={missionRefreshKey}/>
+      <WorkspaceCommandCenter key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onMissionCreated={onMissionChanged}/>
+      <WorkspaceMissionBoard key={tenantKey} tenant={tenant} activeMissionId={activeMissionId} activeTaskId={activeTaskId} onSelectActiveContext={selectActiveContext} refreshKey={missionRefreshKey} onMissionChanged={onMissionChanged}/>
       <MemoryPanel key={tenantKey} tenant={tenant}/>
     </>
   );
