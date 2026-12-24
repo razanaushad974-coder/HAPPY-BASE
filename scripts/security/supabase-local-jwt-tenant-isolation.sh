@@ -367,7 +367,7 @@ SQL
   exit 1
 }
 rpc "mission-founder-decision" decide_authenticated_mission_approval "$token_b" "$decision_payload" success
-jq -e --arg mission "$mission_id" '.missionId == $mission and .missionStatus == "READY" and .missionVersion == 2 and .decision == "APPROVED"' \
+jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY" and .version == 2 and .decision == "APPROVED"' \
   "$tmp_dir/mission-founder-decision-result.json" >/dev/null || {
   echo "Founder approval did not atomically advance the mission." >&2
   cat "$tmp_dir/mission-founder-decision-result.json" >&2
