@@ -609,6 +609,11 @@ ALTER FUNCTION public.list_authenticated_mission_approvals(uuid,uuid,integer)
   OWNER TO happy_mission_approval_rpc_owner_v2;
 ALTER FUNCTION public.decide_authenticated_mission_approval(uuid,uuid,text,bigint,text,text)
   OWNER TO happy_mission_approval_rpc_owner_v2;
+-- The candidate's private helper is intentionally not executable by API roles.
+-- Once the RPCs return to the canonical owner, grant that owner the sole
+-- required EXECUTE privilege so SECURITY DEFINER calls remain functional.
+GRANT EXECUTE ON FUNCTION private.happy_is_active_mission_approver_scope(uuid,uuid)
+  TO happy_mission_approval_rpc_owner_v2;
 REVOKE CREATE ON SCHEMA public FROM happy_mission_approval_rpc_owner_v2;
 SQL
 
