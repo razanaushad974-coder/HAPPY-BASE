@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - agent/happy-multi-provider-ai-20261208
+      - docs/canonical-file-grant-lifecycle-reconciliation
     paths:
       - 'Dockerfile.worker'
       - 'Dockerfile.worker.dockerignore'
