@@ -374,27 +374,28 @@ jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY"
   exit 1
 }
 rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_NOT_FOUND
-# The approval RPC writes a version-bound APPROVAL record in the canonical
-# tenant ledger. Assert requester, authenticated founder actor, decision, and
-# resulting mission/task state from that persisted record.
+# The approval RPC writes immutable evidence to the dedicated mission
+# approval event ledger. Assert requester, authenticated founder approver,
+# decision, version transition, and resulting mission/task state.
 approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
-  -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
-SELECT m.user_id::text || ':' || (a.data->>'actorUserId') || ':'
-       || (a.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
-FROM public.happy_tenant_records a
+  -v workspace_a="$workspace_a" -v mission_id="$mission_id" \
+  -v user_a="$user_a" -v user_b="$user_b" <<'SQL'
+SELECT e.requester_user_id::text || ':' || e.approver_user_id::text || ':'
+       || e.decision || ':' || (m.data->>'status') || ':' || (t.data->>'status')
+FROM private.mission_approval_events e
 JOIN public.happy_tenant_records m
-  ON m.organization_id=a.organization_id AND m.workspace_id=a.workspace_id
- AND m.entity_type='MISSION' AND m.record_id=:'mission_id'
+  ON m.organization_id=e.organization_id AND m.workspace_id=e.workspace_id
+ AND m.entity_type='MISSION' AND m.record_id=e.mission_id
 JOIN public.happy_tenant_records t
   ON t.organization_id=m.organization_id AND t.workspace_id=m.workspace_id
  AND t.entity_type='TASK' AND t.record_id=(m.data->'taskIds'->>0)
-WHERE a.organization_id=:'org_a' AND a.workspace_id=:'workspace_a'
-  AND a.entity_type='APPROVAL'
-  AND a.record_id=:'mission_id' || ':1'
-  AND a.data->>'missionId'=:'mission_id'
-  AND a.data->>'actorUserId'=:'user_b'
-  AND a.data->>'missionVersionBeforeDecision'='1'
-  AND a.data->>'missionVersionAfterDecision'='2';
+WHERE e.organization_id=:'org_a' AND e.workspace_id=:'workspace_a'
+  AND e.mission_id=:'mission_id'
+  AND e.requester_user_id=:'user_a'::uuid
+  AND e.approver_user_id=:'user_b'::uuid
+  AND e.decision='APPROVED'
+  AND e.mission_version_before=1
+  AND e.mission_version_after=2;
 SQL
 )"
 [[ "$approval_evidence" == "$user_a:$user_b:APPROVED:READY:PENDING" ]] || {
