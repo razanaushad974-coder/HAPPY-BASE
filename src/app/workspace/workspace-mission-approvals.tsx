@@ -42,7 +42,7 @@ function normalize(item: Record<string, unknown>): Approval | null {
   };
 }
 
-export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant | null }) {
+export default function WorkspaceMissionApprovals({ tenant, refreshKey }: { tenant: Tenant | null; refreshKey: number }) {
   const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -89,7 +89,7 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
   useEffect(() => {
     const handle = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(handle);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const decide = useCallback(async (item: Approval, decision: "APPROVED" | "REJECTED") => {
     if (!tenant) return;
