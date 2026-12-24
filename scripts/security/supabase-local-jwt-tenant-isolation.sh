@@ -403,7 +403,7 @@ WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
       SELECT jsonb_array_elements_text(data->'taskIds')
       FROM public.happy_tenant_records
       WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
-        AND entity_type='MISSION' AND record_id=:'mission_id'));
+        AND entity_type='MISSION' AND record_id=:'mission_id')));
 SELECT organization_id, workspace_id, mission_id, requester_user_id,
        approver_user_id, decision, mission_version_before,
        mission_version_after, occurred_at
