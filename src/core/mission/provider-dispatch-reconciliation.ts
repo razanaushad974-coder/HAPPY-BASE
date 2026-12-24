@@ -47,6 +47,145 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+interface JsonBudget {
+  nodes: number;
+  bytes: number;
+}
+
+const INVALID_JSON = Symbol("INVALID_JSON");
+
+/** Snapshot provider data without invoking getters, accepting proxies, or retaining mutable references. */
+function snapshotJson(value: unknown, depth: number, budget: JsonBudget): unknown | typeof INVALID_JSON {
+  budget.nodes += 1;
+  if (budget.nodes > 10_000 || depth > 32) return INVALID_JSON;
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    if (value.length > 100_000 || budget.bytes + value.length > 1_000_000) return INVALID_JSON;
+    budget.bytes += value.length;
+    return value;
+  }
+  if (typeof value === "number") return Number.isFinite(value) ? value : INVALID_JSON;
+  if (!value || typeof value !== "object") return INVALID_JSON;
+
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype || Object.getOwnPropertySymbols(value).length) {
+        return INVALID_JSON;
+      }
+      const ownKeys = Reflect.ownKeys(value);
+      if (ownKeys.length > 10_001) return INVALID_JSON;
+      const descriptors = Object.getOwnPropertyDescriptors(value);
+      const lengthDescriptor = Reflect.getOwnPropertyDescriptor(value, "length");
+      const length = lengthDescriptor && "value" in lengthDescriptor
+        ? lengthDescriptor.value
+        : undefined;
+      if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0 || length > 10_000) {
+        return INVALID_JSON;
+      }
+      const keys = Object.keys(descriptors).filter((key) => key !== "length");
+      if (keys.length !== length) return INVALID_JSON;
+      const output: unknown[] = [];
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = descriptors[String(index)];
+        if (!descriptor || !("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+          return INVALID_JSON;
+        }
+        const child = snapshotJson(descriptor.value, depth + 1, budget);
+        if (child === INVALID_JSON) return INVALID_JSON;
+        output.push(child);
+      }
+      return Object.freeze(output);
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return INVALID_JSON;
+    if (Object.getOwnPropertySymbols(value).length) return INVALID_JSON;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+        return INVALID_JSON;
+      }
+      const child = snapshotJson(descriptor.value, depth + 1, budget);
+      if (child === INVALID_JSON) return INVALID_JSON;
+      output[key] = child;
+    }
+    return Object.freeze(output);
+  } catch {
+    return INVALID_JSON;
+  }
+}
+
+/** Enforce a closed provider response schema and copy its JSON payload before interpreting it. */
+function snapshotObservation(value: unknown): ProviderReconciliationObservation | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    if (Object.getOwnPropertySymbols(value).length) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const statusDescriptor = descriptors.status;
+    if (!statusDescriptor || !("value" in statusDescriptor) || statusDescriptor.get || statusDescriptor.set ||
+        !statusDescriptor.enumerable || typeof statusDescriptor.value !== "string") return null;
+    const status = statusDescriptor.value;
+    const allowed = status === "SUCCEEDED"
+      ? ["status", "providerRequestId", "result"]
+      : status === "FAILED"
+        ? ["status", "providerRequestId", "code", "message"]
+        : status === "PROCESSING"
+          ? ["status", "providerRequestId"]
+          : status === "NOT_FOUND"
+            ? ["status"]
+            : status === "UNKNOWN"
+              ? ["status", "reason"]
+              : [];
+    if (!allowed.length || Object.keys(descriptors).some((key) => !allowed.includes(key))) return null;
+    const read = (key: string): unknown => {
+      const descriptor = descriptors[key];
+      if (!descriptor) return undefined;
+      if (!("value" in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) {
+        throw new Error("PROVIDER_RESPONSE_ACCESSOR");
+      }
+      return descriptor.value;
+    };
+    if (status === "SUCCEEDED") {
+      const providerRequestId = read("providerRequestId");
+      if (!isNonEmptyString(providerRequestId) || providerRequestId.length > 512 ||
+          !Object.prototype.hasOwnProperty.call(descriptors, "result")) return null;
+      const result = snapshotJson(read("result"), 0, { nodes: 0, bytes: 0 });
+      if (result === INVALID_JSON) return null;
+      const serialized = JSON.stringify(result);
+      if (serialized === undefined || serialized.length > 1_000_000) return null;
+      return Object.freeze({ status, providerRequestId, result });
+    }
+    if (status === "FAILED") {
+      const providerRequestId = read("providerRequestId");
+      const code = read("code");
+      const message = read("message");
+      if (!isNonEmptyString(providerRequestId) || providerRequestId.length > 512 ||
+          (code !== undefined && (typeof code !== "string" || code.length > 256)) ||
+          (message !== undefined && (typeof message !== "string" || message.length > 4_096))) return null;
+      return Object.freeze({
+        status,
+        providerRequestId,
+        code: typeof code === "string" ? code : "PROVIDER_FAILED",
+        message: typeof message === "string" ? message : "Provider reported failure.",
+      });
+    }
+    if (status === "PROCESSING") {
+      const providerRequestId = read("providerRequestId");
+      return isNonEmptyString(providerRequestId) && providerRequestId.length <= 512
+        ? Object.freeze({ status, providerRequestId }) : null;
+    }
+    if (status === "NOT_FOUND") return Object.freeze({ status });
+    const reason = read("reason");
+    if (reason !== undefined && (typeof reason !== "string" || reason.length > 4_096)) return null;
+    return Object.freeze({ status: "UNKNOWN" as const, reason: isNonEmptyString(reason) ? reason : "PROVIDER_STATUS_UNKNOWN" });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Performs a read-only provider status lookup and appends its observation.
  * It never dispatches, retries, changes task state, or overwrites the first
@@ -84,7 +223,7 @@ export async function reconcileProviderDispatch(
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_IDEMPOTENCY_NOT_GUARANTEED" };
   }
 
-  let observation: ProviderReconciliationObservation;
+  let rawObservation: unknown;
   let lookupTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -93,7 +232,7 @@ export async function reconcileProviderDispatch(
         lookupTimeoutMilliseconds,
       );
     });
-    observation = await Promise.race([
+    rawObservation = await Promise.race([
       provider.lookupByIdempotencyKey(target.idempotencyKey),
       timeout,
     ]);
@@ -107,7 +246,8 @@ export async function reconcileProviderDispatch(
     if (lookupTimeout) clearTimeout(lookupTimeout);
   }
 
-  if (!observation || typeof observation !== "object" || typeof observation.status !== "string") {
+  const observation = snapshotObservation(rawObservation);
+  if (!observation) {
     return { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_STATUS_RESPONSE_INVALID" };
   }
 
