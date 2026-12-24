@@ -30,7 +30,7 @@ function canonicalJson(value: unknown): string {
 
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
-  | { kind: "DEFINITIVE_FAILURE"; provider: string; code: string; message: string };
+  | { kind: "DEFINITIVE_FAILURE"; provider: string; providerRequestId: string; code: string; message: string };
 
 export interface IdempotentDispatchProvider {
   readonly providerId: string;
