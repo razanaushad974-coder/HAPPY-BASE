@@ -28,6 +28,7 @@ type ExecutionPlan = {
   unresolvedQuestions: string[];
   expectedOutputs: string[];
   verificationRequirements: string[];
+  failureConditions: string[];
 };
 
 type CommandResponse = {
@@ -196,7 +197,7 @@ export default function WorkspaceCommandCenter({
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-200">{step.title}</p>
                   <p className="mt-1 text-xs leading-5 text-slate-400">{step.description}</p>
-                  <p className="mt-1 text-[10px] text-slate-600">{step.action} · {step.risk} · {step.requiresApproval ? "Approval required" : "No approval flagged"} · Verification required</p>
+                  <p className="mt-1 text-[10px] text-slate-600">{step.action} · {step.risk} · {step.requiresApproval ? "Approval required" : "No approval flagged"} · {step.verificationRequired ? "Verification required" : "Verification not flagged"}</p>
                 </div>
               </li>
             ))}
@@ -223,11 +224,29 @@ export default function WorkspaceCommandCenter({
               </ul>
             </div>
           ) : null}
+          {planResult.context.resolvedReferences?.length ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">RESOLVED WORKSPACE REFERENCES</p>
+              <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                {planResult.context.resolvedReferences.map((reference) => (
+                  <li key={`${reference.entityType}:${reference.entityId}`} className="break-all">{reference.token} → {reference.entityType} · {reference.entityId}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {planResult.plan.verificationRequirements.length ? (
             <div className="mt-4">
               <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">VERIFICATION</p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
                 {planResult.plan.verificationRequirements.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {planResult.plan.failureConditions.length ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-bold tracking-[0.14em] text-slate-500">STOP / FAILURE CONDITIONS</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
+                {planResult.plan.failureConditions.map((item) => <li key={item}>{item}</li>)}
               </ul>
             </div>
           ) : null}
