@@ -303,6 +303,33 @@ async function main(): Promise<void> {
     assert(mutationAuthorizationCalls === 3,
       "Only the two approved browser mutations should reach the server authorizer.");
 
+    const disallowedMutationHost = await adapter.execute(
+      makeRequest("CLICK", `http://localhost:${port}/`, { selector: "#hello" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(disallowedMutationHost.status === "BLOCKED",
+      "A disallowed mutation destination must be rejected before approval lookup.");
+
+    const missingClickSelector = await adapter.execute(
+      makeRequest("CLICK", url, {}, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(missingClickSelector.status === "BLOCKED",
+      "A CLICK without a selector must be rejected before approval lookup.");
+
+    const missingFillValue = await adapter.execute(
+      makeRequest("FILL", url, { selector: "#name" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(missingFillValue.status === "BLOCKED",
+      "A FILL without a value must be rejected before approval lookup.");
+
+    assert(mutationAuthorizationCalls === 3,
+      "Malformed or disallowed browser mutations must never reach the approval authorizer.");
+
     const screenshot =
       await adapter.execute(
         makeRequest(
