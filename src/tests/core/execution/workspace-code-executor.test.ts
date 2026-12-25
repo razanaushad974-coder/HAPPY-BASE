@@ -214,6 +214,17 @@ function main(): void {
       "Batch preflight failure left an earlier file written.",
     );
 
+    const oversizedCopySource = join(root, "oversized-copy-source.txt");
+    writeFileSync(oversizedCopySource, "x".repeat(1_048_577), "utf8");
+    const oversizedCopy = executor.executeOperation({
+      action: "COPY", path: "oversized-copy-source.txt", destinationPath: "oversized-copy-target.txt",
+    });
+    assert(oversizedCopy.status === "FAILED" && !existsSync(join(root, "oversized-copy-target.txt")),
+      "COPY must reject oversized sources before creating a destination.");
+
+    const overlongPath = executor.executeOperation({ action: "READ", path: "x".repeat(4_097) });
+    assert(overlongPath.status === "FAILED", "Direct workspace operations must enforce the path length limit.");
+
     const oversizedBatchFirstPath = join(root, "oversized-batch-first.txt");
     const oversizedBatchContent = executor.execute([
       { action: "CREATE", path: "oversized-batch-first.txt", content: "safe" },
