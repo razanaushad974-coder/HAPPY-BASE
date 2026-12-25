@@ -885,7 +885,7 @@ async function main(): Promise<void> {
     const oversizedBatch = executor.execute(Array.from({ length: 101 }, (_, index) => ({
       action: "CREATE" as const, path: `batch-${index}.txt`, content: "bounded",
     })));
-    assert(oversizedBatch.status === "FAILED" && oversizedBatch.changedFiles.length === 0,
+    assert(oversizedBatch.status === "BLOCKED" && oversizedBatch.changedFiles.length === 0,
       "Workspace executor must reject oversized batches before applying any writes.");
 
     console.log(
