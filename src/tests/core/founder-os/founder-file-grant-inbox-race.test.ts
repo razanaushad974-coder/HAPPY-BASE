@@ -24,6 +24,11 @@ assert.match(verify, /invalidateFileGrantInbox\(\)/);
 assert.match(dashboard, /const tenantRequestVersion = fileGrantInboxRequestRef\.current/);
 assert.match(dashboard, /if \(tenantRequestVersion !== fileGrantInboxRequestRef\.current\) return;/);
 
+const decision = dashboard.slice(
+  dashboard.indexOf("function decideFileGrant("),
+  dashboard.indexOf("async function revokeFileGrant"),
+);
+
 const revoke = dashboard.slice(
   dashboard.indexOf("async function revokeFileGrant("),
   dashboard.indexOf("async function loadMissionRecovery", dashboard.indexOf("async function revokeFileGrant(")),
@@ -33,6 +38,8 @@ assert.match(revoke, /method: "POST"/);
 assert.match(revoke, /body: JSON\.stringify\(\{ reason \}\)/);
 assert.match(revoke, /payload\.status !== "REVOKED"/);
 assert.match(revoke, /tenantRequestVersion !== fileGrantInboxRequestRef\.current/);
+assert.match(revoke, /finally \{\s*if \(tenantRequestVersion === fileGrantInboxRequestRef\.current\) \{\s*setFileGrantBusyId\(""\)/);
+assert.match(decision, /finally \{\s*if \(tenantRequestVersion === fileGrantInboxRequestRef\.current\) \{\s*setFileGrantBusyId\(""\)/);
 assert.match(dashboard, /onClick=\{\(\) => void revokeFileGrant\(grant\)\}/);
 assert.match(dashboard, />Revoke FILE grant<\/button>/);
 
