@@ -104,6 +104,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     fileGrantInboxRequestRef.current += 1;
     setFileGrantInbox(null);
     setFileGrantReasons({});
+    setFileGrantBusyId("");
   }, []);
   const [approvalReasons, setApprovalReasons] = useState<Record<string, string>>({});
   const [approvalBusyId, setApprovalBusyId] = useState("");
@@ -112,6 +113,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     approvalInboxRequestRef.current += 1;
     setApprovalInbox(null);
     setApprovalReasons({});
+    setApprovalBusyId("");
   }, []);
   const [approvalError, setApprovalError] = useState(false);
   const [recoveryByMission, setRecoveryByMission] = useState<Record<string, MissionRecoverySnapshot>>({});
