@@ -833,6 +833,39 @@ async function main(): Promise<void> {
       "FILE approval gate was bypassed.",
     );
 
+    // File payloads are bounded before authorization/provider invocation.
+    let oversizedCreateProviderCalls = 0;
+    const oversizedCreateAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        oversizedCreateProviderCalls += 1;
+        return { action: operation.action, status: "COMPLETED", path: operation.path, changedFiles: [operation.path], errors: [] };
+      },
+    }, { async authorize() { return true; } });
+    const oversizedCreate = await oversizedCreateAdapter.execute({
+      id: "file-oversized-create-test", taskId: "task-size", missionId: "mission-size",
+      capability: "FILE", action: "CREATE",
+      input: { operation: "CREATE", path: "large.txt", content: "x".repeat(1_048_577) },
+      targetReference: target, requiresApproval: true, approved: true, risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(oversizedCreate.status === "BLOCKED" && oversizedCreateProviderCalls === 0,
+      "Oversized FILE writes must be blocked before the provider is invoked.");
+
+    const oversizedReadAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return { action: operation.action, status: "COMPLETED", path: operation.path,
+          content: "x".repeat(1_048_577), changedFiles: [], errors: [] };
+      },
+    }, undefined, { async authorizeRead() { return true; } });
+    const oversizedRead = await oversizedReadAdapter.execute({
+      id: "file-oversized-read-test", taskId: "task-size", missionId: "mission-size",
+      capability: "FILE", action: "READ",
+      input: { operation: "READ", path: "large.txt" }, targetReference: target,
+      requiresApproval: false, approved: false, risk: "LOW", createdAt: new Date().toISOString(),
+    });
+    assert(oversizedRead.status === "FAILED" && oversizedRead.output === undefined,
+      "Oversized remote READ results must be rejected without returning file content.");
+
     console.log(
       "STEP 39 FILE execution adapter test: PASS",
     );
