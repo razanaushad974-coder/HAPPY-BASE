@@ -162,7 +162,7 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
     const changedFiles: string[] = [];
     const errors: string[] = [];
 
-    if (!Array.isArray(changes) || changes.length === 0) {
+    if (!Array.isArray(changes) || changes.length === 0 || changes.length > 100) {
       return {
         status: "BLOCKED",
         changedFiles,
@@ -186,6 +186,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
         if (typeof change.content !== "string") {
           throw new Error(`${change.action} requires file content: ${change.path}`);
         }
+        if (Buffer.byteLength(change.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+          throw new Error(`Workspace change exceeds the configured file size limit: ${change.path}`);
+        }
 
         const target = this.resolveSafePath(change.path);
         if (seenPaths.has(target)) {
@@ -203,6 +206,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
 
         let previousContent: string | undefined;
         if (existed) {
+          if (lstatSync(target).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error(`Workspace snapshot exceeds the configured file size limit: ${change.path}`);
+          }
           previousContent = readFileSync(target, "utf8");
           if (
             change.expectedPreviousContentHash &&
@@ -361,6 +367,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
           }
 
           if (request.expectedPreviousContentHash) {
+            if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+              throw new Error("Workspace file exceeds the configured hash-check size limit.");
+            }
             const current =
               readFileSync(source, "utf8");
 
