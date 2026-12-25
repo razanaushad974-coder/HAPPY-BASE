@@ -244,8 +244,8 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
         typeof step.requiresApproval !== "boolean" ||
         !ALLOWED_RISKS.has(step.risk as PlanRisk) ||
         typeof step.verificationRequired !== "boolean" ||
-        (step.targetReference !== undefined &&
-          (!step.targetReference || typeof step.targetReference !== "object" || Array.isArray(step.targetReference)))) {
+        new Set(step.dependencies as string[]).size !== step.dependencies.length ||
+        (step.targetReference !== undefined && !isResolvedReference(step.targetReference))) {
       return null;
     }
     steps.push({
@@ -278,6 +278,11 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
     verificationRequirements: plan.verificationRequirements as string[],
     createdAt: plan.createdAt,
   };
+
+  if (new Set(steps.map((step) => step.id)).size !== steps.length) return null;
+  if (new Set(steps.map((step) => step.order)).size !== steps.length) return null;
+  const stepIds = new Set(steps.map((step) => step.id));
+  if (steps.some((step) => step.dependencies.some((dependencyId) => !stepIds.has(dependencyId)))) return null;
 
   const validation = new PlanningEngine().validate(parsed);
   if (!validation.valid) return null;
