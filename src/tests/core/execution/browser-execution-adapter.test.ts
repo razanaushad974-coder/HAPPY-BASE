@@ -391,8 +391,8 @@ async function main(): Promise<void> {
       makeRequest("NAVIGATE", `${url}redirect`, {}),
     );
     assert(
-      redirectedToDisallowedHost.status !== "COMPLETED",
-      "A redirect to a non-allowlisted host must be blocked by the per-request network guard.",
+      redirectedToDisallowedHost.status === "BLOCKED",
+      "A redirect to a non-allowlisted host must return BLOCKED from the per-request network guard.",
     );
 
     const approval =
