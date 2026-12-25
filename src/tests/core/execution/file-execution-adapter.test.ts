@@ -266,6 +266,32 @@ async function main(): Promise<void> {
       "Traversal paths must be rejected before invoking a remote workspace worker.",
     );
 
+    for (const rootAlias of [".", "src/..", "src\\..", "./"]) {
+      const rootAliasResult = await unsafePathAdapter.execute({
+        id: `file-remote-root-alias-${rootAlias.replace(/[^A-Za-z0-9]/g, "-")}-test`,
+        taskId: "task-remote",
+        missionId: "mission-remote",
+        capability: "FILE",
+        action: "READ",
+        input: { operation: "READ", path: rootAlias },
+        targetReference: {
+          token: "remote-file",
+          entityType: "FILE",
+          entityId: "remote-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: false,
+        risk: "LOW",
+        createdAt: new Date().toISOString(),
+      });
+      assert(
+        rootAliasResult.status === "BLOCKED" && unsafeRemoteCalls === 0,
+        `Workspace-root alias reached the remote executor: ${rootAlias}`,
+      );
+    }
+
     let mismatchedActionExecutorCalls = 0;
     const mismatchedActionAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
