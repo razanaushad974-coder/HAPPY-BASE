@@ -338,7 +338,9 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
       setFileGrantInboxMessage("FILE grant decision service could not be reached. Refresh the inbox before retrying.");
     } finally {
-      setFileGrantBusyId("");
+      if (tenantRequestVersion === fileGrantInboxRequestRef.current) {
+        setFileGrantBusyId("");
+      }
     }
   }
 
@@ -379,7 +381,9 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
       setFileGrantInboxMessage("FILE grant revocation service could not be reached. Refresh the inbox before retrying.");
     } finally {
-      setFileGrantBusyId("");
+      if (tenantRequestVersion === fileGrantInboxRequestRef.current) {
+        setFileGrantBusyId("");
+      }
     }
   }
 
