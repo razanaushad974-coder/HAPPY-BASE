@@ -24,4 +24,17 @@ assert.match(verify, /invalidateFileGrantInbox\(\)/);
 assert.match(dashboard, /const tenantRequestVersion = fileGrantInboxRequestRef\.current/);
 assert.match(dashboard, /if \(tenantRequestVersion !== fileGrantInboxRequestRef\.current\) return;/);
 
+const revoke = dashboard.slice(
+  dashboard.indexOf("async function revokeFileGrant("),
+  dashboard.indexOf("async function loadMissionRecovery", dashboard.indexOf("async function revokeFileGrant(")),
+);
+assert.match(revoke, /\/api\/execution\/file-grants\/\$\{encodeURIComponent\(grant\.grantId\)\}\/revoke/);
+assert.match(revoke, /method: "POST"/);
+assert.match(revoke, /body: JSON\.stringify\(\{ reason \}\)/);
+assert.match(revoke, /payload\.status !== "REVOKED"/);
+assert.match(revoke, /tenantRequestVersion !== fileGrantInboxRequestRef\.current/);
+assert.match(dashboard, /onClick=\{\(\) => void revokeFileGrant\(grant\)\}/);
+assert.match(dashboard, />Revoke FILE grant<\/button>/);
+
+
 console.log("Founder FILE inbox stale-response isolation: PASS");
