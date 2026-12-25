@@ -192,6 +192,22 @@ function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
 
+function isBoundedStringArray(value: unknown, maximumItems = 100, maximumLength = 4_000): value is string[] {
+  return Array.isArray(value) &&
+    value.length <= maximumItems &&
+    value.every((item) => isNonEmptyString(item, maximumLength));
+}
+
+function isResolvedReference(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const reference = value as Record<string, unknown>;
+  return isNonEmptyString(reference.token, 256) &&
+    ["PROJECT", "MISSION", "TASK", "FILE", "DATABASE"].includes(String(reference.entityType)) &&
+    isNonEmptyString(reference.entityId, 256) &&
+    ["HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(String(reference.confidence)) &&
+    ["ACTIVE_CONTEXT", "PERSISTED_MEMORY"].includes(String(reference.source));
+}
+
 function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const plan = value as Record<string, unknown>;
@@ -202,12 +218,14 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       !ALLOWED_RISKS.has(plan.risk as PlanRisk) ||
       !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 100 ||
       !Array.isArray(plan.resolvedReferences) || plan.resolvedReferences.length > 100 ||
-      !Array.isArray(plan.assumptions) || plan.assumptions.length > 100 ||
-      !Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length > 100 ||
-      !Array.isArray(plan.requiredCapabilities) || plan.requiredCapabilities.length > 100 ||
-      !Array.isArray(plan.expectedOutputs) || plan.expectedOutputs.length > 100 ||
-      !Array.isArray(plan.failureConditions) || plan.failureConditions.length > 100 ||
-      !Array.isArray(plan.verificationRequirements) || plan.verificationRequirements.length > 100 ||
+      !plan.resolvedReferences.every(isResolvedReference) ||
+      !isBoundedStringArray(plan.assumptions) ||
+      !isBoundedStringArray(plan.unresolvedQuestions) ||
+      plan.unresolvedQuestions.length !== 0 ||
+      !isBoundedStringArray(plan.requiredCapabilities, 100, 256) ||
+      !isBoundedStringArray(plan.expectedOutputs) ||
+      !isBoundedStringArray(plan.failureConditions) ||
+      !isBoundedStringArray(plan.verificationRequirements) ||
       !isNonEmptyString(plan.createdAt, 64) || !Number.isFinite(Date.parse(plan.createdAt))) {
     return null;
   }
