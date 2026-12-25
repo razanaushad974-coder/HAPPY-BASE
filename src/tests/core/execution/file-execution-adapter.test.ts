@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 
 import { join } from "node:path";
@@ -865,6 +866,21 @@ async function main(): Promise<void> {
     });
     assert(oversizedRead.status === "FAILED" && oversizedRead.output === undefined,
       "Oversized remote READ results must be rejected without returning file content.");
+
+    const oversizedDirectWrite = executor.executeOperation({
+      action: "CREATE", path: "oversized-direct-write.txt", content: "x".repeat(1_048_577),
+    });
+    assert(oversizedDirectWrite.status === "FAILED" &&
+      !existsSync(join(root, "oversized-direct-write.txt")),
+      "Workspace executor must independently reject oversized CREATE content.");
+
+    const oversizedReadPath = join(root, "oversized-direct-read.txt");
+    writeFileSync(oversizedReadPath, "x".repeat(1_048_577), "utf8");
+    const oversizedDirectRead = executor.executeOperation({
+      action: "READ", path: "oversized-direct-read.txt",
+    });
+    assert(oversizedDirectRead.status === "FAILED" && oversizedDirectRead.content === undefined,
+      "Workspace executor must reject oversized files before returning content.");
 
     console.log(
       "STEP 39 FILE execution adapter test: PASS",
