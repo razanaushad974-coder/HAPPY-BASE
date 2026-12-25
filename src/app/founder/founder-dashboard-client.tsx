@@ -342,6 +342,47 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     }
   }
 
+  async function revokeFileGrant(grant: PendingFileGrant) {
+    const tenantRequestVersion = fileGrantInboxRequestRef.current;
+    const reason = (fileGrantReasons[grant.grantId] ?? "").trim();
+    if (!reason || reason.length > 1000) {
+      setFileGrantInboxMessage("Enter a FILE grant revocation reason between 1 and 1000 characters.");
+      return;
+    }
+    setFileGrantBusyId(grant.grantId);
+    setFileGrantInboxMessage("Revoking FILE grant through the authenticated database workflow…");
+    try {
+      const response = await fetch(`/api/execution/file-grants/${encodeURIComponent(grant.grantId)}/revoke`, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const payload = await response.json() as { status?: string };
+      if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
+      if (!response.ok || payload.status !== "REVOKED") {
+        setFileGrantInboxMessage(
+          payload.status === "FILE_GRANT_REVOCATION_DENIED_OR_NOT_ACTIVE"
+            ? "The database denied revocation. Only an authorized executor or persisted approver can revoke an active grant."
+            : "FILE grant revocation could not be recorded. No client-side state was changed.",
+        );
+        return;
+      }
+      setFileGrantReasons((current) => ({ ...current, [grant.grantId]: "" }));
+      setFileGrantInboxMessage("FILE mutation grant revoked. No file operation was dispatched.");
+      await refreshFileGrantInbox(
+        snapshot?.identity?.organizationId ?? "",
+        snapshot?.identity?.workspaceId ?? "",
+      );
+    } catch {
+      if (tenantRequestVersion !== fileGrantInboxRequestRef.current) return;
+      setFileGrantInboxMessage("FILE grant revocation service could not be reached. Refresh the inbox before retrying.");
+    } finally {
+      setFileGrantBusyId("");
+    }
+  }
+
   async function loadMissionRecovery(missionId: string) {
     const identity = snapshot?.identity;
     if (!identity) return;
@@ -651,6 +692,12 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
                         onClick={() => void decideFileGrant(grant, "REJECTED")}
                         className="h-9 rounded-lg border border-rose-300/30 px-4 text-xs font-semibold text-rose-100 disabled:opacity-40"
                       >Reject FILE grant</button>
+                      <button
+                        type="button"
+                        disabled={fileGrantBusyId !== "" || !(fileGrantReasons[grant.grantId] ?? "").trim()}
+                        onClick={() => void revokeFileGrant(grant)}
+                        className="h-9 rounded-lg border border-amber-300/30 px-4 text-xs font-semibold text-amber-100 disabled:opacity-40"
+                      >Revoke FILE grant</button>
                     </div>
                   </article>
                 ))}
