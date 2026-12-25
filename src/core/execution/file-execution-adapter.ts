@@ -11,6 +11,9 @@ import type {
   WorkspaceFileOperationResult,
 } from "./workspace-code-executor";
 
+const MAX_FILE_OPERATION_BYTES = 1_048_576;
+const MAX_FILE_PATH_LENGTH = 4_096;
+
 function baseResult(
   request: ExecutionRequest,
   status: ExecutionResult["status"],
@@ -343,6 +346,18 @@ export class FileExecutionAdapter
       };
     }
 
+    // Bound both caller-supplied file payloads and remote-provider read results.
+    // This prevents a valid tenant path or trusted worker from turning FILE
+    // operations into unbounded memory/response amplification.
+    if (operation.path.length > MAX_FILE_PATH_LENGTH ||
+        (operation.destinationPath !== undefined && operation.destinationPath.length > MAX_FILE_PATH_LENGTH) ||
+        (operation.content !== undefined && Buffer.byteLength(operation.content, "utf8") > MAX_FILE_OPERATION_BYTES)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation exceeds the configured path or content size limit.",
+      };
+    }
+
     // Do not consume a one-time approval grant when there is no explicitly
     // provisioned workspace root to execute against. The adapter remains
     // disconnected until trusted runtime composition supplies one.
@@ -386,7 +401,7 @@ export class FileExecutionAdapter
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
           !changedFilesMatchOperation(operation, candidate.changedFiles) ||
-          (operation.action === "READ" && (typeof candidate.content !== "string" || candidate.changedFiles.length > 0)) ||
+          (operation.action === "READ" && (typeof candidate.content !== "string" || Buffer.byteLength(candidate.content, "utf8") > MAX_FILE_OPERATION_BYTES || candidate.changedFiles.length > 0)) ||
           (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
           ...baseResult(request, "FAILED", startedAt),
