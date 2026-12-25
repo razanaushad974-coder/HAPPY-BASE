@@ -46,7 +46,10 @@ assert.match(missionsRoute, /!plan\.resolvedReferences\.every\(isResolvedReferen
 assert.match(missionsRoute, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
 assert.match(missionsRoute, /new Set\(steps\.map\(\(step\) => step\.id\)\)\.size !== steps\.length/);
 assert.match(missionsRoute, /new Set\(steps\.map\(\(step\) => step\.order\)\)\.size !== steps\.length/);
-assert.match(missionsRoute, /step\.dependencies\.some\(\(dependencyId\) => !stepIds\.has\(dependencyId\)\)/);
+assert.match(missionsRoute, /step\.dependencies\.some\(\(dependencyId\) => dependencyId === step\.id \|\| !stepIds\.has\(dependencyId\)\)/);
+assert.match(missionsRoute, /function hasPlanDependencyCycle\(steps: readonly PlanStep\[\]\): boolean/);
+assert.match(missionsRoute, /if \(hasPlanDependencyCycle\(steps\)\) return null/);
+assert.match(missionsRoute, /new Set\(parsed\.resolvedReferences\.map\(\(reference\) => reference\.token\)\)\.size !== parsed\.resolvedReferences\.length/);
 assert.match(missionsRoute, /requiresMissionApproval\(plan\)/);
 assert.match(missionsRoute, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
 
