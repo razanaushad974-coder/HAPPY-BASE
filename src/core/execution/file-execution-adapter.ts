@@ -140,6 +140,22 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
     Array.isArray(result.errors) && result.errors.every((error) => typeof error === "string");
 }
 
+function changedFilesMatchOperation(
+  operation: WorkspaceFileOperationRequest,
+  changedFiles: string[],
+): boolean {
+  const allowed = operation.action === "COPY"
+    ? [operation.destinationPath]
+    : operation.action === "MOVE" || operation.action === "RENAME"
+      ? [operation.path, operation.destinationPath]
+      : operation.action === "READ"
+        ? []
+        : [operation.path];
+  const allowedPaths = new Set(allowed.filter((path): path is string => typeof path === "string"));
+  return new Set(changedFiles).size === changedFiles.length &&
+    changedFiles.every((path) => allowedPaths.has(path));
+}
+
 export function extractWorkspaceFileOperation(
   input: unknown,
 ): WorkspaceFileOperationRequest | null {
@@ -369,6 +385,7 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
+          !changedFilesMatchOperation(operation, candidate.changedFiles) ||
           (operation.action === "READ" && (typeof candidate.content !== "string" || candidate.changedFiles.length > 0)) ||
           (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
