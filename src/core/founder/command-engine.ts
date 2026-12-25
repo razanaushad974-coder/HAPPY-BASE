@@ -22,7 +22,7 @@ function detectMode(text: string): FounderCommandMode {
   if (hasAnyWord(value, ["verify", "check", "validate"])) return "VERIFY";
   if (hasAnyWord(value, ["delete", "remove", "erase", "destroy", "drop", "mitao", "hatao", "delete karo", "हटाओ", "मिटाओ", "डिलीट"])) return "MODIFY";
   if (hasAnyWord(value, ["build", "create", "make", "bana", "banao", "बनाओ"])) return "BUILD";
-  if (hasAnyWord(value, ["modify", "change", "edit", "update", "badlo", " बदलो"])) return "MODIFY";
+  if (hasAnyWord(value, ["modify", "change", "edit", "update", "badlo", "badal do", "बदलो"])) return "MODIFY";
   if (hasAnyWord(value, ["research", "find", "analyze", "analyse", "search", "dhundo", "ढूंढो"])) return "RESEARCH";
   if (hasAnyWord(value, ["automate", "automation", "automatic", "automatically"])) return "AUTOMATE";
   if (hasAnyWord(value, ["plan", "roadmap", "yojana", "योजना"])) return "PLAN";
