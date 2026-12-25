@@ -81,6 +81,7 @@ function simpleHash(value: string): string {
 }
 
 const MAX_WORKSPACE_FILE_BYTES = 1_048_576;
+const MAX_WORKSPACE_PATH_LENGTH = 4_096;
 
 export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
   /**
@@ -97,6 +98,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
   }
 
   private resolveSafePath(relativePath: string): string {
+    if (typeof relativePath !== "string" || relativePath.length > MAX_WORKSPACE_PATH_LENGTH) {
+      throw new Error("Workspace path exceeds the configured path length limit.");
+    }
     if (!relativePath || isAbsolute(relativePath)) {
       throw new Error(
         `Only relative workspace paths are allowed: ${relativePath}`,
@@ -408,6 +412,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             throw new Error(
               `Cannot COPY missing source: ${request.path}`,
             );
+          }
+          if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("COPY source exceeds the configured file size limit.");
           }
 
           if (!request.destinationPath) {
