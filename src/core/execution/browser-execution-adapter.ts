@@ -181,6 +181,19 @@ function validateUrl(
   };
 }
 
+/**
+ * Server-owned approval boundary for browser actions that mutate a page.
+ * Implementations must validate the persisted approval against the
+ * authenticated actor, tenant, exact request, URL, selector and action.
+ * ExecutionRequest.approved is caller data, not authorization evidence.
+ */
+export interface BrowserMutationAuthorizer {
+  authorizeMutation(
+    request: ExecutionRequest,
+    input: { action: "CLICK" | "FILL"; url: string; selector: string; value?: string },
+  ): Promise<boolean>;
+}
+
 export class BrowserExecutionAdapter
   implements ExecutionAdapter
 {
@@ -193,7 +206,10 @@ export class BrowserExecutionAdapter
    * Production callers must additionally enforce egress isolation and
    * DNS/IP destination checks in the browser worker/network boundary.
    */
-  constructor(allowedHosts: readonly string[] = []) {
+  constructor(
+    allowedHosts: readonly string[] = [],
+    private readonly mutationAuthorizer?: BrowserMutationAuthorizer,
+  ) {
     this.allowedHosts = allowedHosts
       .map((host) => host.trim().toLowerCase())
       .filter(Boolean);
@@ -246,19 +262,38 @@ export class BrowserExecutionAdapter
       input.action === "CLICK" ||
       input.action === "FILL";
 
-    if (
-      mutatingAction &&
-      (!request.requiresApproval || !request.approved)
-    ) {
+    if (!this.canExecute(request) || request.action !== input.action) {
       return {
-        ...baseResult(
-          request,
-          "WAITING_APPROVAL",
-          startedAt,
-        ),
-        error:
-          "Browser CLICK and FILL actions require an explicit approval decision.",
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "BROWSER capability or action does not match the persisted request.",
       };
+    }
+
+    if (mutatingAction) {
+      const selector = input.selector;
+      if (!this.mutationAuthorizer || !selector) {
+        return {
+          ...baseResult(request, "WAITING_APPROVAL", startedAt),
+          error: "Browser CLICK and FILL require a server-verified persisted approval.",
+        };
+      }
+      let authorized = false;
+      try {
+        authorized = await this.mutationAuthorizer.authorizeMutation(request, {
+          action: input.action as "CLICK" | "FILL",
+          url: input.url ?? "",
+          selector,
+          ...(input.action === "FILL" && input.value !== undefined ? { value: input.value } : {}),
+        });
+      } catch {
+        authorized = false;
+      }
+      if (!authorized) {
+        return {
+          ...baseResult(request, "WAITING_APPROVAL", startedAt),
+          error: "Browser CLICK and FILL require a server-verified persisted approval.",
+        };
+      }
     }
 
     if (!this.canExecute(request)) {
