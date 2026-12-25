@@ -226,6 +226,43 @@ async function main(): Promise<void> {
       "Remote executor returned changed-file evidence unrelated to the requested operation.",
     );
 
+    const mutationChangedFilesAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: ["remote/unrelated.txt"],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mutationChangedFiles = await mutationChangedFilesAdapter.execute({
+      id: "file-remote-mutation-changed-files-mismatch-test",
+      taskId: "task-remote",
+      missionId: "mission-remote",
+      capability: "FILE",
+      action: "CREATE",
+      input: { operation: "CREATE", path: "remote/created.txt", content: "expected" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mutationChangedFiles.status === "FAILED",
+      "Remote mutation executor was allowed to report changes to an unrelated workspace path.",
+    );
+
     let unsafeRemoteCalls = 0;
     const unsafePathAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
