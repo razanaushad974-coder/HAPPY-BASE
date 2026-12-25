@@ -115,7 +115,14 @@ function isSafeRelativeWorkspacePath(value: string): boolean {
   if (!value.trim() || [...value].some((character) => character.charCodeAt(0) < 32)) return false;
   const firstCharacter = value.charCodeAt(0);
   if (firstCharacter === 47 || firstCharacter === 92 || /^[A-Za-z]:/.test(value)) return false;
-  return !value.split(String.fromCharCode(92)).join("/").split("/").includes("..");
+
+  // Remote workspace executors must enforce the same containment boundary as
+  // the local executor. Reject dot segments and paths that normalize to the
+  // workspace root (for example ".", "src/..", or "src\\..").
+  const segments = value.split(String.fromCharCode(92)).join("/").split("/");
+  if (segments.some((segment) => segment === "." || segment === "..")) return false;
+  return segments.some((segment) => segment.length > 0) &&
+    segments[segments.length - 1].length > 0;
 }
 
 function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileOperationResult {
