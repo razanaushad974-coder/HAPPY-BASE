@@ -5,6 +5,7 @@ const route = readFileSync("src/app/api/workspace/commands/route.ts", "utf8");
 const ui = readFileSync("src/app/workspace/workspace-command-center.tsx", "utf8");
 const runtime = readFileSync("src/app/workspace/workspace-runtime-client.tsx", "utf8");
 const missionBoard = readFileSync("src/app/workspace/workspace-mission-board.tsx", "utf8");
+const missionsRoute = readFileSync("src/app/api/workspace/missions/route.ts", "utf8");
 
 assert.match(route, /export async function POST\(request: NextRequest\)/);
 assert.match(route, /readBoundedJsonRequest\(request, MAX_BODY_BYTES\)/);
@@ -37,6 +38,17 @@ assert.match(route, /status: "NEEDS_CLARIFICATION" as const/);
 assert.match(route, /nextAction: requiresClarification \? "CLARIFY_REFERENCE"/);
 assert.match(route, /executionStarted: false/);
 assert.doesNotMatch(route, /createDurable|decide_authenticated_mission_approval|runDurableWorkerLoop/);
+
+// Mission creation must reject unresolved plans, malformed references, duplicate
+// step identities/orders and dependency references outside the submitted plan.
+assert.match(missionsRoute, /plan\.unresolvedQuestions\.length !== 0/);
+assert.match(missionsRoute, /!plan\.resolvedReferences\.every\(isResolvedReference\)/);
+assert.match(missionsRoute, /step\.targetReference !== undefined && !isResolvedReference\(step\.targetReference\)/);
+assert.match(missionsRoute, /new Set\(steps\.map\(\(step\) => step\.id\)\)\.size !== steps\.length/);
+assert.match(missionsRoute, /new Set\(steps\.map\(\(step\) => step\.order\)\)\.size !== steps\.length/);
+assert.match(missionsRoute, /step\.dependencies\.some\(\(dependencyId\) => !stepIds\.has\(dependencyId\)\)/);
+assert.match(missionsRoute, /requiresMissionApproval\(plan\)/);
+assert.match(missionsRoute, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
 
 assert.match(ui, /fetch\("\/api\/workspace\/commands"/);
 assert.match(ui, /Understand & plan/);
