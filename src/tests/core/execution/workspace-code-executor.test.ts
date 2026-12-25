@@ -214,6 +214,25 @@ function main(): void {
       "Batch preflight failure left an earlier file written.",
     );
 
+    const oversizedBatchFirstPath = join(root, "oversized-batch-first.txt");
+    const oversizedBatchContent = executor.execute([
+      { action: "CREATE", path: "oversized-batch-first.txt", content: "safe" },
+      { action: "CREATE", path: "oversized-batch-large.txt", content: "x".repeat(1_048_577) },
+    ]);
+    assert(oversizedBatchContent.status === "FAILED" && !existsSync(oversizedBatchFirstPath),
+      "Oversized content in a later batch item must be rejected before the first write.");
+
+    const oversizedSnapshotPath = join(root, "oversized-existing-snapshot.txt");
+    writeFileSync(oversizedSnapshotPath, "x".repeat(1_048_577), "utf8");
+    const oversizedSnapshotBatch = executor.execute([
+      { action: "CREATE", path: "snapshot-batch-first.txt", content: "must-not-write" },
+      { action: "MODIFY", path: "oversized-existing-snapshot.txt", content: "replacement" },
+    ]);
+    assert(oversizedSnapshotBatch.status === "FAILED" &&
+      !existsSync(join(root, "snapshot-batch-first.txt")) &&
+      readFileSync(oversizedSnapshotPath, "utf8").length === 1_048_577,
+      "Oversized existing snapshot must stop the batch before any write.");
+
     const missingModify =
       executor.execute([
         {
