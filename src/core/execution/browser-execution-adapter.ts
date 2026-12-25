@@ -269,6 +269,13 @@ export class BrowserExecutionAdapter
       };
     }
 
+    if (!mutatingAction && request.requiresApproval && !request.approved) {
+      return {
+        ...baseResult(request, "WAITING_APPROVAL", startedAt),
+        error: "This browser action is waiting for its required approval decision.",
+      };
+    }
+
     if (mutatingAction) {
       const selector = input.selector;
       if (!this.mutationAuthorizer || !selector) {
