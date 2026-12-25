@@ -208,6 +208,26 @@ function isResolvedReference(value: unknown): boolean {
     ["ACTIVE_CONTEXT", "PERSISTED_MEMORY"].includes(String(reference.source));
 }
 
+function hasPlanDependencyCycle(steps: readonly PlanStep[]): boolean {
+  const dependencies = new Map(steps.map((step) => [step.id, step.dependencies]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+
+  const visit = (stepId: string): boolean => {
+    if (visiting.has(stepId)) return true;
+    if (visited.has(stepId)) return false;
+    visiting.add(stepId);
+    for (const dependencyId of dependencies.get(stepId) ?? []) {
+      if (visit(dependencyId)) return true;
+    }
+    visiting.delete(stepId);
+    visited.add(stepId);
+    return false;
+  };
+
+  return steps.some((step) => visit(step.id));
+}
+
 function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const plan = value as Record<string, unknown>;
@@ -282,7 +302,13 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
   if (new Set(steps.map((step) => step.id)).size !== steps.length) return null;
   if (new Set(steps.map((step) => step.order)).size !== steps.length) return null;
   const stepIds = new Set(steps.map((step) => step.id));
-  if (steps.some((step) => step.dependencies.some((dependencyId) => !stepIds.has(dependencyId)))) return null;
+  if (steps.some((step) =>
+    step.dependencies.some((dependencyId) => dependencyId === step.id || !stepIds.has(dependencyId))
+  )) return null;
+  if (hasPlanDependencyCycle(steps)) return null;
+  if (new Set(parsed.resolvedReferences.map((reference) => reference.token)).size !== parsed.resolvedReferences.length) {
+    return null;
+  }
 
   const validation = new PlanningEngine().validate(parsed);
   if (!validation.valid) return null;
