@@ -278,7 +278,27 @@ export class BrowserExecutionAdapter
 
     if (mutatingAction) {
       const selector = input.selector;
-      if (!this.mutationAuthorizer || !selector) {
+      const mutationUrl = validateUrl(input.url, this.allowedHosts);
+      const hasRequiredMutationInput =
+        typeof selector === "string" &&
+        selector.trim().length > 0 &&
+        (input.action !== "FILL" || input.value !== undefined);
+
+      // Validate the exact destination and complete mutation payload before
+      // consulting approval. This prevents malformed or disallowed requests
+      // from reaching the persisted-approval boundary.
+      if (!mutationUrl.ok || !mutationUrl.parsed || !hasRequiredMutationInput) {
+        return {
+          ...baseResult(request, "BLOCKED", startedAt),
+          error: mutationUrl.error ?? (
+            input.action === "FILL"
+              ? "FILL requires a non-empty selector and value."
+              : "CLICK requires a non-empty selector."
+          ),
+        };
+      }
+
+      if (!this.mutationAuthorizer) {
         return {
           ...baseResult(request, "WAITING_APPROVAL", startedAt),
           error: "Browser CLICK and FILL require a server-verified persisted approval.",
@@ -288,9 +308,9 @@ export class BrowserExecutionAdapter
       try {
         authorized = await this.mutationAuthorizer.authorizeMutation(request, {
           action: input.action as "CLICK" | "FILL",
-          url: input.url ?? "",
-          selector,
-          ...(input.action === "FILL" && input.value !== undefined ? { value: input.value } : {}),
+          url: mutationUrl.parsed.toString(),
+          selector: selector as string,
+          ...(input.action === "FILL" ? { value: input.value as string } : {}),
         });
       } catch {
         authorized = false;
