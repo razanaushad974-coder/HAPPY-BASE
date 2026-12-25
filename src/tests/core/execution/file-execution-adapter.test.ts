@@ -882,6 +882,12 @@ async function main(): Promise<void> {
     assert(oversizedDirectRead.status === "FAILED" && oversizedDirectRead.content === undefined,
       "Workspace executor must reject oversized files before returning content.");
 
+    const oversizedBatch = executor.execute(Array.from({ length: 101 }, (_, index) => ({
+      action: "CREATE" as const, path: `batch-${index}.txt`, content: "bounded",
+    })));
+    assert(oversizedBatch.status === "FAILED" && oversizedBatch.changedFiles.length === 0,
+      "Workspace executor must reject oversized batches before applying any writes.");
+
     console.log(
       "STEP 39 FILE execution adapter test: PASS",
     );
