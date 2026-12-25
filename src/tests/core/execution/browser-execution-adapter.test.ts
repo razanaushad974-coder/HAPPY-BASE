@@ -32,6 +32,12 @@ function startServer(): Promise<{
           _req: IncomingMessage,
           res: ServerResponse,
         ) => {
+          if (_req.url === "/redirect") {
+            res.writeHead(302, { location: "http://localhost:1/redirect-target" });
+            res.end();
+            return;
+          }
+
           res.writeHead(
             200,
             {
@@ -379,6 +385,14 @@ async function main(): Promise<void> {
       blocked.status ===
         "BLOCKED",
       "Host allowlist bypassed.",
+    );
+
+    const redirectedToDisallowedHost = await adapter.execute(
+      makeRequest("NAVIGATE", `${url}redirect`, {}),
+    );
+    assert(
+      redirectedToDisallowedHost.status !== "COMPLETED",
+      "A redirect to a non-allowlisted host must be blocked by the per-request network guard.",
     );
 
     const approval =
