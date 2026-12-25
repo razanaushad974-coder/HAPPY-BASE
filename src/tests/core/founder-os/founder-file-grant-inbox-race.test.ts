@@ -44,4 +44,4 @@ assert.match(dashboard, /onClick=\{\(\) => void revokeFileGrant\(grant\)\}/);
 assert.match(dashboard, />Revoke FILE grant<\/button>/);
 
 
-console.log("Founder FILE inbox stale-response isolation: PASS");
+console.log("Founder mission approval and FILE inbox stale-response isolation: PASS");
