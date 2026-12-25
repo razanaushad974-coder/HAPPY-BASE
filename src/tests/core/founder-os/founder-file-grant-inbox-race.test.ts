@@ -22,14 +22,16 @@ const tenantSelection = dashboard.slice(
   dashboard.indexOf("setSelectedTenant(event.target.value)"),
   dashboard.indexOf("</select>", dashboard.indexOf("setSelectedTenant(event.target.value)")),
 );
-assert.match(tenantSelection, /invalidateApprovalInbox\(\)/);\nassert.match(tenantSelection, /invalidateFileGrantInbox\(\)/);
+assert.match(tenantSelection, /invalidateApprovalInbox\(\)/);
+assert.match(tenantSelection, /invalidateFileGrantInbox\(\)/);
 assert.match(dashboard, /setWorkspaceId\(event\.target\.value\); setSnapshot\(null\); invalidateApprovalInbox\(\); invalidateFileGrantInbox\(\)/);
 
 const verify = dashboard.slice(
   dashboard.indexOf("async function verify("),
   dashboard.indexOf("async function ", dashboard.indexOf("async function verify(") + 20),
 );
-assert.match(verify, /invalidateApprovalInbox\(\)/);\nassert.match(verify, /invalidateFileGrantInbox\(\)/);
+assert.match(verify, /invalidateApprovalInbox\(\)/);
+assert.match(verify, /invalidateFileGrantInbox\(\)/);
 assert.match(dashboard, /const tenantRequestVersion = fileGrantInboxRequestRef\.current/);
 assert.match(dashboard, /if \(tenantRequestVersion !== fileGrantInboxRequestRef\.current\) return;/);
 
