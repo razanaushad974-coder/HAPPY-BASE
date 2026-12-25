@@ -28,6 +28,16 @@ function canonicalJson(value: unknown): string {
   ).join(",")}}`;
 }
 
+/** Recomputes the immutable approved-request digest before any recovered side effect. */
+export function hasValidExecutionPayloadDigest(request: ExecutionRequest, payloadDigest: string): boolean {
+  if (typeof payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(payloadDigest)) return false;
+  try {
+    return createExecutionPayloadDigest(request) === payloadDigest;
+  } catch {
+    return false;
+  }
+}
+
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
   | { kind: "DEFINITIVE_FAILURE"; provider: string; providerRequestId: string; code: string; message: string };
@@ -922,7 +932,7 @@ export async function runNextRecoveredDispatch(input: {
       typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
       typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
       typeof candidate.idempotencyKey !== "string" || !candidate.idempotencyKey.trim() ||
-      typeof candidate.payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(candidate.payloadDigest) ||
+      !hasValidExecutionPayloadDigest(candidate.request, candidate.payloadDigest) ||
       !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
       !Number.isSafeInteger(candidate.attemptEpoch) || candidate.attemptEpoch < 1 ||
       typeof candidate.attemptExpiresAt !== "string" ||
