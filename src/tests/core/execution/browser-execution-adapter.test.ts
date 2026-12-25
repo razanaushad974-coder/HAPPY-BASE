@@ -38,6 +38,12 @@ function startServer(): Promise<{
             return;
           }
 
+          if (_req.url === "/same-host-redirect") {
+            res.writeHead(302, { location: "/redirect-target" });
+            res.end();
+            return;
+          }
+
           res.writeHead(
             200,
             {
@@ -393,6 +399,14 @@ async function main(): Promise<void> {
     assert(
       redirectedToDisallowedHost.status === "BLOCKED",
       "A redirect to a non-allowlisted host must return BLOCKED from the per-request network guard.",
+    );
+
+    const redirectedWithinAllowedHost = await adapter.execute(
+      makeRequest("NAVIGATE", `${url}same-host-redirect`, {}),
+    );
+    assert(
+      redirectedWithinAllowedHost.status === "BLOCKED",
+      "A top-level redirect to a different path on an allowlisted host must be blocked because it changes the approval-bound destination.",
     );
 
     const approval =
