@@ -107,6 +107,12 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   }, []);
   const [approvalReasons, setApprovalReasons] = useState<Record<string, string>>({});
   const [approvalBusyId, setApprovalBusyId] = useState("");
+  const approvalInboxRequestRef = useRef(0);
+  const invalidateApprovalInbox = useCallback(() => {
+    approvalInboxRequestRef.current += 1;
+    setApprovalInbox(null);
+    setApprovalReasons({});
+  }, []);
   const [approvalError, setApprovalError] = useState(false);
   const [recoveryByMission, setRecoveryByMission] = useState<Record<string, MissionRecoverySnapshot>>({});
   const [recoveryLoadingId, setRecoveryLoadingId] = useState("");
@@ -204,6 +210,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   }, []);
 
   const refreshApprovalInbox = useCallback(async (organization: string, workspace: string) => {
+    const requestVersion = ++approvalInboxRequestRef.current;
     setApprovalError(false);
     try {
       const query = new URLSearchParams({
@@ -219,6 +226,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         status?: string;
         inbox?: MissionApprovalInbox;
       };
+      if (requestVersion !== approvalInboxRequestRef.current) return;
       if (!response.ok || payload.status !== "MISSION_APPROVAL_INBOX_READ" ||
           !payload.inbox || !Array.isArray(payload.inbox.missions)) {
         setApprovalInbox(null);
@@ -239,6 +247,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
           : `${payload.inbox.count} pending mission approval(s) in this founder workspace.`,
       );
     } catch {
+      if (requestVersion !== approvalInboxRequestRef.current) return;
       setApprovalInbox(null);
       setApprovalError(true);
       setApprovalInboxMessage("Could not reach the founder approval inbox service.");
@@ -249,6 +258,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     item: MissionApprovalItem,
     decision: "APPROVED" | "REJECTED",
   ) {
+    const tenantRequestVersion = approvalInboxRequestRef.current;
     const reason = (approvalReasons[item.missionId] ?? "").trim();
     if (!reason || reason.length > 1000) {
       setApprovalError(true);
@@ -274,6 +284,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         }),
       });
       const payload = await response.json() as { status?: string };
+      if (tenantRequestVersion !== approvalInboxRequestRef.current) return;
       if (!response.ok || payload.status !== "MISSION_APPROVAL_RECORDED") {
         setApprovalError(true);
         setApprovalInboxMessage(
@@ -294,10 +305,13 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
         snapshot?.identity?.workspaceId ?? "",
       );
     } catch {
+      if (tenantRequestVersion !== approvalInboxRequestRef.current) return;
       setApprovalError(true);
       setApprovalInboxMessage("Approval service could not be reached. Verify the inbox before retrying.");
     } finally {
-      setApprovalBusyId("");
+      if (tenantRequestVersion === approvalInboxRequestRef.current) {
+        setApprovalBusyId("");
+      }
     }
   }
 
@@ -431,7 +445,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSnapshot(null);
-    setApprovalInbox(null);
+    invalidateApprovalInbox();
     invalidateFileGrantInbox();
     setRecoveryByMission({});
     setRecoveryMessage("Recovery status is read-only and is assessed only when requested.");
