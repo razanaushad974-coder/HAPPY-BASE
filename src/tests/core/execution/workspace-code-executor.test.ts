@@ -44,6 +44,28 @@ function main(): void {
     const executor =
       new WorkspaceCodeExecutor(root);
 
+    const emptyRoot = mkdtempSync(join(tmpdir(), "happy-empty-workspace-"));
+    try {
+      const rootDelete = new WorkspaceCodeExecutor(emptyRoot).executeOperation({
+        action: "DELETE",
+        path: ".",
+      });
+      assert(
+        rootDelete.status === "FAILED" && existsSync(emptyRoot),
+        "Workspace root deletion must be rejected even when the root is empty.",
+      );
+      const normalizedRootDelete = executor.executeOperation({
+        action: "DELETE",
+        path: "src/..",
+      });
+      assert(
+        normalizedRootDelete.status === "FAILED" && existsSync(root),
+        "A normalized path resolving to the workspace root must be rejected.",
+      );
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+
     const created =
       executor.execute([
         {
