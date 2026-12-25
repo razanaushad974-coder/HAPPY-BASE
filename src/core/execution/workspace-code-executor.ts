@@ -106,6 +106,8 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
     const relativeCandidate = relative(realRoot, candidate);
 
     if (
+      relativeCandidate === "" ||
+      relativeCandidate === "." ||
       relativeCandidate === ".." ||
       relativeCandidate.startsWith(`..${sep}`) ||
       isAbsolute(relativeCandidate)
