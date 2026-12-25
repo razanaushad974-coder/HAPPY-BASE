@@ -8,6 +8,7 @@ import {
   claimAndEnqueueApprovedTask,
   dispatchClaimedOutboxItem,
   dispatchWithTrustedWorkerIdentity,
+  hasValidExecutionPayloadDigest,
   runNextDurableDispatch,
   type ClaimedDispatch,
   type DispatchOutcomeRecorder,
@@ -114,6 +115,20 @@ function recorderFor(
 const testStartBarrier = async (): Promise<boolean> => true;
 
 async function run(): Promise<void> {
+  const approvedDigestRequest: ExecutionRequest = {
+    id: "digest-request-1", missionId: "digest-mission-1", taskId: "digest-task-1",
+    capability: "API", action: "POST", input: { amount: 25 },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-21T10:00:00.000Z",
+  };
+  const approvedDigest = createExecutionPayloadDigest(approvedDigestRequest);
+  assert(hasValidExecutionPayloadDigest(approvedDigestRequest, approvedDigest),
+    "recovered dispatch must accept the exact immutable approved payload digest");
+  assert(!hasValidExecutionPayloadDigest({ ...approvedDigestRequest, input: { amount: 2500 } }, approvedDigest),
+    "recovered dispatch must reject a tampered payload even when the stored digest is unchanged");
+  assert(!hasValidExecutionPayloadDigest(approvedDigestRequest, "sha256:invalid"),
+    "recovered dispatch must reject malformed digest values");
+
   const workerIdentity = await resolveWorkerIdentity();
   assert(workerIdentity.status === "VERIFIED", "test workload identity was not verified");
 
