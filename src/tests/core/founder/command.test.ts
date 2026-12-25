@@ -26,6 +26,21 @@ function main(): void {
     }
   }
 
+  for (const input of [
+    "Verify and delete this file",
+    "Check this folder then remove it",
+    "Analyze and open the browser",
+    "Research this then start the worker",
+    "डेटा जांचो और मिटाओ",
+    "फाइल समझो फिर हटाओ",
+  ]) {
+    const detected = engine.create(input);
+    const expected = /delete|remove|मिटाओ|हटाओ/i.test(input) ? "MODIFY" : "CONTROL";
+    if (detected.mode !== expected || !detected.requiresApproval) {
+      throw new Error(`Mixed high-risk intent must retain approval gate for "${input}": ${detected.mode}`);
+    }
+  }
+
   const delivery = engine.create("Prepare the delivery plan");
   if (delivery.mode === "DEPLOY") throw new Error("The word delivery must not be misclassified as deployment.");
 
