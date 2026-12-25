@@ -363,6 +363,7 @@ export class BrowserExecutionAdapter
 
     let page:
       Page | undefined;
+    let blockedNetworkRequest = false;
 
     try {
       browser =
@@ -387,6 +388,7 @@ export class BrowserExecutionAdapter
         );
 
         if (!destination.ok) {
+          blockedNetworkRequest = true;
           await route.abort("blockedbyclient");
           return;
         }
@@ -549,11 +551,12 @@ export class BrowserExecutionAdapter
       return {
         ...baseResult(
           request,
-          "FAILED",
+          blockedNetworkRequest ? "BLOCKED" : "FAILED",
           startedAt,
         ),
-        error:
-          error instanceof Error
+        error: blockedNetworkRequest
+          ? "Browser navigation was blocked because a request targeted a non-allowlisted host."
+          : error instanceof Error
             ? error.message
             : String(error),
       };
