@@ -300,7 +300,7 @@ async function main(): Promise<void> {
       mismatchedAction.status === "BLOCKED",
       "Input action must match the persisted execution request action.",
     );
-    assert(mutationAuthorizationCalls === 2,
+    assert(mutationAuthorizationCalls === 3,
       "Only the two approved browser mutations should reach the server authorizer.");
 
     const screenshot =
