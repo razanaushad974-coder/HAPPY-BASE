@@ -134,8 +134,18 @@ async function main(): Promise<void> {
       "Browser adapter without server-owned network policy must remain disconnected.",
     );
 
+    let mutationAuthorizationCalls = 0;
     const adapter =
-      new BrowserExecutionAdapter(["127.0.0.1"]);
+      new BrowserExecutionAdapter(["127.0.0.1"], {
+        async authorizeMutation(request, input) {
+          mutationAuthorizationCalls += 1;
+          return request.requiresApproval === true &&
+            request.approved === true &&
+            request.risk === "HIGH" &&
+            (input.action === "CLICK" || input.action === "FILL") &&
+            input.url === url;
+        },
+      });
 
     assert(
       adapter.status() ===
@@ -267,8 +277,31 @@ async function main(): Promise<void> {
 
     assert(
       unapprovedClick.status === "WAITING_APPROVAL",
-      "Browser CLICK bypassed approval when requiresApproval was false.",
+      "Browser CLICK must be denied when the server-side persisted approval authorizer rejects it.",
     );
+
+    const forgedApprovalAdapter = new BrowserExecutionAdapter(["127.0.0.1"]);
+    const forgedApproval = await forgedApprovalAdapter.execute(
+      makeRequest("CLICK", url, { selector: "#hello" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(
+      forgedApproval.status === "WAITING_APPROVAL",
+      "Caller-controlled approved=true must not authorize a browser mutation without a server authorizer.",
+    );
+
+    const mismatchedAction = await adapter.execute(
+      makeRequest("CLICK", url, { action: "FILL", selector: "#name", value: "forged" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(
+      mismatchedAction.status === "BLOCKED",
+      "Input action must match the persisted execution request action.",
+    );
+    assert(mutationAuthorizationCalls === 2,
+      "Only the two approved browser mutations should reach the server authorizer.");
 
     const screenshot =
       await adapter.execute(
