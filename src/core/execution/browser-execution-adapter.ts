@@ -382,12 +382,34 @@ export class BrowserExecutionAdapter
       );
 
       await page.route("**/*", async (route) => {
+        const browserRequest = route.request();
         const destination = validateUrl(
-          route.request().url(),
+          browserRequest.url(),
           [...this.allowedHosts],
         );
 
-        if (!destination.ok) {
+        // The allowlist alone is not sufficient for an approval-bound
+        // navigation: a redirect to a different path on the same allowed
+        // host could otherwise change the page after the exact URL was
+        // approved. Keep the top-level document on the exact approved
+        // origin/path/query; a new destination must be a separate request.
+        const isTopLevelNavigation =
+          browserRequest.isNavigationRequest() &&
+          browserRequest.frame() === page?.mainFrame();
+        let matchesApprovedDocument = true;
+        if (isTopLevelNavigation) {
+          try {
+            const requestedDocument = new URL(browserRequest.url());
+            matchesApprovedDocument =
+              requestedDocument.origin === parsedUrl.origin &&
+              requestedDocument.pathname === parsedUrl.pathname &&
+              requestedDocument.search === parsedUrl.search;
+          } catch {
+            matchesApprovedDocument = false;
+          }
+        }
+
+        if (!destination.ok || !matchesApprovedDocument) {
           blockedNetworkRequest = true;
           await route.abort("blockedbyclient");
           return;
