@@ -6,6 +6,8 @@ const ui = readFileSync("src/app/workspace/workspace-command-center.tsx", "utf8"
 const runtime = readFileSync("src/app/workspace/workspace-runtime-client.tsx", "utf8");
 const missionBoard = readFileSync("src/app/workspace/workspace-mission-board.tsx", "utf8");
 const missionsRoute = readFileSync("src/app/api/workspace/missions/route.ts", "utf8");
+const executionRequestDecision = readFileSync("src/app/api/execution/requests/[requestId]/decision/route.ts", "utf8");
+const fileGrantCreate = readFileSync("src/app/api/execution/requests/[requestId]/file-grant/route.ts", "utf8");
 
 assert.match(route, /export async function POST\(request: NextRequest\)/);
 assert.match(route, /readBoundedJsonRequest\(request, MAX_BODY_BYTES\)/);
@@ -52,6 +54,15 @@ assert.match(missionsRoute, /if \(hasPlanDependencyCycle\(steps\)\) return null/
 assert.match(missionsRoute, /new Set\(parsed\.resolvedReferences\.map\(\(reference\) => reference\.token\)\)\.size !== parsed\.resolvedReferences\.length/);
 assert.match(missionsRoute, /requiresMissionApproval\(plan\)/);
 assert.match(missionsRoute, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
+assert.match(missionsRoute, /approvalWorkflow: requiresApproval \? "NOT_YET_CONNECTED_FAIL_CLOSED" : "NOT_REQUIRED"/);
+assert.match(missionsRoute, /decide_authenticated_mission_approval/);
+// Mission-level approval and FILE execution-request approval are distinct
+// workflows. Mission creation/approval must not silently mint FILE grants.
+assert.doesNotMatch(missionsRoute, /create_authenticated_file_mutation_approval_grant|file-grant/);
+assert.match(executionRequestDecision, /decide_authenticated_execution_request/);
+assert.match(executionRequestDecision, /dispatch: "NOT_DISPATCHED"/);
+assert.match(fileGrantCreate, /createOrGetGrant\(requestId, ttlSeconds\)/);
+assert.match(fileGrantCreate, /dispatch: "NOT_DISPATCHED"/);
 
 assert.match(ui, /fetch\("\/api\/workspace\/commands"/);
 assert.match(ui, /Understand & plan/);
