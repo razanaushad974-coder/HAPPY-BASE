@@ -80,6 +80,8 @@ function simpleHash(value: string): string {
   return (hash >>> 0).toString(16);
 }
 
+const MAX_WORKSPACE_FILE_BYTES = 1_048_576;
+
 export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
   /**
    * The caller must supply an explicitly provisioned workspace root.
@@ -284,8 +286,15 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             );
           }
 
+          if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("Workspace file exceeds the configured read size limit.");
+          }
+
           const content =
             readFileSync(source, "utf8");
+          if (Buffer.byteLength(content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("Workspace file exceeds the configured read size limit.");
+          }
 
           return {
             action: request.action,
@@ -308,6 +317,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             throw new Error(
               "CREATE requires file content.",
             );
+          }
+          if (Buffer.byteLength(request.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("CREATE content exceeds the configured file size limit.");
           }
 
           mkdirSync(
@@ -343,6 +355,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             throw new Error(
               "MODIFY requires file content.",
             );
+          }
+          if (Buffer.byteLength(request.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("MODIFY content exceeds the configured file size limit.");
           }
 
           if (request.expectedPreviousContentHash) {
