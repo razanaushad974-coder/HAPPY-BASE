@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The 34-migration chain orders authenticated tenant bootstrap, execution-
-# capability enforcement, and restricted NOLOGIN dispatch-role RPC grants.
+# The 36-migration chain orders authenticated tenant bootstrap, execution-
+# capability enforcement, immutable task execution contracts, and restricted NOLOGIN dispatch-role RPC grants.
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
