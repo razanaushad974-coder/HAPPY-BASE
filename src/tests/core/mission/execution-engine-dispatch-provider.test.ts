@@ -129,6 +129,122 @@ async function main(): Promise<void> {
   assert(reconciled.status === "SUCCEEDED" && reconciled.providerRequestId === first.providerRequestId,
     "completed execution could not be reconciled by its stable idempotency key");
 
+  // A corrupted or mis-bound ledger row must never be replayed as a valid
+  // result for this provider/idempotency key.
+  const foreignOutcomeLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "another-provider",
+          providerRequestId: "foreign-request",
+          response: { ok: true },
+        },
+      };
+    },
+    async complete() {},
+    async lookup() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "another-provider",
+          providerRequestId: "foreign-request",
+          response: { ok: true },
+        },
+      };
+    },
+  };
+  const foreignOutcomeProvider = new ExecutionEngineDispatchProvider(engine, foreignOutcomeLedger);
+  const foreignReplayRejected = await foreignOutcomeProvider.dispatch(
+    request,
+    { idempotencyKey: "foreign-key", outboxId: "foreign-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignReplayRejected, "foreign provider outcome was replayed as a trusted completion");
+  const foreignReconciliation = await foreignOutcomeProvider.lookupByIdempotencyKey("foreign-key");
+  assert(foreignReconciliation.status === "UNKNOWN" &&
+    foreignReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
+    "foreign provider outcome was exposed as successful reconciliation");
+
+  const foreignRequestResultLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "happy-execution-engine:v1",
+          providerRequestId: "happy-execution:foreign-request-result",
+          response: {
+            executionResultId: "foreign-execution-result",
+            requestId: "different-task-request",
+            evidenceIds: ["foreign-evidence"],
+            completedAt: new Date().toISOString(),
+          },
+        },
+      };
+    },
+    async complete() {},
+    async lookup() { return { status: "NOT_FOUND" }; },
+  };
+  const foreignRequestResultProvider = new ExecutionEngineDispatchProvider(engine, foreignRequestResultLedger);
+  const foreignRequestResultRejected = await foreignRequestResultProvider.dispatch(
+    request,
+    { idempotencyKey: "foreign-request-result", outboxId: "foreign-request-result-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignRequestResultRejected,
+    "completed ledger replay accepted an execution result for a different task request");
+
+  const misboundInProgressLedger: ExecutionInvocationLedger = {
+    async claim() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
+    async complete() {},
+    async lookup() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
+  };
+  const misboundInProgressProvider = new ExecutionEngineDispatchProvider(engine, misboundInProgressLedger);
+  const misboundDispatchRejected = await misboundInProgressProvider.dispatch(
+    request,
+    { idempotencyKey: "misbound-key", outboxId: "misbound-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_IDEMPOTENCY_CONFLICT");
+  assert(misboundDispatchRejected, "misbound in-progress invocation was treated as this request");
+  const misboundLookup = await misboundInProgressProvider.lookupByIdempotencyKey("misbound-key");
+  assert(misboundLookup.status === "UNKNOWN" &&
+    misboundLookup.reason === "EXECUTION_LEDGER_REQUEST_ID_BINDING_INVALID",
+    "misbound in-progress request was exposed as processing for this key");
+
+
+  // A same-provider failure row with another provider request ID must not
+  // be replayed as a trusted terminal result.
+  const foreignFailureLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return { status: "COMPLETED", observation: {
+        kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:some-other-key",
+        code: "BLOCKED", message: "failure from another invocation",
+      } };
+    },
+    async complete() {},
+    async lookup() {
+      return { status: "COMPLETED", observation: {
+        kind: "DEFINITIVE_FAILURE", provider: "happy-execution-engine:v1",
+        providerRequestId: "happy-execution:some-other-key",
+        code: "BLOCKED", message: "failure from another invocation",
+      } };
+    },
+  };
+  const foreignFailureProvider = new ExecutionEngineDispatchProvider(engine, foreignFailureLedger);
+  const foreignFailureReplayRejected = await foreignFailureProvider.dispatch(
+    request, { idempotencyKey: "foreign-failure-key", outboxId: "foreign-failure-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(foreignFailureReplayRejected, "unbound same-provider failure was trusted during replay");
+  const foreignFailureReconciliation = await foreignFailureProvider.lookupByIdempotencyKey("foreign-failure-key");
+  assert(foreignFailureReconciliation.status === "UNKNOWN" &&
+    foreignFailureReconciliation.reason === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID",
+    "unbound same-provider failure was exposed as a trusted failed outcome");
+
   let invalidEnvelopeCalls = 0;
   const invalidProvider = new ExecutionEngineDispatchProvider({
     async execute() {
@@ -144,6 +260,138 @@ async function main(): Promise<void> {
   }
   assert(rejected && invalidEnvelopeCalls === 0,
     "unapproved execution envelope reached the execution engine");
+
+  // A result from another request/capability (or malformed evidence)
+  // cannot be persisted as this invocation's successful outcome.
+  const misboundResultLedger = new TestLedger();
+  let misboundResultExecutions = 0;
+  const misboundResultProvider = new ExecutionEngineDispatchProvider({
+    async execute(input: ExecutionRequest) {
+      misboundResultExecutions += 1;
+      return {
+        id: "foreign-engine-result",
+        requestId: "different-request-id",
+        capability: input.capability,
+        status: "COMPLETED",
+        output: { secret: "must not be trusted" },
+        evidenceIds: ["evidence-foreign"],
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+      };
+    },
+  } as unknown as ExecutionEngine, misboundResultLedger);
+  const misboundResultRejected = await misboundResultProvider.dispatch(
+    request, { idempotencyKey: "misbound-result-key", outboxId: "misbound-result-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+  assert(misboundResultRejected && misboundResultExecutions === 1,
+    "a foreign execution result was acknowledged for this request");
+  const misboundResultReconciliation = await misboundResultProvider.lookupByIdempotencyKey("misbound-result-key");
+  assert(misboundResultReconciliation.status === "PROCESSING",
+    "misbound engine result was persisted as a terminal outcome");
+
+  const invalidEngineResults: readonly {
+    readonly key: string;
+    readonly result: (input: ExecutionRequest) => Record<string, unknown>;
+  }[] = [
+    {
+      key: "wrong-capability-result",
+      result: (input) => ({
+        id: "result-wrong-capability",
+        requestId: input.id,
+        capability: "SHELL",
+        status: "COMPLETED",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "malformed-evidence-result",
+      result: (input) => ({
+        id: "result-malformed-evidence",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: ["evidence-valid", 42],
+      }),
+    },
+    {
+      key: "running-is-not-terminal",
+      result: (input) => ({
+        id: "result-still-running",
+        requestId: input.id,
+        capability: input.capability,
+        status: "RUNNING",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "waiting-approval-is-not-terminal",
+      result: (input) => ({
+        id: "result-waiting-approval",
+        requestId: input.id,
+        capability: input.capability,
+        status: "WAITING_APPROVAL",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "unknown-status-is-not-terminal",
+      result: (input) => ({
+        id: "result-unknown-status",
+        requestId: input.id,
+        capability: input.capability,
+        status: "SUCCESS_MAYBE",
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "malformed-failure-message",
+      result: (input) => ({
+        id: "result-malformed-failure",
+        requestId: input.id,
+        capability: input.capability,
+        status: "FAILED",
+        error: { trusted: false },
+        evidenceIds: [],
+      }),
+    },
+    {
+      key: "duplicate-evidence-identifiers",
+      result: (input) => ({
+        id: "result-duplicate-evidence",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: ["same-evidence", "same-evidence"],
+      }),
+    },
+    {
+      key: "malformed-completion-timestamp",
+      result: (input) => ({
+        id: "result-invalid-completion-time",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: [],
+        completedAt: "not-a-timestamp",
+      }),
+    },
+  ];
+  for (const invalid of invalidEngineResults) {
+    const invalidResultProvider = new ExecutionEngineDispatchProvider({
+      async execute(input: ExecutionRequest) {
+        return invalid.result(input) as unknown as Awaited<ReturnType<ExecutionEngine["execute"]>>;
+      },
+    } as unknown as ExecutionEngine, new TestLedger());
+    const invalidResultRejected = await invalidResultProvider.dispatch(
+      request, { idempotencyKey: invalid.key, outboxId: invalid.key + "-outbox" },
+    ).then(() => false, (error) =>
+      error instanceof Error && error.message === "EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+    assert(invalidResultRejected, `Malformed engine result was accepted: ${invalid.key}`);
+    const invalidResultReconciliation = await invalidResultProvider.lookupByIdempotencyKey(invalid.key);
+    assert(invalidResultReconciliation.status === "PROCESSING",
+      `Malformed engine result was persisted as terminal: ${invalid.key}`);
+  }
 
   // A crash after the side effect but before ledger completion leaves the
   // durable key IN_PROGRESS. A later worker must not execute it again.
@@ -198,7 +446,7 @@ async function main(): Promise<void> {
         requestId: input.id,
         capability: input.capability,
         status: "BLOCKED",
-        error: "adapter rejected the request",
+        error: "   ",
         evidenceIds: [],
         startedAt: new Date().toISOString(),
         completedAt: new Date().toISOString(),
@@ -207,8 +455,21 @@ async function main(): Promise<void> {
   });
   const failedProvider = new ExecutionEngineDispatchProvider(new ExecutionEngine(failedRegistry), new TestLedger());
   const failed = await failedProvider.dispatch(request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" });
-  assert(failed.kind === "DEFINITIVE_FAILURE" && failureExecutions === 1,
-    "non-completed engine result was not persisted as a definitive failure");
+  assert(failed.kind === "DEFINITIVE_FAILURE" &&
+    failed.providerRequestId === "happy-execution:failed-key" &&
+    failed.kind === "DEFINITIVE_FAILURE" &&
+    failed.message === "Execution ended with status BLOCKED." && failureExecutions === 1,
+    "non-completed engine result was not persisted with its stable provider request ID");
+  const failedReplay = await failedProvider.dispatch(
+    request, { idempotencyKey: "failed-key", outboxId: "outbox-failed" },
+  );
+  assert(failedReplay.kind === "DEFINITIVE_FAILURE" &&
+    failedReplay.providerRequestId === failed.providerRequestId && failureExecutions === 1,
+    "bound definitive failure was not safely replayed from the invocation ledger");
+  const failedReconciliation = await failedProvider.lookupByIdempotencyKey("failed-key");
+  assert(failedReconciliation.status === "FAILED" &&
+    failedReconciliation.providerRequestId === failed.providerRequestId,
+    "bound definitive failure was not safely exposed to provider reconciliation");
 
   console.log("Execution Engine dispatch provider contract tests: PASS");
 }

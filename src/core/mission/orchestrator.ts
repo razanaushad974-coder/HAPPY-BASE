@@ -19,15 +19,17 @@ export function rotateSchedulerCandidates<T>(
   candidates: readonly T[],
   ownerId: string,
   maximum = MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL,
+  rotationKey = ownerId,
 ): readonly T[] {
   if (typeof ownerId !== "string" || !ownerId.trim() ||
+      typeof rotationKey !== "string" || !rotationKey.trim() ||
       !Number.isSafeInteger(maximum) || maximum < 1 || maximum > MAX_SCHEDULER_TASKS_PER_TENANT_SCAN) {
     throw new TypeError("INVALID_SCHEDULER_CANDIDATE_ROTATION");
   }
   if (candidates.length === 0) return [];
   let hash = 2_166_136_261;
-  for (let index = 0; index < ownerId.length; index += 1) {
-    hash = Math.imul(hash ^ ownerId.charCodeAt(index), 16_777_619) >>> 0;
+  for (let index = 0; index < rotationKey.length; index += 1) {
+    hash = Math.imul(hash ^ rotationKey.charCodeAt(index), 16_777_619) >>> 0;
   }
   const start = hash % candidates.length;
   const count = Math.min(candidates.length, maximum);
@@ -37,6 +39,15 @@ export function rotateSchedulerCandidates<T>(
 export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
   return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
     taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
+}
+
+/**
+ * This worker currently executes AI tasks only. This is a scheduling hint,
+ * never an authorization decision: the database claim re-checks the persisted
+ * capability, approval, lease and tenant scope before any provider call.
+ */
+export function isEligibleAiSchedulerTask(task: MissionTask): boolean {
+  return task.executionCapability === "AI";
 }
 import { TaskGraphEngine } from "./task-graph";
 import {
@@ -372,7 +383,7 @@ export class MissionOrchestrator {
       tasksByMission.set(task.missionId, group);
     }
 
-    const candidates = missions
+    const readyCandidates = missions
       .filter((record) => record.data.status === "READY" || record.data.status === "RUNNING")
       .flatMap((record) => {
         const missionTasks = tasksByMission.get(record.data.id) ?? [];
@@ -390,14 +401,29 @@ export class MissionOrchestrator {
         left.task.id.localeCompare(right.task.id)
       );
 
-    if (candidates.length === 0) return { status: "NO_READY_TASK" };
+    if (readyCandidates.length === 0) return { status: "NO_READY_TASK" };
 
-    // The durable DB claim is authoritative for execution capability. This
-    // worker is pinned to AI, so a non-AI candidate is rejected transactionally
-    // by the capability predicate. Continue to another bounded candidate
-    // rather than letting the first non-AI task starve eligible AI work.
+    // Filter by the immutable persisted task contract before applying the
+    // bounded claim window. Otherwise a prefix of non-AI work can consume all
+    // 25 claim attempts on every poll and permanently starve later AI tasks.
+    // This is only a scheduling optimization: the durable DB claim remains
+    // authoritative and re-checks capability, approval, lease and tenant.
+    const candidates = readyCandidates.filter(({ task }) => isEligibleAiSchedulerTask(task));
+    if (candidates.length === 0) return { status: "NO_ELIGIBLE_AI_TASK" };
+
     let capabilityDenied = 0;
-    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId);
+    // Include a time bucket in the rotation key. A stable owner-only hash
+    // would select the same first 25 tasks forever when the queue is larger
+    // than the per-poll claim window, starving every candidate outside it.
+    let rotationTime: number;
+    try {
+      rotationTime = input.now?.() ?? Date.now();
+    } catch {
+      return { status: "NO_READY_TASK" };
+    }
+    if (!Number.isFinite(rotationTime) || rotationTime < 0) return { status: "NO_READY_TASK" };
+    const rotationKey = input.ownerId + ":" + Math.floor(rotationTime / 1_000).toString();
+    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId, MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL, rotationKey);
     for (const candidate of claimCandidates) {
       const result = await this.runMissionTaskDispatch({
         tenantScope: input.tenantScope,
@@ -580,6 +606,8 @@ export class MissionOrchestrator {
         title: step.title,
         description: step.description,
         targetReference: step.targetReference,
+        executionCapability: step.executionCapability,
+        executionInput: step.executionInput,
         status: "PENDING",
         dependencyIds: hasDeclaredDependencies
           ? step.dependencies.map((dependencyId) => {

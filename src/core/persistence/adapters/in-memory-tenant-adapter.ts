@@ -6,9 +6,17 @@ import {
   type AsyncTenantPersistenceAdapter,
   type TenantPersistedRecord,
   type TenantRecordQuery,
+  type TenantRecordPageQuery,
 } from "../async-tenant-repository";
 
 type CompleteScope = TenantScope & { userId: string };
+
+function compareUtf8Binary(left: string, right: string): number {
+  // Match PostgreSQL COLLATE "C" ordering byte-for-byte. JavaScript's native
+  // string comparison uses UTF-16 code units and can order non-BMP IDs
+  // differently from PostgreSQL's UTF-8 byte ordering.
+  return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}
 
 function key(
   scope: CompleteScope,
@@ -29,6 +37,7 @@ function key(
  * It is NOT durable and must never be registered as a production provider.
  */
 export class InMemoryTenantPersistenceAdapter implements AsyncTenantPersistenceAdapter {
+  readonly supportsListPages = true;
   private records = new Map<string, TenantPersistedRecord<unknown>>();
 
   async get<T>(
@@ -55,6 +64,44 @@ export class InMemoryTenantPersistenceAdapter implements AsyncTenantPersistenceA
       })
       .map(([, record]) => structuredClone(record as TenantPersistedRecord<T>));
     return query.limit === undefined ? rows : rows.slice(0, Math.max(0, query.limit));
+  }
+
+  async listPage<T>(
+    scope: CompleteScope,
+    query: TenantRecordPageQuery,
+  ) {
+    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 500) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record page size must be between 1 and 500.");
+    }
+    if (query.cursor && (
+      typeof query.cursor.recordId !== "string" || !query.cursor.recordId.trim() ||
+      (query.entityType !== undefined && query.cursor.entityType !== query.entityType)
+    )) {
+      throw new TenantPersistenceError("INVALID_RECORD_DATA", "Tenant record cursor is invalid.");
+    }
+    const prefix = [scope.organizationId, scope.workspaceId, scope.userId];
+    const rows = [...this.records.entries()]
+      .filter(([recordKey, record]) => {
+        const parts = JSON.parse(recordKey) as unknown[];
+        return parts[0] === prefix[0] && parts[1] === prefix[1] && parts[2] === prefix[2] &&
+          (!query.entityType || record.entityType === query.entityType);
+      })
+      .map(([, record]) => structuredClone(record as TenantPersistedRecord<T>))
+      .sort((a, b) => compareUtf8Binary(a.entityType, b.entityType) ||
+        compareUtf8Binary(a.id, b.id))
+      .filter((record) => !query.cursor ||
+        compareUtf8Binary(record.entityType, query.cursor.entityType) > 0 ||
+        (record.entityType === query.cursor.entityType &&
+          compareUtf8Binary(record.id, query.cursor.recordId) > 0));
+    const selected = rows.slice(0, query.limit + 1);
+    const hasMore = selected.length > query.limit;
+    const records = selected.slice(0, query.limit);
+    const last = records[records.length - 1];
+    return {
+      records,
+      hasMore,
+      ...(hasMore && last ? { nextCursor: { entityType: last.entityType, recordId: last.id } } : {}),
+    };
   }
 
   async create<T>(

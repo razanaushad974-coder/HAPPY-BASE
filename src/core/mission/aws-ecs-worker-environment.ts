@@ -18,6 +18,23 @@ function required(
   return value;
 }
 
+/** Reject deployment placeholders before any network client or worker is composed. */
+function requiredSecret(
+  environment: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string {
+  const value = required(environment, name);
+  const normalized = value.trim();
+  if (
+    /^PENDING(?:_|$)/i.test(normalized) ||
+    /^(?:CHANGE_ME|REPLACE_ME|TODO|CHANGEME)(?:_|$)/i.test(normalized) ||
+    normalized === "REDACTED"
+  ) {
+    throw new TypeError("HAPPY_WORKER_SECRET_NOT_PROVISIONED:" + name);
+  }
+  return value;
+}
+
 function boundedInteger(
   environment: Readonly<Record<string, string | undefined>>,
   name: string,
@@ -94,15 +111,14 @@ export function loadAwsEcsWorkerEnvironment(
   if (database !== "postgres" || user !== "happy_worker_staging_ai") {
     throw new TypeError("HAPPY_WORKER_DEDICATED_DATABASE_LOGIN_REQUIRED");
   }
-  const password = required(environment, "HAPPY_DB_PASSWORD");
-  const tlsCaCertificate = required(environment, "HAPPY_DB_TLS_CA_CERTIFICATE");
+  const password = requiredSecret(environment, "HAPPY_DB_PASSWORD");
+  const tlsCaCertificate = requiredSecret(environment, "HAPPY_DB_TLS_CA_CERTIFICATE");
   if (
     !tlsCaCertificate.includes("-----BEGIN CERTIFICATE-----") ||
     !tlsCaCertificate.includes("-----END CERTIFICATE-----")
   ) throw new TypeError("HAPPY_WORKER_DATABASE_CA_CERTIFICATE_INVALID");
 
-  const geminiApiKey = required(environment, "GEMINI_API_KEY");
-  if (!geminiApiKey.trim()) throw new TypeError("HAPPY_WORKER_AI_PROVIDER_SECRET_REQUIRED");
+  const geminiApiKey = requiredSecret(environment, "GEMINI_API_KEY");
 
   return Object.freeze({
     runtime: Object.freeze({

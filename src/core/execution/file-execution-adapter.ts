@@ -11,6 +11,9 @@ import type {
   WorkspaceFileOperationResult,
 } from "./workspace-code-executor";
 
+const MAX_FILE_OPERATION_BYTES = 1_048_576;
+const MAX_FILE_PATH_LENGTH = 4_096;
+
 function baseResult(
   request: ExecutionRequest,
   status: ExecutionResult["status"],
@@ -51,6 +54,26 @@ function normalizeOperation(
     return null;
   }
 
+  const hasDestination = value.destinationPath !== undefined;
+  const hasContent = value.content !== undefined;
+  const hasExpectedHash = value.expectedPreviousContentHash !== undefined;
+  if (
+    ((action === "CREATE" || action === "MODIFY") &&
+      typeof value.content !== "string") ||
+    ((action === "COPY" || action === "MOVE" || action === "RENAME") &&
+      typeof value.destinationPath !== "string") ||
+    ((action === "READ" || action === "DELETE") &&
+      (hasContent || hasDestination || hasExpectedHash)) ||
+    ((action === "CREATE" || action === "MODIFY") && hasDestination) ||
+    ((action === "COPY" || action === "MOVE" || action === "RENAME") &&
+      (hasContent || hasExpectedHash)) ||
+    (hasExpectedHash &&
+      (typeof value.expectedPreviousContentHash !== "string" ||
+        value.expectedPreviousContentHash.trim().length === 0))
+  ) {
+    return null;
+  }
+
   return {
     action,
     path: value.path,
@@ -69,11 +92,40 @@ function normalizeOperation(
   };
 }
 
+function hasValidOperationShape(operation: WorkspaceFileOperationRequest): boolean {
+  const hasContent = operation.content !== undefined;
+  const hasDestination = operation.destinationPath !== undefined;
+  const hasExpectedHash = operation.expectedPreviousContentHash !== undefined;
+  switch (operation.action) {
+    case "CREATE":
+      return hasContent && !hasDestination && !hasExpectedHash;
+    case "MODIFY":
+      return hasContent && !hasDestination;
+    case "COPY":
+    case "MOVE":
+    case "RENAME":
+      return hasDestination && !hasContent && !hasExpectedHash &&
+        operation.path !== operation.destinationPath;
+    case "READ":
+    case "DELETE":
+      return !hasContent && !hasDestination && !hasExpectedHash;
+    default:
+      return false;
+  }
+}
+
 function isSafeRelativeWorkspacePath(value: string): boolean {
   if (!value.trim() || [...value].some((character) => character.charCodeAt(0) < 32)) return false;
   const firstCharacter = value.charCodeAt(0);
   if (firstCharacter === 47 || firstCharacter === 92 || /^[A-Za-z]:/.test(value)) return false;
-  return !value.split(String.fromCharCode(92)).join("/").split("/").includes("..");
+
+  // Remote workspace executors must enforce the same containment boundary as
+  // the local executor. Reject dot segments and paths that normalize to the
+  // workspace root (for example ".", "src/..", or "src\\..").
+  const segments = value.split(String.fromCharCode(92)).join("/").split("/");
+  if (segments.some((segment) => segment === "." || segment === "..")) return false;
+  return segments.some((segment) => segment.length > 0) &&
+    segments[segments.length - 1].length > 0;
 }
 
 function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileOperationResult {
@@ -91,62 +143,67 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
     Array.isArray(result.errors) && result.errors.every((error) => typeof error === "string");
 }
 
+function changedFilesMatchOperation(
+  operation: WorkspaceFileOperationRequest,
+  changedFiles: string[],
+): boolean {
+  const allowed = operation.action === "COPY"
+    ? [operation.destinationPath]
+    : operation.action === "MOVE" || operation.action === "RENAME"
+      ? [operation.path, operation.destinationPath]
+      : operation.action === "READ"
+        ? []
+        : [operation.path];
+  const allowedPaths = new Set(allowed.filter((path): path is string => typeof path === "string"));
+  return new Set(changedFiles).size === changedFiles.length &&
+    changedFiles.every((path) => allowedPaths.has(path));
+}
+
 export function extractWorkspaceFileOperation(
   input: unknown,
 ): WorkspaceFileOperationRequest | null {
-  if (
-    typeof input !== "object" ||
-    input === null
-  ) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return null;
   }
 
-  const value =
-    input as {
-      operation?: unknown;
-      action?: unknown;
-      path?: unknown;
-      destinationPath?: unknown;
-      content?: unknown;
-      expectedPreviousContentHash?: unknown;
-      changes?: unknown;
-      fileChanges?: unknown;
-    };
+  const value = input as Record<string, unknown>;
+  const allowed = new Set([
+    "operation", "action", "path", "destinationPath", "content",
+    "expectedPreviousContentHash", "changes", "fileChanges",
+  ]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) return null;
 
-  const direct = normalizeOperation(
-    value as Record<string, unknown>,
-  );
+  if (value.operation !== undefined && value.action !== undefined &&
+      value.operation !== value.action) return null;
 
-  if (direct) {
-    return direct;
+  const hasChanges = value.changes !== undefined;
+  const hasFileChanges = value.fileChanges !== undefined;
+  if (hasChanges && hasFileChanges) return null;
+
+  const hasDirectFields = ["operation", "action", "path", "destinationPath",
+    "content", "expectedPreviousContentHash"].some((key) => value[key] !== undefined);
+
+  if (hasDirectFields) {
+    if (hasChanges || hasFileChanges) return null;
+    return normalizeOperation(value);
   }
 
-  const candidates =
-    Array.isArray(value.changes)
-      ? value.changes
-      : Array.isArray(value.fileChanges)
-        ? value.fileChanges
-        : [];
-
-  for (const candidate of candidates) {
-    if (
-      typeof candidate !== "object" ||
-      candidate === null
-    ) {
-      continue;
-    }
-
-    const normalized =
-      normalizeOperation(
-        candidate as Record<string, unknown>,
-      );
-
-    if (normalized) {
-      return normalized;
-    }
-  }
-
-  return null;
+  const candidates = hasChanges ? value.changes : hasFileChanges ? value.fileChanges : undefined;
+  if (!Array.isArray(candidates) || candidates.length !== 1) return null;
+  const candidate = candidates[0];
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return null;
+  const normalized = normalizeOperation(candidate as Record<string, unknown>);
+  if (!normalized) return null;
+  const candidateKeys = Object.keys(candidate);
+  const candidateAllowed = new Set([
+    "operation", "action", "path", "destinationPath", "content",
+    "expectedPreviousContentHash",
+  ]);
+  if (candidateKeys.some((key) => !candidateAllowed.has(key))) return null;
+  const record = candidate as Record<string, unknown>;
+  if (record.operation !== undefined && record.action !== undefined &&
+      record.operation !== record.action) return null;
+  return normalized;
 }
 
 /**
@@ -177,6 +234,8 @@ export class FileExecutionAdapter
   implements ExecutionAdapter
 {
   public readonly capability = "FILE" as const;
+  /** Serialize authorization + execution on this request-scoped adapter. */
+  private executionQueue: Promise<void> = Promise.resolve();
 
   constructor(
     /**
@@ -211,7 +270,16 @@ export class FileExecutionAdapter
     );
   }
 
-  async execute(
+  execute(request: ExecutionRequest): Promise<ExecutionResult> {
+    const run = this.executionQueue.then(
+      () => this.executeExclusive(request),
+      () => this.executeExclusive(request),
+    );
+    this.executionQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async executeExclusive(
     request: ExecutionRequest,
   ): Promise<ExecutionResult> {
     const startedAt =
@@ -249,6 +317,24 @@ export class FileExecutionAdapter
       };
     }
 
+    // Enforce complete action-specific fields before consuming approval.
+    if (!hasValidOperationShape(operation)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation fields do not match the selected operation contract.",
+      };
+    }
+
+    // The persisted execution request action is the authority. An input
+    // envelope cannot substitute a different operation (for example, CREATE
+    // inside a DELETE request) and reach either authorization or execution.
+    if (operation.action !== request.action) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE input operation does not match the persisted request action.",
+      };
+    }
+
     // Do not let a remote provider weaken the relative-path contract that
     // the local executor enforces itself.
     if (!isSafeRelativeWorkspacePath(operation.path) ||
@@ -257,6 +343,18 @@ export class FileExecutionAdapter
       return {
         ...baseResult(request, "BLOCKED", startedAt),
         error: "Workspace operation paths must remain inside the tenant workspace.",
+      };
+    }
+
+    // Bound both caller-supplied file payloads and remote-provider read results.
+    // This prevents a valid tenant path or trusted worker from turning FILE
+    // operations into unbounded memory/response amplification.
+    if (operation.path.length > MAX_FILE_PATH_LENGTH ||
+        (operation.destinationPath !== undefined && operation.destinationPath.length > MAX_FILE_PATH_LENGTH) ||
+        (operation.content !== undefined && Buffer.byteLength(operation.content, "utf8") > MAX_FILE_OPERATION_BYTES)) {
+      return {
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "FILE operation exceeds the configured path or content size limit.",
       };
     }
 
@@ -302,7 +400,9 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
-          (operation.action === "READ" && typeof candidate.content !== "string")) {
+          !changedFilesMatchOperation(operation, candidate.changedFiles) ||
+          (operation.action === "READ" && (typeof candidate.content !== "string" || Buffer.byteLength(candidate.content, "utf8") > MAX_FILE_OPERATION_BYTES || candidate.changedFiles.length > 0)) ||
+          (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
           ...baseResult(request, "FAILED", startedAt),
           error: "Tenant workspace executor returned an invalid or mismatched operation result.",

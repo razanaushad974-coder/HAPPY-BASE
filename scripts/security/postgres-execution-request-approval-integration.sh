@@ -31,6 +31,24 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authentic
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261119_async_tenant_persistence_schema_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_request_rpc_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_envelope_candidate.sql
+# Exercise the task-binding trigger under the canonical NOLOGIN/NOBYPASSRLS owner
+# and the same-principal active-tenant SELECT policy used by migration 0012.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<'SQL'
+ALTER ROLE happy_execution_request_create_rpc_owner NOINHERIT NOBYPASSRLS;
+GRANT EXECUTE ON FUNCTION public.happy_has_active_tenant_scope(uuid,uuid)
+  TO happy_execution_request_create_rpc_owner;
+DROP POLICY IF EXISTS happy_tenant_records_execution_create_select
+  ON public.happy_tenant_records;
+CREATE POLICY happy_tenant_records_execution_create_select
+  ON public.happy_tenant_records
+  FOR SELECT TO happy_execution_request_create_rpc_owner
+  USING (
+    user_id = auth.uid()
+    AND public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  );
+SQL
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226100000_0034_execution_request_task_binding.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226120000_0036_execution_request_task_contract.sql
 
 ORG='00000000-0000-4000-8000-000000000001'
 WS='00000000-0000-4000-8000-000000000011'
@@ -65,54 +83,72 @@ create_request() {
   if [[ -z "$input" ]]; then
     input='{"path":"README.md"}'
   fi
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
-    INSERT INTO public.happy_tenant_records
-      (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
-    VALUES
-      ('$ORG','$WS','$user','MISSION','$mission',1,
-        jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
-      ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY'))
-    ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
-    BEGIN;
-    SET LOCAL ROLE authenticated;
-    SET LOCAL request.jwt.claim.sub = '$user';
-    SELECT status || ':' || risk || ':' || approval_status || ':' ||
-           required_approval_role || ':' || requires_approval::text
-      FROM public.create_authenticated_execution_request(
-        '$request','$task','$mission','$ORG','$WS',
-        'FILE','$action','$input'::jsonb,NULL,'$idem'
-      );
-    COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" -v action="$action" \
+    -v input="$input" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org',:'ws',:'user','MISSION',:'mission',1,
+    jsonb_build_object('id',:'mission','status','READY','taskIds',jsonb_build_array(:'task'))),
+  (:'org',:'ws',:'user','TASK',:'task',1,
+    jsonb_build_object('id',:'task','missionId',:'mission','status','READY','action',:'action',
+      'executionCapability','FILE','executionInput',:'input'::jsonb))
+ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;
+SQL
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" -v action="$action" \
+    -v input="$input" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL' | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'user', true);
+SELECT status || ':' || risk || ':' || approval_status || ':' ||
+       required_approval_role || ':' || requires_approval::text
+  FROM public.create_authenticated_execution_request(
+    :'request',:'task',:'mission',:'org'::uuid,:'ws'::uuid,
+    'FILE',:'action',:'input'::jsonb,NULL,:'idem'
+  );
+COMMIT;
+SQL
 }
 
 create_file_mutation_request() {
   local user="$1" request="$2" idem="$3" source_path="${4:-docs/plan.md}"
   local task="task-$request" mission="mission-$request"
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
-    INSERT INTO public.happy_tenant_records
-      (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
-    VALUES
-      ('$ORG','$WS','$user','MISSION','$mission',1,
-        jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
-      ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY'))
-    ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
-    BEGIN;
-    SET LOCAL ROLE authenticated;
-    SET LOCAL request.jwt.claim.sub = '$user';
-    SELECT status || ':' || risk || ':' || approval_status || ':' ||
-           required_approval_role || ':' || requires_approval::text
-      FROM public.create_authenticated_execution_request(
-        '$request','$task','$mission','$ORG','$WS',
-        'FILE','MODIFY',
-        '{\"operation\":\"MODIFY\",\"path\":\"$source_path\",\"content\":\"approved\"}'::jsonb,
-        '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-$request\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
-        '$idem'
-      );
-    COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" \
+    -v source_path="$source_path" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org',:'ws',:'user','MISSION',:'mission',1,
+    jsonb_build_object('id',:'mission','status','READY','taskIds',jsonb_build_array(:'task'))),
+  (:'org',:'ws',:'user','TASK',:'task',1,
+    jsonb_build_object('id',:'task','missionId',:'mission','status','READY','action','MODIFY',
+      'executionCapability','FILE',
+      'executionInput',jsonb_build_object('operation','MODIFY','path',:'source_path','content','approved'),
+      'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+        'entityId','file-' || :'request','confidence','HIGH','source','ACTIVE_CONTEXT')))
+ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;
+SQL
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" \
+    -v source_path="$source_path" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL' | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'user', true);
+SELECT status || ':' || risk || ':' || approval_status || ':' ||
+       required_approval_role || ':' || requires_approval::text
+  FROM public.create_authenticated_execution_request(
+    :'request',:'task',:'mission',:'org'::uuid,:'ws'::uuid,
+    'FILE','MODIFY',
+    jsonb_build_object('operation','MODIFY','path',:'source_path','content','approved'),
+    jsonb_build_object('token','file-token','entityType','FILE',
+      'entityId','file-' || :'request','confidence','HIGH','source','ACTIVE_CONTEXT'),
+    :'idem'
+  );
+COMMIT;
+SQL
 }
 
 resolve_request() {
@@ -217,6 +253,106 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   );
   COMMIT;" >/dev/null 2>&1; then
   echo "FAIL: execution request accepted task linked to a different mission" >&2
+  exit 1
+fi
+
+# An immutable execution request cannot claim an action different from the persisted task.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-action-mismatch',1,
+      jsonb_build_object('id','mission-action-mismatch','status','READY','taskIds',jsonb_build_array('task-action-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-action-mismatch',1,
+      jsonb_build_object('id','task-action-mismatch','missionId','mission-action-mismatch','status','READY','action','RESEARCH',
+        'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md')))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-action-mismatch','task-action-mismatch','mission-action-mismatch','$ORG','$WS',
+    'FILE','DELETE','{\"path\":\"README.md\"}'::jsonb,NULL,'idem-action-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request action differed from the persisted mission task" >&2
+  exit 1
+fi
+
+# A request cannot substitute a different file target from the persisted task.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-target-mismatch',1,
+      jsonb_build_object('id','mission-target-mismatch','status','READY','taskIds',jsonb_build_array('task-target-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-target-mismatch',1,
+      jsonb_build_object('id','task-target-mismatch','missionId','mission-target-mismatch','status','READY',
+        'action','READ','executionCapability','FILE','executionInput',jsonb_build_object('path','README.md'),
+        'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+          'entityId','file-expected','confidence','HIGH','source','ACTIVE_CONTEXT')))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-target-mismatch','task-target-mismatch','mission-target-mismatch','$ORG','$WS',
+    'FILE','READ','{\"path\":\"README.md\"}'::jsonb,
+    '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-attacker-choice\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
+    'idem-target-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request target differed from the persisted mission task" >&2
+  exit 1
+fi
+
+# Capability must match the persisted task contract, not the requester's selection.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-capability-mismatch',1,
+      jsonb_build_object('id','mission-capability-mismatch','status','READY','taskIds',jsonb_build_array('task-capability-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-capability-mismatch',1,
+      jsonb_build_object('id','task-capability-mismatch','missionId','mission-capability-mismatch','status','READY',
+        'action','READ','executionCapability','DATABASE','executionInput',jsonb_build_object('path','README.md')))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-capability-mismatch','task-capability-mismatch','mission-capability-mismatch','$ORG','$WS',
+    'FILE','READ','{"path":"README.md"}'::jsonb,NULL,'idem-capability-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request overrode persisted task capability" >&2
+  exit 1
+fi
+
+# Operation input must match byte-for-byte as JSONB with the persisted task contract.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-input-mismatch',1,
+      jsonb_build_object('id','mission-input-mismatch','status','READY','taskIds',jsonb_build_array('task-input-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-input-mismatch',1,
+      jsonb_build_object('id','task-input-mismatch','missionId','mission-input-mismatch','status','READY',
+        'action','READ','executionCapability','FILE','executionInput',jsonb_build_object('path','safe.txt')))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-input-mismatch','task-input-mismatch','mission-input-mismatch','$ORG','$WS',
+    'FILE','READ','{"path":"attacker-choice.txt"}'::jsonb,NULL,'idem-input-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request overrode persisted task input" >&2
   exit 1
 fi
 

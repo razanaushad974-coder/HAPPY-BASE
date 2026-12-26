@@ -45,6 +45,12 @@ function detectMode(input: string): CommandMode {
   ])) return "MODIFY";
 
   if (hasAnyPhrase(text, [
+    "open", "close", "start", "stop", "control", "launch", "kholo", "khol do",
+    "band karo", "chalu karo", "shuru karo", "rok do", "control karo",
+    "खोलो", "खोल दो", "बंद करो", "चालू करो", "शुरू करो", "रोक दो",
+  ])) return "CONTROL";
+
+  if (hasAnyPhrase(text, [
     "execute", "send", "publish", "delete", "chalao", "run karo", "bhejo",
     "publish karo", "deploy karo", "delete karo", "hatao", "execute karo",
     "भेजो", "चलाओ", "प्रकाशित करो", "हटाओ", "मिटाओ",

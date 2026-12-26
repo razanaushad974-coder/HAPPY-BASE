@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 
 import { join } from "node:path";
@@ -78,6 +79,45 @@ async function main(): Promise<void> {
       "FILE adapter must await and consume a trusted remote workspace executor result.",
     );
 
+    const mutationContentLeakAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          content: "unexpected-private-file-content",
+          changedFiles: [operation.path],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mutationContentLeak = await mutationContentLeakAdapter.execute({
+      id: "file-mutation-content-leak-test",
+      taskId: "task-mutation-content-leak",
+      missionId: "mission-mutation-content-leak",
+      capability: "FILE",
+      action: "CREATE",
+      input: { operation: "CREATE", path: "remote/new.txt", content: "approved content" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mutationContentLeak.status === "FAILED" &&
+        mutationContentLeak.error === "Tenant workspace executor returned an invalid or mismatched operation result.",
+      "A mutation executor must not return file contents as a side channel.",
+    );
+
     const throwingRemoteAdapter = new FileExecutionAdapter({
       async executeOperation() {
         throw new Error("provider secret details must not escape");
@@ -149,6 +189,81 @@ async function main(): Promise<void> {
       "Remote worker responses for a different operation/path must be rejected.",
     );
 
+    const misreportedChangedFilesAdapter = new FileExecutionAdapter({
+      async executeOperation() {
+        return {
+          action: "READ",
+          status: "COMPLETED",
+          path: "remote/README.md",
+          content: "verified content",
+          changedFiles: ["remote/unrelated.txt"],
+          errors: [],
+        };
+      },
+    }, undefined, {
+      async authorizeRead() { return true; },
+    });
+    const misreportedChangedFiles = await misreportedChangedFilesAdapter.execute({
+      id: "file-remote-changed-files-mismatch-test",
+      taskId: "task-remote",
+      missionId: "mission-remote",
+      capability: "FILE",
+      action: "READ",
+      input: { operation: "READ", path: "remote/README.md" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      misreportedChangedFiles.status === "FAILED",
+      "Remote executor returned changed-file evidence unrelated to the requested operation.",
+    );
+
+    const mutationChangedFilesAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: ["remote/unrelated.txt"],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mutationChangedFiles = await mutationChangedFilesAdapter.execute({
+      id: "file-remote-mutation-changed-files-mismatch-test",
+      taskId: "task-remote",
+      missionId: "mission-remote",
+      capability: "FILE",
+      action: "CREATE",
+      input: { operation: "CREATE", path: "remote/created.txt", content: "expected" },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: false,
+      risk: "LOW",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mutationChangedFiles.status === "FAILED",
+      "Remote mutation executor was allowed to report changes to an unrelated workspace path.",
+    );
+
     let unsafeRemoteCalls = 0;
     const unsafePathAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {
@@ -187,6 +302,196 @@ async function main(): Promise<void> {
     assert(
       unsafePathResult.status === "BLOCKED" && unsafeRemoteCalls === 0,
       "Traversal paths must be rejected before invoking a remote workspace worker.",
+    );
+
+    for (const rootAlias of [".", "src/..", "src\\..", "./"]) {
+      const rootAliasResult = await unsafePathAdapter.execute({
+        id: `file-remote-root-alias-${rootAlias.replace(/[^A-Za-z0-9]/g, "-")}-test`,
+        taskId: "task-remote",
+        missionId: "mission-remote",
+        capability: "FILE",
+        action: "READ",
+        input: { operation: "READ", path: rootAlias },
+        targetReference: {
+          token: "remote-file",
+          entityType: "FILE",
+          entityId: "remote-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: false,
+        risk: "LOW",
+        createdAt: new Date().toISOString(),
+      });
+      assert(
+        rootAliasResult.status === "BLOCKED" && unsafeRemoteCalls === 0,
+        `Workspace-root alias reached the remote executor: ${rootAlias}`,
+      );
+    }
+
+    let mismatchedActionExecutorCalls = 0;
+    const mismatchedActionAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        mismatchedActionExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+    const mismatchedActionResult = await mismatchedActionAdapter.execute({
+      id: "file-request-action-mismatch-test",
+      taskId: "task-action-mismatch",
+      missionId: "mission-action-mismatch",
+      capability: "FILE",
+      action: "DELETE",
+      input: { operation: "CREATE", path: "one.txt", content: "must not execute" },
+      targetReference: {
+        token: "mismatch-file",
+        entityType: "FILE",
+        entityId: "mismatch-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: false,
+      approved: true,
+      risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      mismatchedActionResult.status === "BLOCKED" && mismatchedActionExecutorCalls === 0,
+      "A FILE input operation that differs from the persisted request action reached authorization/execution.",
+    );
+
+    let ambiguousExecutorCalls = 0;
+    const ambiguousAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        ambiguousExecutorCalls += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() { return true; },
+    });
+
+    const ambiguousInputs: Array<{ id: string; input: unknown; action?: string }> = [
+      {
+        id: "file-multiple-changes-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt", content: "one" },
+            { action: "DELETE", path: "two.txt" },
+          ],
+        },
+      },
+      {
+        id: "file-dual-array-envelope-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          fileChanges: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-unknown-wrapper-metadata-test",
+        input: {
+          changes: [{ action: "CREATE", path: "one.txt", content: "one" }],
+          workspaceId: "caller-selected-workspace",
+        },
+      },
+      {
+        id: "file-direct-plus-array-envelope-test",
+        input: {
+          operation: "CREATE",
+          path: "one.txt",
+          content: "one",
+          changes: [{ action: "DELETE", path: "two.txt" }],
+        },
+      },
+      {
+        id: "file-conflicting-operation-aliases-test",
+        input: {
+          operation: "CREATE",
+          action: "DELETE",
+          path: "one.txt",
+          content: "must not execute",
+        },
+      },
+      {
+        id: "file-malformed-single-array-entry-test",
+        input: {
+          changes: [
+            { action: "CREATE", path: "one.txt" },
+            { malformed: true },
+          ],
+        },
+      },
+      {
+        id: "file-create-missing-content-test",
+        input: { operation: "CREATE", path: "one.txt" },
+      },
+      {
+        id: "file-read-malformed-content-type-test",
+        input: { operation: "READ", path: "one.txt", content: 42 },
+      },
+      {
+        id: "file-read-malformed-destination-type-test",
+        input: { operation: "READ", path: "one.txt", destinationPath: 42 },
+      },
+      {
+        id: "file-unknown-operation-field-test",
+        input: { operation: "READ", path: "one.txt", overwrite: true },
+      },
+      {
+        id: "file-empty-expected-hash-test",
+        action: "MODIFY",
+        input: {
+          operation: "MODIFY",
+          path: "one.txt",
+          content: "replacement",
+          expectedPreviousContentHash: "",
+        },
+      },
+    ];
+
+    for (const candidate of ambiguousInputs) {
+      const blocked = await ambiguousAdapter.execute({
+        id: candidate.id,
+        taskId: "task-ambiguous",
+        missionId: "mission-ambiguous",
+        capability: "FILE",
+        action: candidate.action ?? "CREATE",
+        input: candidate.input,
+        targetReference: {
+          token: "ambiguous-file",
+          entityType: "FILE",
+          entityId: "ambiguous-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: true,
+        risk: "HIGH",
+        createdAt: new Date().toISOString(),
+      });
+      assert(
+        blocked.status === "BLOCKED",
+        `Ambiguous FILE envelope was not rejected: ${candidate.id}`,
+      );
+    }
+    assert(
+      ambiguousExecutorCalls === 0,
+      "Ambiguous FILE envelopes reached the executor despite approval being injected.",
     );
 
     const adapter =
@@ -412,6 +717,59 @@ async function main(): Promise<void> {
       "Scoped FILE READ authorizer did not allow the expected read.",
     );
 
+    // A request-scoped adapter can be invoked concurrently by duplicate
+    // delivery. Serialize authorization + execution so one request cannot
+    // overwrite or release another request's prepared workspace lease.
+    let activeAuthorizations = 0;
+    let maximumConcurrentAuthorizations = 0;
+    let concurrentExecutions = 0;
+    const serializedAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        concurrentExecutions += 1;
+        return {
+          action: operation.action,
+          status: "COMPLETED",
+          path: operation.path,
+          changedFiles: [operation.path],
+          errors: [],
+        };
+      },
+    }, {
+      async authorize() {
+        activeAuthorizations += 1;
+        maximumConcurrentAuthorizations = Math.max(
+          maximumConcurrentAuthorizations,
+          activeAuthorizations,
+        );
+        await Promise.resolve();
+        activeAuthorizations -= 1;
+        return true;
+      },
+    });
+    const concurrentRequest = (id: string) => ({
+      id,
+      taskId: "task-concurrent",
+      missionId: "mission-concurrent",
+      capability: "FILE" as const,
+      action: "CREATE" as const,
+      input: { operation: "CREATE", path: `${id}.txt`, content: "serialized" },
+      targetReference: target,
+      requiresApproval: true,
+      approved: true,
+      risk: "HIGH" as const,
+      createdAt: new Date().toISOString(),
+    });
+    const concurrentResults = await Promise.all([
+      serializedAdapter.execute(concurrentRequest("file-concurrent-one")),
+      serializedAdapter.execute(concurrentRequest("file-concurrent-two")),
+    ]);
+    assert(
+      concurrentResults.every((item) => item.status === "COMPLETED") &&
+        maximumConcurrentAuthorizations === 1 &&
+        concurrentExecutions === 2,
+      "Concurrent duplicate delivery raced the request-scoped authorization/execution lease.",
+    );
+
     const throwingAdapter =
       new FileExecutionAdapter(
         executor,
@@ -475,6 +833,60 @@ async function main(): Promise<void> {
       approval.status === "WAITING_APPROVAL",
       "FILE approval gate was bypassed.",
     );
+
+    // File payloads are bounded before authorization/provider invocation.
+    let oversizedCreateProviderCalls = 0;
+    const oversizedCreateAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        oversizedCreateProviderCalls += 1;
+        return { action: operation.action, status: "COMPLETED", path: operation.path, changedFiles: [operation.path], errors: [] };
+      },
+    }, { async authorize() { return true; } });
+    const oversizedCreate = await oversizedCreateAdapter.execute({
+      id: "file-oversized-create-test", taskId: "task-size", missionId: "mission-size",
+      capability: "FILE", action: "CREATE",
+      input: { operation: "CREATE", path: "large.txt", content: "x".repeat(1_048_577) },
+      targetReference: target, requiresApproval: true, approved: true, risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(oversizedCreate.status === "BLOCKED" && oversizedCreateProviderCalls === 0,
+      "Oversized FILE writes must be blocked before the provider is invoked.");
+
+    const oversizedReadAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return { action: operation.action, status: "COMPLETED", path: operation.path,
+          content: "x".repeat(1_048_577), changedFiles: [], errors: [] };
+      },
+    }, undefined, { async authorizeRead() { return true; } });
+    const oversizedRead = await oversizedReadAdapter.execute({
+      id: "file-oversized-read-test", taskId: "task-size", missionId: "mission-size",
+      capability: "FILE", action: "READ",
+      input: { operation: "READ", path: "large.txt" }, targetReference: target,
+      requiresApproval: false, approved: false, risk: "LOW", createdAt: new Date().toISOString(),
+    });
+    assert(oversizedRead.status === "FAILED" && oversizedRead.output === undefined,
+      "Oversized remote READ results must be rejected without returning file content.");
+
+    const oversizedDirectWrite = executor.executeOperation({
+      action: "CREATE", path: "oversized-direct-write.txt", content: "x".repeat(1_048_577),
+    });
+    assert(oversizedDirectWrite.status === "FAILED" &&
+      !existsSync(join(root, "oversized-direct-write.txt")),
+      "Workspace executor must independently reject oversized CREATE content.");
+
+    const oversizedReadPath = join(root, "oversized-direct-read.txt");
+    writeFileSync(oversizedReadPath, "x".repeat(1_048_577), "utf8");
+    const oversizedDirectRead = executor.executeOperation({
+      action: "READ", path: "oversized-direct-read.txt",
+    });
+    assert(oversizedDirectRead.status === "FAILED" && oversizedDirectRead.content === undefined,
+      "Workspace executor must reject oversized files before returning content.");
+
+    const oversizedBatch = executor.execute(Array.from({ length: 101 }, (_, index) => ({
+      action: "CREATE" as const, path: `batch-${index}.txt`, content: "bounded",
+    })));
+    assert(oversizedBatch.status === "BLOCKED" && oversizedBatch.changedFiles.length === 0,
+      "Workspace executor must reject oversized batches before applying any writes.");
 
     console.log(
       "STEP 39 FILE execution adapter test: PASS",

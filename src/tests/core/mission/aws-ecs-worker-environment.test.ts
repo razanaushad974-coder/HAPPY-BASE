@@ -47,6 +47,13 @@ assert.equal(rejected({ ...validEnvironment, HAPPY_AWS_EXPECTED_ROLE_ID: "not-a-
 assert.equal(rejected({ ...validEnvironment, GEMINI_API_KEY: "" }), true);
 assert.equal(rejected({ ...validEnvironment, AWS_ACCESS_KEY_ID: "static-key" }), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_DB_TLS_CA_CERTIFICATE: "not-a-certificate" }), true);
+
+// Deployment placeholders must fail before the DB pool or AI provider is constructed.
+assert.equal(rejected({ ...validEnvironment, HAPPY_DB_PASSWORD: "PENDING_USER_SUPPLIED" }), true);
+assert.equal(rejected({ ...validEnvironment, HAPPY_DB_TLS_CA_CERTIFICATE: "PENDING_USER_SUPPLIED" }), true);
+assert.equal(rejected({ ...validEnvironment, GEMINI_API_KEY: "PENDING_USER_SUPPLIED" }), true);
+assert.equal(rejected({ ...validEnvironment, GEMINI_API_KEY: "CHANGE_ME" }), true);
+
 assert.equal(rejected({ ...validEnvironment, HAPPY_WORKER_LEASE_MS: "300001" }), true);
 
 console.log("AWS ECS worker environment: PASS");

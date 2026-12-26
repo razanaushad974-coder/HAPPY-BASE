@@ -94,14 +94,19 @@ export class ExecutionEngineDispatchProvider
     });
 
     if (claim.status === "COMPLETED") {
+      if (!this.isBoundObservation(claim.observation, providerRequestId, request.id)) {
+        throw new Error("EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+      }
       return claim.observation;
     }
+    if (claim.status === "IN_PROGRESS") {
+      if (claim.providerRequestId !== providerRequestId) {
+        throw new Error("EXECUTION_IDEMPOTENCY_CONFLICT");
+      }
+      throw new Error("EXECUTION_INVOCATION_AMBIGUOUS");
+    }
     if (claim.status !== "ACQUIRED") {
-      throw new Error(
-        claim.status === "IN_PROGRESS"
-          ? "EXECUTION_INVOCATION_AMBIGUOUS"
-          : "EXECUTION_IDEMPOTENCY_CONFLICT",
-      );
+      throw new Error("EXECUTION_IDEMPOTENCY_CONFLICT");
     }
     if (typeof claim.claimToken !== "string" || !claim.claimToken.trim()) {
       throw new Error("EXECUTION_LEDGER_CLAIM_INVALID");
@@ -110,6 +115,31 @@ export class ExecutionEngineDispatchProvider
     // From this point a crash can leave a side effect partially or fully
     // performed. The ledger must not let another worker execute this key.
     const result = await this.engine.execute(request);
+    // Treat the engine result as untrusted at this boundary. A mismatched
+    // request/capability or malformed evidence list must never be persisted
+    // as the successful outcome for this idempotency key. Leave the claim
+    // IN_PROGRESS so recovery requires explicit reconciliation, not replay.
+    const terminalFailureStatuses = new Set([
+      "FAILED", "BLOCKED", "NOT_YET_CONNECTED", "CANCELLED",
+    ]);
+    if (
+      !result || typeof result !== "object" ||
+      typeof result.id !== "string" || !result.id.trim() ||
+      result.requestId !== request.id ||
+      result.capability !== request.capability ||
+      (result.status !== "COMPLETED" && !terminalFailureStatuses.has(result.status)) ||
+      (result.error !== undefined && typeof result.error !== "string") ||
+      (result.status === "COMPLETED" && result.completedAt !== undefined &&
+        (typeof result.completedAt !== "string" || !Number.isFinite(Date.parse(result.completedAt)))) ||
+      !Array.isArray(result.evidenceIds) ||
+      result.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
+      new Set(result.evidenceIds).size !== result.evidenceIds.length
+    ) {
+      // READY/RUNNING/WAITING_APPROVAL and unknown statuses are not terminal
+      // provider outcomes. Keep the invocation IN_PROGRESS for reconciliation;
+      // never misreport a non-terminal engine state as a definitive failure.
+      throw new Error("EXECUTION_ENGINE_RESULT_BINDING_INVALID");
+    }
     const observation: ProviderDispatchObservation =
       result.status === "COMPLETED"
         ? {
@@ -127,8 +157,11 @@ export class ExecutionEngineDispatchProvider
         : {
             kind: "DEFINITIVE_FAILURE",
             provider: this.providerId,
+            providerRequestId,
             code: result.status,
-            message: result.error ?? `Execution ended with status ${result.status}.`,
+            message: typeof result.error === "string" && result.error.trim()
+              ? result.error.trim()
+              : `Execution ended with status ${result.status}.`,
           };
 
     await this.ledger.complete({
@@ -154,6 +187,9 @@ export class ExecutionEngineDispatchProvider
     });
     if (record.status === "NOT_FOUND") return { status: "NOT_FOUND" };
     if (record.status === "IN_PROGRESS") {
+      if (record.providerRequestId !== providerRequestId) {
+        return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_REQUEST_ID_BINDING_INVALID" };
+      }
       return {
         status: "PROCESSING",
         providerRequestId: record.providerRequestId,
@@ -166,6 +202,9 @@ export class ExecutionEngineDispatchProvider
       return { status: "UNKNOWN", reason: "EXECUTION_IDEMPOTENCY_CONFLICT" };
     }
     if (record.status === "COMPLETED") {
+      if (!this.isBoundObservation(record.observation, providerRequestId)) {
+        return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID" };
+      }
       if (record.observation.kind === "ACKNOWLEDGED") {
         return {
           status: "SUCCEEDED",
@@ -181,6 +220,33 @@ export class ExecutionEngineDispatchProvider
       };
     }
     return { status: "UNKNOWN", reason: "EXECUTION_LEDGER_STATE_INVALID" };
+  }
+
+  private isBoundObservation(
+    observation: ProviderDispatchObservation,
+    expectedProviderRequestId: string,
+    expectedRequestId?: string,
+  ): boolean {
+    if (!observation || typeof observation !== "object" ||
+        observation.provider !== this.providerId) return false;
+    if (observation.kind === "ACKNOWLEDGED") {
+      const response = observation.response;
+      if (!response || typeof response !== "object" || Array.isArray(response)) return false;
+      const result = response as Record<string, unknown>;
+      return typeof observation.providerRequestId === "string" &&
+        observation.providerRequestId === expectedProviderRequestId &&
+        typeof result.executionResultId === "string" && !!result.executionResultId.trim() &&
+        typeof result.requestId === "string" && !!result.requestId.trim() &&
+        (expectedRequestId === undefined || result.requestId === expectedRequestId) &&
+        Array.isArray(result.evidenceIds) &&
+        result.evidenceIds.every((id) => typeof id === "string" && !!id.trim()) &&
+        new Set(result.evidenceIds).size === result.evidenceIds.length &&
+        (result.completedAt === null ||
+          (typeof result.completedAt === "string" && Number.isFinite(Date.parse(result.completedAt))));
+    }
+    return observation.kind === "DEFINITIVE_FAILURE" &&
+      typeof observation.providerRequestId === "string" &&
+      observation.providerRequestId === expectedProviderRequestId;
   }
 
   private providerRequestId(idempotencyKey: string): string {

@@ -36,6 +36,26 @@ function expectResolved(
 }
 
 async function main(): Promise<void> {
+  const memoryContext = buildContext({
+    memorySummary: "historic-note: prior preference",
+  });
+  assert(
+    memoryContext.referencedEntities.length === 1 &&
+      memoryContext.referencedEntities[0].source === "MEMORY" &&
+      memoryContext.referencedEntities[0].confidence === "LOW",
+    "Persisted memory must remain explicitly low-confidence context, not verified active state.",
+  );
+
+  const memoryOnlyReference = resolveContext(
+    { memorySummary: "historic-note: project-happy" },
+    "isko update karo",
+  );
+  assert(
+    memoryOnlyReference.requiresClarification &&
+      memoryOnlyReference.resolvedReferences.length === 0,
+    "Persisted memory alone must not authorize deterministic entity-reference resolution.",
+  );
+
   // ==================================================
   // PROJECT
   // ==================================================
@@ -98,6 +118,37 @@ async function main(): Promise<void> {
     "TASK",
     "task-001",
   );
+
+  // ==================================================
+  // DEVANAGARI / HINDI GENERIC REFERENCES
+  // ==================================================
+
+  const hindiPronouns = ["इसको update करो", "उसको update करो", "इसे ठीक करो", "ये वाला update करो"];
+  for (const command of hindiPronouns) {
+    const hindi = resolveContext(
+      { activeProjectId: "project-happy" },
+      command,
+    );
+    expectResolved(hindi, "PROJECT", "project-happy");
+  }
+
+  const devanagariExplicitProject = resolveContext(
+    { activeProjectId: "project-happy" },
+    "इस प्रोजेक्ट को publish करो",
+  );
+  expectResolved(devanagariExplicitProject, "PROJECT", "project-happy");
+
+  const devanagariExplicitMission = resolveContext(
+    { activeMissionId: "mission-001" },
+    "इस मिशन को continue करो",
+  );
+  expectResolved(devanagariExplicitMission, "MISSION", "mission-001");
+
+  const devanagariExplicitTask = resolveContext(
+    { activeTaskId: "task-001" },
+    "इस टास्क को complete करो",
+  );
+  expectResolved(devanagariExplicitTask, "TASK", "task-001");
 
   // ==================================================
   // UNKNOWN REFERENCE

@@ -32,6 +32,18 @@ function startServer(): Promise<{
           _req: IncomingMessage,
           res: ServerResponse,
         ) => {
+          if (_req.url === "/redirect") {
+            res.writeHead(302, { location: "http://localhost:1/redirect-target" });
+            res.end();
+            return;
+          }
+
+          if (_req.url === "/same-host-redirect") {
+            res.writeHead(302, { location: "/redirect-target" });
+            res.end();
+            return;
+          }
+
           res.writeHead(
             200,
             {
@@ -134,8 +146,18 @@ async function main(): Promise<void> {
       "Browser adapter without server-owned network policy must remain disconnected.",
     );
 
+    let mutationAuthorizationCalls = 0;
     const adapter =
-      new BrowserExecutionAdapter(["127.0.0.1"]);
+      new BrowserExecutionAdapter(["127.0.0.1"], {
+        async authorizeMutation(request, input) {
+          mutationAuthorizationCalls += 1;
+          return request.requiresApproval === true &&
+            request.approved === true &&
+            request.risk === "HIGH" &&
+            (input.action === "CLICK" || input.action === "FILL") &&
+            input.url === url;
+        },
+      });
 
     assert(
       adapter.status() ===
@@ -267,8 +289,58 @@ async function main(): Promise<void> {
 
     assert(
       unapprovedClick.status === "WAITING_APPROVAL",
-      "Browser CLICK bypassed approval when requiresApproval was false.",
+      "Browser CLICK must be denied when the server-side persisted approval authorizer rejects it.",
     );
+
+    const forgedApprovalAdapter = new BrowserExecutionAdapter(["127.0.0.1"]);
+    const forgedApproval = await forgedApprovalAdapter.execute(
+      makeRequest("CLICK", url, { selector: "#hello" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(
+      forgedApproval.status === "WAITING_APPROVAL",
+      "Caller-controlled approved=true must not authorize a browser mutation without a server authorizer.",
+    );
+
+    const mismatchedAction = await adapter.execute(
+      makeRequest("CLICK", url, { action: "FILL", selector: "#name", value: "forged" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(
+      mismatchedAction.status === "BLOCKED",
+      "Input action must match the persisted execution request action.",
+    );
+    assert(mutationAuthorizationCalls === 3,
+      "Only the two approved browser mutations should reach the server authorizer.");
+
+    const disallowedMutationHost = await adapter.execute(
+      makeRequest("CLICK", `http://localhost:${port}/`, { selector: "#hello" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(disallowedMutationHost.status === "BLOCKED",
+      "A disallowed mutation destination must be rejected before approval lookup.");
+
+    const missingClickSelector = await adapter.execute(
+      makeRequest("CLICK", url, {}, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(missingClickSelector.status === "BLOCKED",
+      "A CLICK without a selector must be rejected before approval lookup.");
+
+    const missingFillValue = await adapter.execute(
+      makeRequest("FILL", url, { selector: "#name" }, {
+        requiresApproval: true, approved: true, risk: "HIGH",
+      }),
+    );
+    assert(missingFillValue.status === "BLOCKED",
+      "A FILL without a value must be rejected before approval lookup.");
+
+    assert(mutationAuthorizationCalls === 3,
+      "Malformed or disallowed browser mutations must never reach the approval authorizer.");
 
     const screenshot =
       await adapter.execute(
@@ -319,6 +391,22 @@ async function main(): Promise<void> {
       blocked.status ===
         "BLOCKED",
       "Host allowlist bypassed.",
+    );
+
+    const redirectedToDisallowedHost = await adapter.execute(
+      makeRequest("NAVIGATE", `${url}redirect`, {}),
+    );
+    assert(
+      redirectedToDisallowedHost.status === "BLOCKED",
+      "A redirect to a non-allowlisted host must return BLOCKED from the per-request network guard.",
+    );
+
+    const redirectedWithinAllowedHost = await adapter.execute(
+      makeRequest("NAVIGATE", `${url}same-host-redirect`, {}),
+    );
+    assert(
+      redirectedWithinAllowedHost.status === "BLOCKED",
+      "A top-level redirect to a different path on an allowlisted host must be blocked because it changes the approval-bound destination.",
     );
 
     const approval =

@@ -51,7 +51,7 @@ const GRANT_COLUMNS = [
   "requester_user_id", "executor_user_id", "approver_user_id",
   "organization_id", "workspace_id", "target_entity_type",
   "target_entity_id", "operation", "source_path", "destination_path",
-  "input_digest", "required_role", "status", "expires_at", "consumed_at",
+  "operation_digest", "required_role", "status", "expires_at", "consumed_at",
 ].join(",");
 
 /**
@@ -117,6 +117,180 @@ export interface SupabaseExecutionRequestDecisionRpcClient {
       p_reason: string;
     },
   ): Promise<DatabaseResult>;
+}
+
+export interface SupabaseFileMutationGrantLifecycleRpcClient {
+  rpc(
+    functionName: "create_authenticated_file_mutation_approval_grant",
+    args: { p_request_id: string; p_ttl_seconds: number },
+  ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "decide_authenticated_file_mutation_approval_grant",
+    args: { p_grant_id: string; p_decision: "APPROVED" | "REJECTED"; p_reason: string },
+  ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "revoke_authenticated_file_mutation_approval_grant",
+    args: { p_grant_id: string; p_reason: string },
+  ): Promise<DatabaseResult>;
+  rpc(
+    functionName: "list_authenticated_pending_file_mutation_approval_grants",
+    args: { p_organization_id: string; p_workspace_id: string; p_limit: number },
+  ): Promise<DatabaseResult>;
+}
+
+export interface PersistedPendingFileMutationGrant {
+  grantId: string;
+  requestId: string;
+  taskId: string;
+  missionId: string;
+  requesterUserId: string;
+  executorUserId: string;
+  targetEntityId: string;
+  operation: "CREATE" | "MODIFY" | "COPY" | "MOVE" | "RENAME" | "DELETE";
+  sourcePath: string;
+  destinationPath: string | null;
+  operationDigest: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface PersistedFileMutationGrantCreation {
+  grantId: string;
+  requestId: string;
+  status: "PENDING" | "APPROVED";
+  expiresAt: string;
+  operationDigest: string;
+}
+
+/**
+ * User-JWT-only lifecycle adapter. Every RPC derives its actor from auth.uid();
+ * no caller-supplied requester, executor, or approver identity is accepted.
+ */
+export class SupabaseAuthenticatedFileMutationGrantLifecycleStore {
+  constructor(private readonly client: SupabaseFileMutationGrantLifecycleRpcClient) {}
+
+  async createOrGetGrant(
+    requestId: string,
+    ttlSeconds = 900,
+  ): Promise<PersistedFileMutationGrantCreation | null> {
+    if (!requestId.trim() || requestId.length > 160 ||
+        !Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 3600) return null;
+    try {
+      const result = await this.client.rpc("create_authenticated_file_mutation_approval_grant", {
+        p_request_id: requestId,
+        p_ttl_seconds: ttlSeconds,
+      });
+      if (result.error) return null;
+      const rows = Array.isArray(result.data)
+        ? result.data
+        : result.data === null || result.data === undefined ? [] : [result.data];
+      if (rows.length !== 1 || !isRecord(rows[0])) return null;
+      const row = rows[0];
+      const grantId = stringField(row, "grant_id");
+      const returnedRequestId = stringField(row, "request_id");
+      const status = row.status;
+      const expiresAt = stringField(row, "expires_at");
+      const operationDigest = stringField(row, "operation_digest");
+      if (
+        !grantId || returnedRequestId !== requestId ||
+        (status !== "PENDING" && status !== "APPROVED") ||
+        !expiresAt || !Number.isFinite(Date.parse(expiresAt)) ||
+        !operationDigest || !/^[0-9a-f]{64}$/.test(operationDigest)
+      ) return null;
+      return { grantId, requestId, status, expiresAt, operationDigest };
+    } catch {
+      return null;
+    }
+  }
+
+  async decideGrant(
+    grantId: string,
+    decision: "APPROVED" | "REJECTED",
+    reason: string,
+  ): Promise<boolean> {
+    if (!grantId.trim() || grantId.length > 80 ||
+        (decision !== "APPROVED" && decision !== "REJECTED") ||
+        !reason.trim() || reason.length > 1000) return false;
+    try {
+      const result = await this.client.rpc("decide_authenticated_file_mutation_approval_grant", {
+        p_grant_id: grantId,
+        p_decision: decision,
+        p_reason: reason.trim(),
+      });
+      return !result.error && result.data === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async revokeGrant(grantId: string, reason: string): Promise<boolean> {
+    if (!grantId.trim() || grantId.length > 80 || !reason.trim() || reason.length > 1000) return false;
+    try {
+      const result = await this.client.rpc("revoke_authenticated_file_mutation_approval_grant", {
+        p_grant_id: grantId,
+        p_reason: reason.trim(),
+      });
+      return !result.error && result.data === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async listPendingGrants(
+    organizationId: string,
+    workspaceId: string,
+    limit = 50,
+  ): Promise<PersistedPendingFileMutationGrant[] | null> {
+    if (!organizationId.trim() || !workspaceId.trim() ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100) return null;
+    try {
+      const result = await this.client.rpc("list_authenticated_pending_file_mutation_approval_grants", {
+        p_organization_id: organizationId,
+        p_workspace_id: workspaceId,
+        p_limit: limit,
+      });
+      if (result.error) return null;
+      const rows = Array.isArray(result.data)
+        ? result.data
+        : result.data === null || result.data === undefined ? [] : [result.data];
+      if (rows.length > limit) return null;
+      const grants: PersistedPendingFileMutationGrant[] = [];
+      for (const value of rows) {
+        if (!isRecord(value)) return null;
+        const grantId = stringField(value, "grant_id");
+        const requestId = stringField(value, "request_id");
+        const taskId = stringField(value, "task_id");
+        const missionId = stringField(value, "mission_id");
+        const requesterUserId = stringField(value, "requester_user_id");
+        const executorUserId = stringField(value, "executor_user_id");
+        const targetEntityId = stringField(value, "target_entity_id");
+        const sourcePath = stringField(value, "source_path");
+        const operationDigest = stringField(value, "operation_digest");
+        const expiresAt = stringField(value, "expires_at");
+        const createdAt = stringField(value, "created_at");
+        const destinationPath = value.destination_path;
+        const operation = value.operation;
+        if (
+          !grantId || !requestId || !taskId || !missionId || !requesterUserId ||
+          !executorUserId || !targetEntityId || !sourcePath ||
+          !operationDigest || !/^[0-9a-f]{64}$/.test(operationDigest) ||
+          !expiresAt || !Number.isFinite(Date.parse(expiresAt)) ||
+          !createdAt || !Number.isFinite(Date.parse(createdAt)) ||
+          (destinationPath !== null && typeof destinationPath !== "string") ||
+          !["CREATE", "MODIFY", "COPY", "MOVE", "RENAME", "DELETE"].includes(String(operation))
+        ) return null;
+        grants.push({
+          grantId, requestId, taskId, missionId, requesterUserId, executorUserId,
+          targetEntityId, operation: operation as PersistedPendingFileMutationGrant["operation"],
+          sourcePath, destinationPath: destinationPath as string | null,
+          operationDigest, expiresAt, createdAt,
+        });
+      }
+      return grants;
+    } catch {
+      return null;
+    }
+  }
 }
 
 export class SupabaseCanonicalTenantMembershipStore
@@ -200,7 +374,7 @@ export interface SupabaseNamedExecutorGrantLookupRpcClient {
       p_operation: NamedExecutorGrantLookup["operation"];
       p_source_path: string;
       p_destination_path: string | null;
-      p_input_digest: string;
+      p_operation_digest: string;
     },
   ): Promise<DatabaseResult>;
 }
@@ -221,7 +395,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
         !binding.requestId.trim() || !binding.taskId.trim() ||
         !binding.missionId.trim() || !binding.requesterUserId.trim() ||
         !binding.targetEntityId.trim() || !binding.sourcePath.trim() ||
-        !/^[0-9a-f]{64}$/.test(binding.inputDigest)
+        !/^[0-9a-f]{64}$/.test(binding.operationDigest)
       ) return null;
       const result = await this.client.rpc(
         "resolve_authenticated_file_mutation_approval_grant",
@@ -236,7 +410,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
           p_operation: binding.operation,
           p_source_path: binding.sourcePath,
           p_destination_path: binding.destinationPath,
-          p_input_digest: binding.inputDigest,
+          p_operation_digest: binding.operationDigest,
         },
       );
       if (result.error) return null;
@@ -263,7 +437,7 @@ export class SupabaseAuthenticatedNamedExecutorGrantLookupStore implements Named
         row.operation !== binding.operation ||
         row.source_path !== binding.sourcePath ||
         row.destination_path !== binding.destinationPath ||
-        row.input_digest !== binding.inputDigest ||
+        row.operation_digest !== binding.operationDigest ||
         row.status !== "APPROVED" ||
         row.consumed_at !== null ||
         (row.required_role !== "FOUNDER" && row.required_role !== "ADMIN")
@@ -321,7 +495,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         .eq("target_entity_id", binding.targetEntityId)
         .eq("operation", binding.operation)
         .eq("source_path", binding.sourcePath)
-        .eq("input_digest", binding.inputDigest)
+        .eq("operation_digest", binding.operationDigest)
         .eq("status", "APPROVED")
         .is("consumed_at", null);
       query = binding.destinationPath === null
@@ -349,7 +523,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
       const targetEntityId = stringField(row, "target_entity_id");
       const operation = row.operation;
       const sourcePath = stringField(row, "source_path");
-      const inputDigest = stringField(row, "input_digest");
+      const operationDigest = stringField(row, "operation_digest");
       const expiresAt = stringField(row, "expires_at");
       const destinationPath = row.destination_path;
       if (
@@ -357,7 +531,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         !executorUserId || !approverUserId || !organizationId || !workspaceId ||
         row.target_entity_type !== "FILE" || !targetEntityId ||
         !["CREATE", "MODIFY", "COPY", "MOVE", "RENAME", "DELETE"].includes(String(operation)) ||
-        !sourcePath || !inputDigest || !expiresAt ||
+        !sourcePath || !operationDigest || !expiresAt ||
         (destinationPath !== null && typeof destinationPath !== "string")
       ) return null;
       return {
@@ -365,7 +539,7 @@ export class SupabaseNamedExecutorGrantStore implements NamedExecutorGrantStore 
         approverUserId, organizationId, workspaceId, targetEntityType: "FILE",
         targetEntityId, operation: operation as NamedExecutorGrant["operation"],
         sourcePath, destinationPath: destinationPath as string | null,
-        inputDigest, requiredRole, status,
+        operationDigest, requiredRole, status,
         expiresAt,
         ...(typeof row.consumed_at === "string" ? { consumedAt: row.consumed_at } : {}),
       };
@@ -443,7 +617,7 @@ export class SupabaseTransactionalNamedExecutorGrantStore implements NamedExecut
           p_operation: binding.operation,
           p_source_path: binding.sourcePath,
           p_destination_path: binding.destinationPath,
-          p_input_digest: binding.inputDigest,
+          p_operation_digest: binding.operationDigest,
         },
       );
       return !result.error && result.data === true;

@@ -34,6 +34,14 @@ export type DurableWorkerLoopResult =
     }
   | {
       readonly status: "STOPPED";
+      readonly reason: "SCHEDULER_CANDIDATE_LIMIT_REACHED";
+      readonly iterations: number;
+      readonly consecutiveFailures: number;
+      readonly candidatesAttempted: number;
+      readonly candidatesAvailable: number;
+    }
+  | {
+      readonly status: "STOPPED";
       readonly reason: "SCHEDULER_SCAN_LIMIT_REACHED";
       readonly iterations: number;
       readonly consecutiveFailures: number;
@@ -140,6 +148,16 @@ export async function runDurableWorkerLoop(
     if (result.status === "NOT_CONNECTED") {
       return { status: "STOPPED", reason: "IDENTITY_OR_DATABASE_NOT_CONNECTED", iterations, consecutiveFailures };
     }
+    if (result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED") {
+      return {
+        status: "STOPPED",
+        reason: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+        iterations,
+        consecutiveFailures,
+        candidatesAttempted: result.candidatesAttempted,
+        candidatesAvailable: result.candidatesAvailable,
+      };
+    }
     if (result.status === "SCHEDULER_SCAN_LIMIT_REACHED") {
       return {
         status: "STOPPED",
@@ -154,7 +172,7 @@ export async function runDurableWorkerLoop(
       return { status: "STOPPED", reason: "WORKER_IDENTITY_DENIED", iterations, consecutiveFailures };
     }
     if (result.status === "NO_PENDING_DISPATCH" || result.status === "NO_READY_TASK" ||
-        result.status === "NO_ELIGIBLE_AI_TASK" || result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED" ||
+        result.status === "NO_ELIGIBLE_AI_TASK" ||
         result.status === "NO_RECOVERABLE_DISPATCH" || result.status === "RECONCILIATION_REQUIRED") {
       consecutiveFailures = 0;
       await sleep(idleDelay, options.signal);

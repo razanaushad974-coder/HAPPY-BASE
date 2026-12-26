@@ -181,6 +181,19 @@ function validateUrl(
   };
 }
 
+/**
+ * Server-owned approval boundary for browser actions that mutate a page.
+ * Implementations must validate the persisted approval against the
+ * authenticated actor, tenant, exact request, URL, selector and action.
+ * ExecutionRequest.approved is caller data, not authorization evidence.
+ */
+export interface BrowserMutationAuthorizer {
+  authorizeMutation(
+    request: ExecutionRequest,
+    input: { action: "CLICK" | "FILL"; url: string; selector: string; value?: string },
+  ): Promise<boolean>;
+}
+
 export class BrowserExecutionAdapter
   implements ExecutionAdapter
 {
@@ -193,7 +206,10 @@ export class BrowserExecutionAdapter
    * Production callers must additionally enforce egress isolation and
    * DNS/IP destination checks in the browser worker/network boundary.
    */
-  constructor(allowedHosts: readonly string[] = []) {
+  constructor(
+    allowedHosts: readonly string[] = [],
+    private readonly mutationAuthorizer?: BrowserMutationAuthorizer,
+  ) {
     this.allowedHosts = allowedHosts
       .map((host) => host.trim().toLowerCase())
       .filter(Boolean);
@@ -246,19 +262,65 @@ export class BrowserExecutionAdapter
       input.action === "CLICK" ||
       input.action === "FILL";
 
-    if (
-      mutatingAction &&
-      (!request.requiresApproval || !request.approved)
-    ) {
+    if (!this.canExecute(request) || request.action !== input.action) {
       return {
-        ...baseResult(
-          request,
-          "WAITING_APPROVAL",
-          startedAt,
-        ),
-        error:
-          "Browser CLICK and FILL actions require an explicit approval decision.",
+        ...baseResult(request, "BLOCKED", startedAt),
+        error: "BROWSER capability or action does not match the persisted request.",
       };
+    }
+
+    if (!mutatingAction && request.requiresApproval && !request.approved) {
+      return {
+        ...baseResult(request, "WAITING_APPROVAL", startedAt),
+        error: "This browser action is waiting for its required approval decision.",
+      };
+    }
+
+    if (mutatingAction) {
+      const selector = input.selector;
+      const mutationUrl = validateUrl(input.url, this.allowedHosts);
+      const hasRequiredMutationInput =
+        typeof selector === "string" &&
+        selector.trim().length > 0 &&
+        (input.action !== "FILL" || input.value !== undefined);
+
+      // Validate the exact destination and complete mutation payload before
+      // consulting approval. This prevents malformed or disallowed requests
+      // from reaching the persisted-approval boundary.
+      if (!mutationUrl.ok || !mutationUrl.parsed || !hasRequiredMutationInput) {
+        return {
+          ...baseResult(request, "BLOCKED", startedAt),
+          error: mutationUrl.error ?? (
+            input.action === "FILL"
+              ? "FILL requires a non-empty selector and value."
+              : "CLICK requires a non-empty selector."
+          ),
+        };
+      }
+
+      if (!this.mutationAuthorizer) {
+        return {
+          ...baseResult(request, "WAITING_APPROVAL", startedAt),
+          error: "Browser CLICK and FILL require a server-verified persisted approval.",
+        };
+      }
+      let authorized = false;
+      try {
+        authorized = await this.mutationAuthorizer.authorizeMutation(request, {
+          action: input.action as "CLICK" | "FILL",
+          url: mutationUrl.parsed.toString(),
+          selector: selector as string,
+          ...(input.action === "FILL" ? { value: input.value as string } : {}),
+        });
+      } catch {
+        authorized = false;
+      }
+      if (!authorized) {
+        return {
+          ...baseResult(request, "WAITING_APPROVAL", startedAt),
+          error: "Browser CLICK and FILL require a server-verified persisted approval.",
+        };
+      }
     }
 
     if (!this.canExecute(request)) {
@@ -301,6 +363,7 @@ export class BrowserExecutionAdapter
 
     let page:
       Page | undefined;
+    let blockedNetworkRequest = false;
 
     try {
       browser =
@@ -319,12 +382,35 @@ export class BrowserExecutionAdapter
       );
 
       await page.route("**/*", async (route) => {
+        const browserRequest = route.request();
         const destination = validateUrl(
-          route.request().url(),
+          browserRequest.url(),
           [...this.allowedHosts],
         );
 
-        if (!destination.ok) {
+        // The allowlist alone is not sufficient for an approval-bound
+        // navigation: a redirect to a different path on the same allowed
+        // host could otherwise change the page after the exact URL was
+        // approved. Keep the top-level document on the exact approved
+        // origin/path/query; a new destination must be a separate request.
+        const isTopLevelNavigation =
+          browserRequest.isNavigationRequest() &&
+          browserRequest.frame() === page?.mainFrame();
+        let matchesApprovedDocument = true;
+        if (isTopLevelNavigation) {
+          try {
+            const requestedDocument = new URL(browserRequest.url());
+            matchesApprovedDocument =
+              requestedDocument.origin === parsedUrl.origin &&
+              requestedDocument.pathname === parsedUrl.pathname &&
+              requestedDocument.search === parsedUrl.search;
+          } catch {
+            matchesApprovedDocument = false;
+          }
+        }
+
+        if (!destination.ok || !matchesApprovedDocument) {
+          blockedNetworkRequest = true;
           await route.abort("blockedbyclient");
           return;
         }
@@ -487,11 +573,12 @@ export class BrowserExecutionAdapter
       return {
         ...baseResult(
           request,
-          "FAILED",
+          blockedNetworkRequest ? "BLOCKED" : "FAILED",
           startedAt,
         ),
-        error:
-          error instanceof Error
+        error: blockedNetworkRequest
+          ? "Browser navigation was blocked because a request targeted a non-allowlisted host."
+          : error instanceof Error
             ? error.message
             : String(error),
       };

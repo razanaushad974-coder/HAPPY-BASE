@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   assert(accepted.status === "VERIFIED", "valid platform-attested workload was rejected");
   if (accepted.status === "VERIFIED") {
     assert(accepted.identity.principal === valid.subject, "worker principal mismatch");
-    assert(accepted.identity.capabilities.length === 14 && accepted.identity.capabilities.includes("CODE") && accepted.identity.capabilities.includes("AUTOMATION"), "execution capability binding mismatch");
+    assert(accepted.identity.capabilities.length === 14 && accepted.identity.capabilities.includes("CODE") && accepted.identity.capabilities.includes("AUTOMATION") && accepted.identity.capabilities.includes("PERSIST"), "execution capability binding mismatch");
     assert(isVerifiedWorkerIdentity(accepted.identity), "provider result is missing runtime attestation");
     assert(Object.isFrozen(accepted.identity), "verified identity must be immutable");
     assert(Object.isFrozen(accepted.identity.capabilities), "verified capabilities must be immutable");

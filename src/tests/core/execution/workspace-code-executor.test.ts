@@ -44,6 +44,28 @@ function main(): void {
     const executor =
       new WorkspaceCodeExecutor(root);
 
+    const emptyRoot = mkdtempSync(join(tmpdir(), "happy-empty-workspace-"));
+    try {
+      const rootDelete = new WorkspaceCodeExecutor(emptyRoot).executeOperation({
+        action: "DELETE",
+        path: ".",
+      });
+      assert(
+        rootDelete.status === "FAILED" && existsSync(emptyRoot),
+        "Workspace root deletion must be rejected even when the root is empty.",
+      );
+      const normalizedRootDelete = executor.executeOperation({
+        action: "DELETE",
+        path: "src/..",
+      });
+      assert(
+        normalizedRootDelete.status === "FAILED" && existsSync(root),
+        "A normalized path resolving to the workspace root must be rejected.",
+      );
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+
     const created =
       executor.execute([
         {
@@ -191,6 +213,36 @@ function main(): void {
       !existsSync(batchFirstPath),
       "Batch preflight failure left an earlier file written.",
     );
+
+    const oversizedCopySource = join(root, "oversized-copy-source.txt");
+    writeFileSync(oversizedCopySource, "x".repeat(1_048_577), "utf8");
+    const oversizedCopy = executor.executeOperation({
+      action: "COPY", path: "oversized-copy-source.txt", destinationPath: "oversized-copy-target.txt",
+    });
+    assert(oversizedCopy.status === "FAILED" && !existsSync(join(root, "oversized-copy-target.txt")),
+      "COPY must reject oversized sources before creating a destination.");
+
+    const overlongPath = executor.executeOperation({ action: "READ", path: "x".repeat(4_097) });
+    assert(overlongPath.status === "FAILED", "Direct workspace operations must enforce the path length limit.");
+
+    const oversizedBatchFirstPath = join(root, "oversized-batch-first.txt");
+    const oversizedBatchContent = executor.execute([
+      { action: "CREATE", path: "oversized-batch-first.txt", content: "safe" },
+      { action: "CREATE", path: "oversized-batch-large.txt", content: "x".repeat(1_048_577) },
+    ]);
+    assert(oversizedBatchContent.status === "FAILED" && !existsSync(oversizedBatchFirstPath),
+      "Oversized content in a later batch item must be rejected before the first write.");
+
+    const oversizedSnapshotPath = join(root, "oversized-existing-snapshot.txt");
+    writeFileSync(oversizedSnapshotPath, "x".repeat(1_048_577), "utf8");
+    const oversizedSnapshotBatch = executor.execute([
+      { action: "CREATE", path: "snapshot-batch-first.txt", content: "must-not-write" },
+      { action: "MODIFY", path: "oversized-existing-snapshot.txt", content: "replacement" },
+    ]);
+    assert(oversizedSnapshotBatch.status === "FAILED" &&
+      !existsSync(join(root, "snapshot-batch-first.txt")) &&
+      readFileSync(oversizedSnapshotPath, "utf8").length === 1_048_577,
+      "Oversized existing snapshot must stop the batch before any write.");
 
     const missingModify =
       executor.execute([

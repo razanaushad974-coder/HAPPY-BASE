@@ -211,6 +211,8 @@ begin
      or has_table_privilege('happy_worker_verify','private.happy_execution_invocations','SELECT')
      or has_function_privilege('happy_worker_verify',
        'private.happy_worker_claim_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,text,text)','EXECUTE')
+     or has_function_privilege('happy_worker_verify',
+       'private.happy_worker_complete_execution_invocation(uuid,uuid,uuid,uuid,uuid,text,text,uuid,jsonb)','EXECUTE')
      or has_function_privilege('happy_worker_dispatch',
        'private.happy_worker_lookup_execution_invocation(uuid,uuid,uuid,uuid,text,text)','EXECUTE')
      or has_function_privilege('authenticated',
@@ -253,6 +255,52 @@ begin
   end if;
 end
 $in_progress$;
+select set_config('happy.test.invocation_claim_token', :'invocation_claim_token', false);
+do $malformed_observation$
+begin
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"foreign-request","evidenceIds":[],"completedAt":null}}'::jsonb
+    );
+    raise exception 'misbound acknowledgement request unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":["evidence-1","evidence-1"],"completedAt":null}}'::jsonb
+    );
+    raise exception 'duplicate acknowledgement evidence IDs unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+      '60000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      '30000000-0000-4000-8000-000000000003',
+      '80000000-0000-4000-8000-000000000008',
+      'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":"not-a-timestamp"}}'::jsonb
+    );
+    raise exception 'invalid acknowledgement timestamp unexpectedly accepted';
+  exception when sqlstate '22023' then null;
+  end;
+end
+$malformed_observation$;
 do $fencing$
 begin
   begin
@@ -264,7 +312,7 @@ begin
       '80000000-0000-4000-8000-000000000008',
       'key-1','sha256:'||repeat('a',64),
       '99999999-0000-4000-8000-000000000099',
-      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED"}'::jsonb
+      '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":null}}'::jsonb
     );
     raise exception 'stale claim token unexpectedly completed invocation';
   exception when sqlstate '55000' then null;
@@ -277,9 +325,52 @@ select private.happy_worker_complete_execution_invocation(
   '20000000-0000-4000-8000-000000000002',
   '30000000-0000-4000-8000-000000000003',
   '80000000-0000-4000-8000-000000000008',
-  'key-1','sha256:'||repeat('a',64), :'invocation_claim_token'::uuid,
-  '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED"}'::jsonb
+  'key-1','sha256:'||repeat('a',64), current_setting('happy.test.invocation_claim_token')::uuid,
+  '{"provider":"fixture","providerRequestId":"provider-1","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-1","requestId":"request-1","evidenceIds":[],"completedAt":null}}'::jsonb
 );
+SQL
+
+# Append-only guarantees cover row mutation and TRUNCATE, not only ordinary
+# worker RPC paths. Exercise all three guards with the disposable DB owner.
+"${psql[@]}" <<'SQL'
+do $append_only$
+declare
+  v_rejected boolean;
+begin
+  v_rejected := false;
+  begin
+    update private.happy_execution_invocations
+       set claim_token = '99999999-0000-4000-8000-000000000099'
+     where idempotency_key = 'key-1';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'immutable invocation binding unexpectedly updated';
+  end if;
+
+  v_rejected := false;
+  begin
+    delete from private.happy_execution_invocations
+     where idempotency_key = 'key-1';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'append-only invocation unexpectedly deleted';
+  end if;
+
+  v_rejected := false;
+  begin
+    execute 'truncate table private.happy_execution_invocations';
+  exception when sqlstate '55000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'append-only invocation ledger unexpectedly truncated';
+  end if;
+end
+$append_only$;
 SQL
 
 # The completed result is cached. A changed digest cannot reuse the same key.
@@ -312,8 +403,8 @@ end
 $conflict$;
 SQL
 
-# Failure observations may omit providerRequestId; they still become durable
-# COMPLETED outcomes and must never be replayed.
+# Definitive failure observations remain bound to the provider request; they
+# become durable COMPLETED outcomes and must never be replayed.
 "${psql[@]}" <<'SQL'
 set session authorization happy_worker_dispatch;
 select claim_token as failure_claim_token
@@ -332,7 +423,7 @@ select private.happy_worker_complete_execution_invocation(
   '30000000-0000-4000-8000-000000000003',
   '80000000-0000-4000-8000-000000000009',
   'key-2','sha256:'||repeat('b',64), :'failure_claim_token'::uuid,
-  '{"provider":"fixture","kind":"DEFINITIVE_FAILURE","error":"provider rejected request"}'::jsonb
+  '{"provider":"fixture","providerRequestId":"provider-2","kind":"DEFINITIVE_FAILURE","code":"PROVIDER_REJECTED","message":"provider rejected request"}'::jsonb
 );
 SQL
 
@@ -371,6 +462,51 @@ begin
    'key-1','provider-1'
   );
   if v_status <> 'COMPLETED' then raise exception 'VERIFY lookup did not recover durable completion: %',v_status; end if;
+
+  -- A worker crash after claim is an ambiguous side-effect boundary. VERIFY
+  -- must be able to observe IN_PROGRESS so reconciliation can investigate it,
+  -- but lookup must not reclaim or replay the CONTROL invocation.
+  select claim_status into v_status from private.happy_worker_lookup_execution_invocation(
+   '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   'key-3','provider-3'
+  );
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'VERIFY lookup did not expose crashed ambiguous invocation: %',v_status;
+  end if;
+
+  -- Repeated observation must remain read-only: VERIFY has no claim or
+  -- completion authority and cannot turn an ambiguous invocation terminal.
+  begin
+    perform * from private.happy_worker_claim_execution_invocation(
+     '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+     '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+     '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),'request-3','provider-3'
+    );
+    raise exception 'VERIFY unexpectedly acquired CONTROL invocation';
+  exception when insufficient_privilege then null;
+  end;
+
+  begin
+    perform private.happy_worker_complete_execution_invocation(
+     '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+     '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+     '80000000-0000-4000-8000-000000000010','key-3','sha256:'||repeat('c',64),
+     '99999999-0000-4000-8000-000000000099',
+     '{"provider":"fixture","providerRequestId":"provider-3","kind":"ACKNOWLEDGED","response":{"executionResultId":"result-3","requestId":"request-3","evidenceIds":[],"completedAt":null}}'::jsonb
+    );
+    raise exception 'VERIFY unexpectedly completed CONTROL invocation';
+  exception when insufficient_privilege then null;
+  end;
+
+  select claim_status into v_status from private.happy_worker_lookup_execution_invocation(
+   '70000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000003',
+   'key-3','provider-3'
+  );
+  if v_status <> 'IN_PROGRESS' then
+    raise exception 'VERIFY lookup mutated ambiguous invocation state: %',v_status;
+  end if;
 end
 $lookup$;
 do $cross_tenant$

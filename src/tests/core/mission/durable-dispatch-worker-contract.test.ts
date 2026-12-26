@@ -8,12 +8,14 @@ import {
   claimAndEnqueueApprovedTask,
   dispatchClaimedOutboxItem,
   dispatchWithTrustedWorkerIdentity,
+  hasValidExecutionPayloadDigest,
   runNextDurableDispatch,
   type ClaimedDispatch,
   type DispatchOutcomeRecorder,
   type IdempotentDispatchProvider,
   type PersistedDispatchOutcome,
 } from "../../../core/mission/durable-dispatch-worker-contract";
+import { createExecutionPayloadDigest } from "../../../core/mission/durable-scheduler-contract";
 import { runDispatchAttemptBehindStartBarrier } from "../../../core/mission/dispatch-attempt-runtime-gate";
 import {
   TrustedWorkerIdentityProvider,
@@ -113,6 +115,20 @@ function recorderFor(
 const testStartBarrier = async (): Promise<boolean> => true;
 
 async function run(): Promise<void> {
+  const approvedDigestRequest: ExecutionRequest = {
+    id: "digest-request-1", missionId: "digest-mission-1", taskId: "digest-task-1",
+    capability: "API", action: "POST", input: { amount: 25 },
+    requiresApproval: true, approved: true, risk: "HIGH",
+    createdAt: "2026-11-21T10:00:00.000Z",
+  };
+  const approvedDigest = createExecutionPayloadDigest(approvedDigestRequest);
+  assert(hasValidExecutionPayloadDigest(approvedDigestRequest, approvedDigest),
+    "recovered dispatch must accept the exact immutable approved payload digest");
+  assert(!hasValidExecutionPayloadDigest({ ...approvedDigestRequest, input: { amount: 2500 } }, approvedDigest),
+    "recovered dispatch must reject a tampered payload even when the stored digest is unchanged");
+  assert(!hasValidExecutionPayloadDigest(approvedDigestRequest, "sha256:invalid"),
+    "recovered dispatch must reject malformed digest values");
+
   const workerIdentity = await resolveWorkerIdentity();
   assert(workerIdentity.status === "VERIFIED", "test workload identity was not verified");
 
@@ -309,7 +325,7 @@ async function run(): Promise<void> {
       providerId: "configured-provider",
       supportsIdempotencyKeys: true,
       async dispatch() {
-        return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", code: "REJECTED", message: "failed" };
+        return { kind: "DEFINITIVE_FAILURE", provider: "attacker-controlled-provider", providerRequestId: "attacker-request", code: "REJECTED", message: "failed" };
       },
     },
     recorderFor(async (_item, outcome) => { spoofedFailureObservation = outcome; }), testStartBarrier,
@@ -428,7 +444,18 @@ async function run(): Promise<void> {
     idempotencyKey: "durable-idempotency-1",
     capability: "API",
     action: "POST",
-    payloadDigest: "sha256:" + "b".repeat(64),
+    payloadDigest: createExecutionPayloadDigest({
+      id: "request-durable-1",
+      missionId: "mission-durable-1",
+      taskId: "task-durable-1",
+      capability: "API",
+      action: "POST",
+      input: { value: "approved" },
+      requiresApproval: true,
+      approved: true,
+      risk: "HIGH",
+      createdAt: "2026-11-21T10:00:00.000Z",
+    }),
     payload: {
       id: "request-durable-1",
       missionId: "mission-durable-1",
@@ -623,6 +650,42 @@ async function run(): Promise<void> {
   );
   assert(heartbeatCalls === 1 && outcomeCalls === 1 && durableProviderCalls === 1,
     "durable worker lifecycle must heartbeat and persist exactly once");
+
+  let tamperedPayloadProviderCalls = 0;
+  const tamperedPayloadOutbox: WorkerDispatchOutbox = {
+    ...queuedOutbox,
+    payload: { ...queuedOutbox.payload, input: { value: "tampered-after-approval" } },
+  };
+  const tamperedPayloadRun = await runNextDurableDispatch({
+    broker: {
+      ...attemptBrokerMethods(tamperedPayloadOutbox),
+      async claimNextDispatch() { return tamperedPayloadOutbox; },
+      async heartbeatLease() { return "2026-11-21T10:05:00.000Z"; },
+      async recordDispatchOutcome(input) {
+        return { ...tamperedPayloadOutbox, status: input.status, outcome: { ...input.outcome } };
+      },
+      async appendReconciliationEvidence() { return "unused"; },
+    },
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "tamper-detection-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() {
+        tamperedPayloadProviderCalls += 1;
+        return { kind: "ACKNOWLEDGED", provider: "tamper-detection-provider", providerRequestId: "must-not-run", response: {} };
+      },
+    },
+    now: () => workerNow * 1000,
+  });
+  assert(
+    tamperedPayloadRun.status === "PROCESSED" &&
+    tamperedPayloadRun.result.status === "RECONCILIATION_REQUIRED" &&
+    tamperedPayloadProviderCalls === 0,
+    "a modified persisted payload must fail its digest check before any provider side effect",
+  );
 
   let blockedProviderCalls = 0;
   const blockedStartRun = await runNextDurableDispatch({

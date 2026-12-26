@@ -327,7 +327,7 @@ $function$;
 
 do $role$
 begin
-  create role happy_execution_request_create_rpc_owner nologin bypassrls;
+  create role happy_execution_request_create_rpc_owner nologin noinherit nobypassrls;
 exception when duplicate_object then null;
 end
 $role$;
@@ -339,6 +339,64 @@ grant select on private.organizations,private.workspaces,
   to happy_execution_request_create_rpc_owner;
 grant execute on function auth.uid() to happy_execution_request_create_rpc_owner;
 grant execute on function extensions.digest(bytea,text) to happy_execution_request_create_rpc_owner;
+
+grant execute on function public.happy_has_active_tenant_scope(uuid,uuid)
+  to happy_execution_request_create_rpc_owner;
+
+drop policy if exists happy_execution_create_request_select on private.execution_requests;
+create policy happy_execution_create_request_select
+  on private.execution_requests for select to happy_execution_request_create_rpc_owner
+  using (
+    requester_user_id = auth.uid()
+    and executor_user_id = auth.uid()
+    and public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  );
+drop policy if exists happy_execution_create_request_insert on private.execution_requests;
+create policy happy_execution_create_request_insert
+  on private.execution_requests for insert to happy_execution_request_create_rpc_owner
+  with check (
+    requester_user_id = auth.uid()
+    and executor_user_id = auth.uid()
+    and public.happy_has_active_tenant_scope(organization_id,workspace_id)
+    and status = 'WAITING_APPROVAL'
+    and capability is not null
+    and requires_approval is true
+    and risk = 'HIGH'
+    and approval_status = 'PENDING'
+    and required_approval_role = 'FOUNDER'
+    and decided_at is null
+    and decided_by is null
+    and decision_reason is null
+  );
+
+-- The create RPC owner is NOBYPASSRLS. Its membership visibility is limited
+-- to the caller's own active membership rows; organization/workspace rows are
+-- visible only when the caller has the corresponding active membership.
+drop policy if exists happy_execution_create_org_select on private.organizations;
+create policy happy_execution_create_org_select
+  on private.organizations for select to happy_execution_request_create_rpc_owner
+  using (exists (
+    select 1 from private.organization_memberships om
+     where om.organization_id = organizations.organization_id
+       and om.user_id = auth.uid() and om.status = 'ACTIVE'
+  ));
+drop policy if exists happy_execution_create_workspace_select on private.workspaces;
+create policy happy_execution_create_workspace_select
+  on private.workspaces for select to happy_execution_request_create_rpc_owner
+  using (exists (
+    select 1 from private.workspace_memberships wm
+     where wm.organization_id = workspaces.organization_id
+       and wm.workspace_id = workspaces.workspace_id
+       and wm.user_id = auth.uid() and wm.status = 'ACTIVE'
+  ));
+drop policy if exists happy_execution_create_org_member_select on private.organization_memberships;
+create policy happy_execution_create_org_member_select
+  on private.organization_memberships for select to happy_execution_request_create_rpc_owner
+  using (user_id = auth.uid() and status = 'ACTIVE');
+drop policy if exists happy_execution_create_workspace_member_select on private.workspace_memberships;
+create policy happy_execution_create_workspace_member_select
+  on private.workspace_memberships for select to happy_execution_request_create_rpc_owner
+  using (user_id = auth.uid() and status = 'ACTIVE');
 
 alter function public.create_authenticated_execution_request(text,text,text,uuid,uuid,text,text,jsonb,jsonb,text)
   owner to happy_execution_request_create_rpc_owner;

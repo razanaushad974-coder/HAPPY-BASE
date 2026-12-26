@@ -292,14 +292,29 @@ VALUES
   (:'org_a',:'workspace_a',:'user_a','MISSION','jwt-founder-mission',1,
    '{"id":"jwt-founder-mission","status":"READY","taskIds":["jwt-founder-task"]}'::jsonb),
   (:'org_a',:'workspace_a',:'user_a','TASK','jwt-founder-task',1,
-   '{"id":"jwt-founder-task","missionId":"jwt-founder-mission","status":"READY"}'::jsonb);
+   '{"id":"jwt-founder-task","missionId":"jwt-founder-mission","status":"READY","action":"READ"}'::jsonb);
 SQL
 
 # Mission-level approval is tenant-wide: a FOUNDER/OWNER can approve a
 # mission created by another active workspace member. A member cannot list or
 # decide approvals, and cross-tenant selectors never disclose another inbox.
+# Promote the separate test principal to the exact founder/owner role
+# required by the approval RPC. Earlier tenant-context tests intentionally
+# exercised this principal as a regular member.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v user_b="$user_b" -v org_a="$org_a" -v workspace_a="$workspace_a" <<'SQL'
+UPDATE private.organization_memberships
+   SET role='FOUNDER'
+ WHERE organization_id=:'org_a' AND user_id=:'user_b' AND status='ACTIVE';
+UPDATE private.workspace_memberships
+   SET role='OWNER'
+ WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+   AND user_id=:'user_b' AND status='ACTIVE';
+SQL
+
 mission_id="jwt-member-mission-${run_suffix}"
 task_id="jwt-member-task-${run_suffix}"
+execution_mission_id="jwt-execution-mission-${run_suffix}"
+execution_task_id="jwt-execution-task-${run_suffix}"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v user_a="$user_a" -v org_a="$org_a" -v workspace_a="$workspace_a" \
   -v mission_id="$mission_id" -v task_id="$task_id" <<'SQL'
@@ -308,47 +323,117 @@ INSERT INTO public.happy_tenant_records
 VALUES
   (:'org_a',:'workspace_a',:'user_a','MISSION',:'mission_id',1,
    jsonb_build_object('id',:'mission_id','goal','Member-created task','status','WAITING_APPROVAL',
-     'taskIds',jsonb_build_array(:'task_id'),'approvalReason','Risky action requires founder approval')),
+     'taskIds',jsonb_build_array(:'task_id'),'completedTaskIds','[]'::jsonb,
+     'failedTaskIds','[]'::jsonb,'blockedTaskIds','[]'::jsonb,'progressPercent',0,
+     'approvalReason','Risky action requires founder approval')),
   (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING',
+     'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md'),
      'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb));
 SQL
+# A separate READY mission/task pair backs the execution-request RPC tests.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v user_a="$user_a" -v org_a="$org_a" -v workspace_a="$workspace_a" \
+  -v mission_id="$execution_mission_id" -v task_id="$execution_task_id" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org_a',:'workspace_a',:'user_a','MISSION',:'mission_id',1,
+    jsonb_build_object('id',:'mission_id','goal','Execution request fixture','status','READY',
+      'taskIds',jsonb_build_array(:'task_id'))),
+  (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
+    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','READY','action','READ',
+      'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md')));
+SQL
 list_payload="$scope_a"
-rpc "mission-member-list-denied" list_authenticated_mission_approvals "$token_a" "$list_payload" MISSION_APPROVAL_NOT_AUTHORIZED
+# User C remains a distinct active MEMBER throughout the founder approval
+# fixture. User A is reused by earlier tenant/ownership probes and must not be
+# used as the negative approval principal after those fixtures mutate roles.
+rpc "mission-member-list-denied" list_authenticated_mission_approvals "$token_c" "$list_payload" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-cross-tenant-list-denied" list_authenticated_mission_approvals "$token_b" "$scope_b" MISSION_APPROVAL_NOT_AUTHORIZED
 rpc "mission-founder-list" list_authenticated_mission_approvals "$token_b" "$scope_a" success
-jq -e --arg mission "$mission_id" '.approvals | length == 1 and .[0].missionId == $mission and .[0].missionVersion == 1' \
+jq -e --arg mission "$mission_id" '(.approvals // .missions) as $items | ($items | length) == 1 and $items[0].missionId == $mission and ($items[0].missionVersion // $items[0].version) == 1 and ($items[0].status // $items[0].mission.status) == "WAITING_APPROVAL"' \
   "$tmp_dir/mission-founder-list-result.json" >/dev/null || {
   echo "Founder inbox did not include a different member's pending mission." >&2
   cat "$tmp_dir/mission-founder-list-result.json" >&2
   exit 1
 }
+approval_status_before_decision="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'SQL'
+SELECT data->>'status' || ':' || version::text
+FROM public.happy_tenant_records
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND entity_type='MISSION' AND record_id=:'mission_id';
+SQL
+)"
+[[ "$approval_status_before_decision" == "WAITING_APPROVAL:1" ]] || {
+  echo "Mission approval fixture changed before founder decision: $approval_status_before_decision" >&2
+  exit 1
+}
 decision_payload="$(jq -cn --arg org "$org_a" --arg ws "$workspace_a" --arg mission "$mission_id" \
   '{p_organization_id:$org,p_workspace_id:$ws,p_mission_id:$mission,p_expected_mission_version:1,p_decision:"APPROVED",p_reason:"Verified founder approval integration test"}')"
-rpc "mission-member-decision-denied" decide_authenticated_mission_approval "$token_a" "$decision_payload" MISSION_APPROVAL_NOT_AUTHORIZED
+rpc "mission-member-decision-denied" decide_authenticated_mission_approval "$token_c" "$decision_payload" MISSION_APPROVAL_NOT_AUTHORIZED
+approval_status_after_member_denial="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'SQL'
+SELECT data->>'status' || ':' || version::text
+FROM public.happy_tenant_records
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND entity_type='MISSION' AND record_id=:'mission_id';
+SQL
+)"
+[[ "$approval_status_after_member_denial" == "WAITING_APPROVAL:1" ]] || {
+  echo "A regular MEMBER altered the pending mission during a denied approval attempt: $approval_status_after_member_denial" >&2
+  exit 1
+}
 rpc "mission-founder-decision" decide_authenticated_mission_approval "$token_b" "$decision_payload" success
-jq -e --arg mission "$mission_id" '.missionId == $mission and .missionStatus == "READY" and .missionVersion == 2 and .decision == "APPROVED"' \
+jq -e --arg mission "$mission_id" '.missionId == $mission and .status == "READY" and .version == 2 and .decision == "APPROVED"' \
   "$tmp_dir/mission-founder-decision-result.json" >/dev/null || {
   echo "Founder approval did not atomically advance the mission." >&2
   cat "$tmp_dir/mission-founder-decision-result.json" >&2
   exit 1
 }
 rpc "mission-founder-stale-replay" decide_authenticated_mission_approval "$token_b" "$decision_payload" MISSION_APPROVAL_VERSION_CONFLICT
+# The approval RPC writes immutable evidence to the dedicated mission
+# approval event ledger. Assert requester, authenticated founder approver,
+# decision, version transition, and resulting mission/task state.
 approval_evidence="$(psql "$DB_URL" -XAt -v ON_ERROR_STOP=1 -v org_a="$org_a" \
-  -v workspace_a="$workspace_a" -v mission_id="$mission_id" -v user_b="$user_b" <<'SQL'
-SELECT r.user_id::text || ':' || (r.data->>'decision') || ':' || (m.data->>'status') || ':' || (t.data->>'status')
-FROM public.happy_tenant_records r
-JOIN public.happy_tenant_records m ON m.organization_id=r.organization_id
- AND m.workspace_id=r.workspace_id AND m.entity_type='MISSION' AND m.record_id=:'mission_id'
-JOIN public.happy_tenant_records t ON t.organization_id=r.organization_id
- AND t.workspace_id=r.workspace_id AND t.entity_type='TASK'
- AND t.record_id=(m.data->'taskIds'->>0)
-WHERE r.organization_id=:'org_a' AND r.workspace_id=:'workspace_a'
- AND r.entity_type='APPROVAL' AND r.record_id=:'mission_id' || ':1';
+  -v workspace_a="$workspace_a" -v mission_id="$mission_id" \
+  -v user_a="$user_a" -v user_b="$user_b" <<'SQL'
+SELECT e.requester_user_id::text || ':' || e.approver_user_id::text || ':'
+       || e.decision || ':' || (m.data->>'status') || ':' || (t.data->>'status')
+FROM private.mission_approval_events e
+JOIN public.happy_tenant_records m
+  ON m.organization_id=e.organization_id AND m.workspace_id=e.workspace_id
+ AND m.entity_type='MISSION' AND m.record_id=e.mission_id
+JOIN public.happy_tenant_records t
+  ON t.organization_id=m.organization_id AND t.workspace_id=m.workspace_id
+ AND t.entity_type='TASK' AND t.record_id=(m.data->'taskIds'->>0)
+WHERE e.organization_id=:'org_a' AND e.workspace_id=:'workspace_a'
+  AND e.mission_id=:'mission_id'
+  AND e.requester_user_id=:'user_a'::uuid
+  AND e.approver_user_id=:'user_b'::uuid
+  AND e.decision='APPROVED'
+  AND e.mission_version_before=1
+  AND e.mission_version_after=2;
 SQL
 )"
-[[ "$approval_evidence" == "$user_b:APPROVED:READY:PENDING" ]] || {
+[[ "$approval_evidence" == "$user_a:$user_b:APPROVED:READY:PENDING" ]] || {
   echo "Approval evidence/mission/task state mismatch: $approval_evidence" >&2
+  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v org_a="$org_a" -v workspace_a="$workspace_a" -v mission_id="$mission_id" <<'DIAGNOSTIC_SQL' >&2
+SELECT entity_type, record_id, user_id, version, data
+FROM public.happy_tenant_records
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND ((entity_type='MISSION' AND record_id=:'mission_id')
+    OR (entity_type='TASK' AND record_id IN (
+      SELECT jsonb_array_elements_text(data->'taskIds')
+      FROM public.happy_tenant_records
+      WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+        AND entity_type='MISSION' AND record_id=:'mission_id')));
+SELECT organization_id, workspace_id, mission_id, requester_user_id,
+       approver_user_id, decision, mission_version_before,
+       mission_version_after, occurred_at
+FROM private.mission_approval_events
+WHERE organization_id=:'org_a' AND workspace_id=:'workspace_a'
+  AND mission_id=:'mission_id';
+DIAGNOSTIC_SQL
   exit 1
 }
 echo "PASS: real JWT mission approvals enforce founder role, tenant-wide inbox, cross-tenant denial, atomic decision, actor evidence and stale-version replay denial."
@@ -404,7 +489,7 @@ if [[ "$decision_owner_audit" != "$expected_owner_audit" ]]; then
 fi
 
 request_payload="$(jq -cn --arg req "jwt-founder-request-\${run_suffix}" \
-  --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg task "$execution_task_id" --arg mission "$execution_mission_id" \
   --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-idem-\${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 request_status="$(curl -sS -o "$tmp_dir/founder-create.json" -w '%{http_code}' \
@@ -475,7 +560,7 @@ SQL
 
 # A still-valid JWT loses founder authority immediately after membership revocation.
 revoked_request_payload="$(jq -cn --arg req "jwt-founder-revoked-\${run_suffix}" \
-  --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg task "$execution_task_id" --arg mission "$execution_mission_id" \
   --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-revoked-idem-\${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 revoked_create_status="$(curl -sS -o "$tmp_dir/founder-revoked-create.json" -w '%{http_code}' \
