@@ -18,7 +18,7 @@ assert.ok(board.includes("taskId: task.id"));
 assert.ok(board.includes("action: task.action"));
 assert.ok(board.includes("targetReference: task.targetReference ?? null"));
 assert.ok(board.includes("capability,"));
-assert.ok(board.includes("input: parsed"));
+assert.ok(board.includes("input: task.executionInput"));
 assert.ok(board.includes('JSON.parse(input)'));
 assert.ok(board.includes('typeof parsed !== "object" || Array.isArray(parsed)'));
 assert.ok(board.includes('mission.status === "READY"'));
