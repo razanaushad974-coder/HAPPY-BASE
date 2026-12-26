@@ -74,6 +74,9 @@ export interface PlanStep {
   title: string;
   description: string;
   targetReference?: ResolvedReference;
+  /** Explicit immutable executor contract; never inferred from step prose. */
+  executionCapability?: ExecutionCapability;
+  executionInput?: Record<string, unknown>;
   dependencies: string[];
   requiresApproval: boolean;
   risk: PlanRisk;
