@@ -142,11 +142,11 @@ INSERT INTO public.happy_tenant_records(
   (:'org_id',:'workspace_id',:'user_id','MISSION',:'mission_id',
    jsonb_build_object('id',:'mission_id','status','READY','taskIds',jsonb_build_array(:'task_id'))),
   (:'org_id',:'workspace_id',:'user_id','TASK',:'task_id',
-   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING','action','test.ai','dependencyIds','[]'::jsonb)),
+   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING','action','test.ai','executionCapability','AI','executionInput',jsonb_build_object('prompt','safe test'),'dependencyIds','[]'::jsonb)),
   (:'org_id',:'workspace_id',:'user_id','MISSION',:'outbox_mission_id',
    jsonb_build_object('id',:'outbox_mission_id','status','READY','taskIds',jsonb_build_array(:'outbox_task_id'))),
   (:'org_id',:'workspace_id',:'user_id','TASK',:'outbox_task_id',
-   jsonb_build_object('id',:'outbox_task_id','missionId',:'outbox_mission_id','status','PENDING','action','test.ai','dependencyIds','[]'::jsonb));
+   jsonb_build_object('id',:'outbox_task_id','missionId',:'outbox_mission_id','status','PENDING','action','test.ai','executionCapability','AI','executionInput',jsonb_build_object('prompt','safe test'),'dependencyIds','[]'::jsonb));
 
 INSERT INTO private.execution_requests(
   request_id,task_id,mission_id,requester_user_id,executor_user_id,
