@@ -30,7 +30,7 @@ const integration = readFileSync(
   "scripts/security/postgres-execution-request-approval-integration.sh",
   "utf8",
 );
-assert.match(integration, /20261226100000_0034_execution_request_task_binding\\.sql/);
+assert.ok(integration.includes("20261226100000_0034_execution_request_task_binding.sql"));
 assert.match(integration, /req-action-mismatch/);
 assert.match(integration, /req-target-mismatch/);
 assert.match(integration, /execution request action differed from the persisted mission task/);
