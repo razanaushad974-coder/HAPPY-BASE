@@ -135,17 +135,18 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v mission_request_id="$mission_request_id" -v outbox_request_id="$outbox_request_id" \
   -v lease_id="$lease_id" -v outbox_lease_id="$outbox_lease_id" -v suffix="$suffix" \
   -v outbox_id="$outbox_id" -v owner_id="$owner_id" <<'SQL'
+SELECT set_config('request.jwt.claim.sub', :'user_id', false);
 INSERT INTO public.happy_tenant_records(
   organization_id,workspace_id,user_id,entity_type,record_id,data
 ) VALUES
   (:'org_id',:'workspace_id',:'user_id','MISSION',:'mission_id',
    jsonb_build_object('id',:'mission_id','status','READY','taskIds',jsonb_build_array(:'task_id'))),
   (:'org_id',:'workspace_id',:'user_id','TASK',:'task_id',
-   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING','dependencyIds','[]'::jsonb)),
+   jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING','action','test.ai','dependencyIds','[]'::jsonb)),
   (:'org_id',:'workspace_id',:'user_id','MISSION',:'outbox_mission_id',
    jsonb_build_object('id',:'outbox_mission_id','status','READY','taskIds',jsonb_build_array(:'outbox_task_id'))),
   (:'org_id',:'workspace_id',:'user_id','TASK',:'outbox_task_id',
-   jsonb_build_object('id',:'outbox_task_id','missionId',:'outbox_mission_id','status','PENDING','dependencyIds','[]'::jsonb));
+   jsonb_build_object('id',:'outbox_task_id','missionId',:'outbox_mission_id','status','PENDING','action','test.ai','dependencyIds','[]'::jsonb));
 
 INSERT INTO private.execution_requests(
   request_id,task_id,mission_id,requester_user_id,executor_user_id,
