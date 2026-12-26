@@ -17,7 +17,7 @@ assert.match(board, /requestStatus\?\.approvalStatus === "APPROVED"/);
 assert.match(board, /requestStatus\?\.capability === "FILE"/);
 assert.match(board, /createFileGrant/);
 assert.match(board, /Create approved FILE grant/);
-assert.match(board, /dispatch: NOT_DISPATCHED/);
+assert.match(board, /Dispatch: NOT_DISPATCHED/);
 assert.match(grantRoute, /createOrGetGrant\(requestId, ttlSeconds\)/);
 assert.match(grantRoute, /dispatch: "NOT_DISPATCHED"/);
 
