@@ -5,6 +5,10 @@ const migration = readFileSync(
   "supabase/migrations/20261226100000_0034_execution_request_task_binding.sql",
   "utf8",
 );
+const taskContractMigration = readFileSync(
+  "supabase/migrations/20261226120000_0036_execution_request_task_contract.sql",
+  "utf8",
+);
 const envelope = readFileSync(
   "supabase/drafts/20261121_authenticated_execution_envelope_candidate.sql",
   "utf8",
@@ -42,6 +46,14 @@ assert.match(migration, /revoke all on function public\.happy_guard_execution_re
 assert.ok(migration.includes("'public.happy_tenant_records','data','SELECT'"));
 assert.ok(migration.includes("has_function_privilege('authenticated'"));
 
+assert.ok(taskContractMigration.includes("v_task->>'executionCapability'"));
+assert.ok(taskContractMigration.includes("new.capability"));
+assert.ok(taskContractMigration.includes("EXECUTION_REQUEST_TASK_CAPABILITY_MISMATCH"));
+assert.ok(taskContractMigration.includes("v_task->'executionInput'"));
+assert.ok(taskContractMigration.includes("new.input"));
+assert.ok(taskContractMigration.includes("EXECUTION_REQUEST_TASK_INPUT_MISMATCH"));
+assert.ok(taskContractMigration.includes("happy_execution_request_create_rpc_owner"));
+
 assert.ok(envelope.includes("create role happy_execution_request_create_rpc_owner nologin noinherit nobypassrls"));
 assert.ok(envelope.includes("happy_execution_create_org_select"));
 assert.ok(envelope.includes("happy_execution_create_workspace_select"));
@@ -54,6 +66,7 @@ assert.equal((workerIntegration.match(/'action','test\.ai'/g) || []).length, 2);
 assert.ok(integration.includes("ALTER ROLE happy_execution_request_create_rpc_owner NOINHERIT NOBYPASSRLS"));
 assert.ok(integration.includes("happy_tenant_records_execution_create_select"));
 assert.ok(integration.includes("20261226100000_0034_execution_request_task_binding.sql"));
+assert.ok(integration.includes("20261226120000_0036_execution_request_task_contract.sql"));
 assert.ok(integration.includes("req-action-mismatch"));
 assert.ok(integration.includes("req-target-mismatch"));
 assert.ok(integration.includes("execution request action differed from the persisted mission task"));
