@@ -106,6 +106,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [executionRequestInboxMessage, setExecutionRequestInboxMessage] = useState("Verify founder access to load pending execution requests.");
   const [executionRequestReasons, setExecutionRequestReasons] = useState<Record<string, string>>({});
   const [executionRequestBusyId, setExecutionRequestBusyId] = useState("");
+  const executionRequestInboxRequestRef = useRef(0);
   const [fileGrantInboxMessage, setFileGrantInboxMessage] = useState("Verify founder access to load pending FILE grants.");
   const [fileGrantReasons, setFileGrantReasons] = useState<Record<string, string>>({});
   const [fileGrantBusyId, setFileGrantBusyId] = useState("");
@@ -194,10 +195,12 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   }, []);
 
   const refreshExecutionRequestInbox = useCallback(async (organization: string, workspace: string) => {
+    const requestVersion = ++executionRequestInboxRequestRef.current;
     try {
       const query = new URLSearchParams({ organizationId: organization, workspaceId: workspace });
       const response = await fetch(`/api/execution/requests/pending?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
       const payload = await response.json() as { status?: string; requests?: PendingExecutionRequest[] };
+      if (requestVersion !== executionRequestInboxRequestRef.current) return;
       if (!response.ok || payload.status !== "READY" || !Array.isArray(payload.requests)) {
         setExecutionRequestInbox(null);
         setExecutionRequestInboxMessage(payload.status === "EXECUTION_REQUEST_INBOX_NOT_DEPLOYED"
@@ -208,6 +211,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       setExecutionRequestInbox(payload.requests);
       setExecutionRequestInboxMessage(`${payload.requests.length} pending execution request(s) in this founder workspace.`);
     } catch {
+      if (requestVersion !== executionRequestInboxRequestRef.current) return;
       setExecutionRequestInbox(null);
       setExecutionRequestInboxMessage("Could not reach the authenticated execution-request inbox.");
     }
@@ -509,6 +513,10 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSnapshot(null);
+    executionRequestInboxRequestRef.current += 1;
+    setExecutionRequestInbox(null);
+    setExecutionRequestReasons({});
+    setExecutionRequestBusyId("");
     invalidateApprovalInbox();
     invalidateFileGrantInbox();
     setRecoveryByMission({});
