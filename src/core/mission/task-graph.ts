@@ -66,7 +66,7 @@ export class TaskGraphEngine {
       ) {
         errors.push(`Task ${task.id || "<unknown>"} has invalid retry counters.`);
       }
-      if (typeof task.requiresApproval !== "boolean" ||
+      if ((task.executionCapability === undefined) !== (task.executionInput === undefined)) {\n        errors.push(`Task ${task.id || "<unknown>"} must define both execution capability and input, or neither.`);\n      }\n      if (task.executionCapability !== undefined &&\n          !["CODE","FILE","API","BROWSER","SHELL","DATABASE","AI","DEPLOYMENT","PUBLISH","AUTOMATION"].includes(task.executionCapability)) {\n        errors.push(`Task ${task.id || "<unknown>"} has an unsupported execution capability.`);\n      }\n      if (task.executionInput !== undefined &&\n          (task.executionInput === null || typeof task.executionInput !== "object" || Array.isArray(task.executionInput))) {\n        errors.push(`Task ${task.id || "<unknown>"} execution input must be a JSON object.`);\n      }\n      if (typeof task.requiresApproval !== "boolean" ||
           typeof task.verificationRequired !== "boolean") {
         errors.push(`Task ${task.id || "<unknown>"} has invalid security flags.`);
       } else if (approvalRequiredActions.has(task.action) && !task.requiresApproval) {
