@@ -62,9 +62,24 @@ export default function WorkspaceCommandCenter({
   const [error, setError] = useState(false);
 
   const activeContextKey = `${activeMissionId ?? ""}:${activeTaskId ?? ""}`;
+  const requestVersionRef = useRef(0);
+  const previousTenantKey = useRef(tenantKey);
+  useEffect(() => {
+    if (previousTenantKey.current === tenantKey) return;
+    previousTenantKey.current = tenantKey;
+    requestVersionRef.current += 1;
+    setLoading(false);
+    setPlanResult(null);
+    setPlanTenantKey(null);
+    setPlanActiveContextKey(null);
+    setMessage("Verified workspace changed. The previous command result was discarded; run the command again in this workspace.");
+  }, [tenantKey]);
+
   const previousActiveContextKey = useRef(activeContextKey);
   useEffect(() => {
     if (previousActiveContextKey.current === activeContextKey) return;
+    requestVersionRef.current += 1;
+    setLoading(false);
     previousActiveContextKey.current = activeContextKey;
     setPlanResult(null);
     setPlanTenantKey(null);
@@ -75,6 +90,7 @@ export default function WorkspaceCommandCenter({
   async function understand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tenant || !command.trim() || loading) return;
+    const requestVersion = ++requestVersionRef.current;
     setLoading(true);
     setError(false);
     setPlanResult(null);
@@ -96,6 +112,7 @@ export default function WorkspaceCommandCenter({
         }),
       });
       const payload = await response.json() as CommandResponse & { status: string };
+      if (requestVersion !== requestVersionRef.current) return;
       if (!response.ok) throw new Error(payload.status || "COMMAND_PLANNING_FAILED");
       setPlanResult(payload);
       setPlanTenantKey(tenantKey);
@@ -104,15 +121,18 @@ export default function WorkspaceCommandCenter({
         ? "HAPPY needs one reference clarified before it can create a mission."
         : `Plan prepared for review. ${payload.context.memoriesUsed} relevant durable memories were considered.`);
     } catch (cause) {
-      setError(true);
-      setMessage(cause instanceof Error ? cause.message : "Could not understand this command.");
+      if (requestVersion === requestVersionRef.current) {
+        setError(true);
+        setMessage(cause instanceof Error ? cause.message : "Could not understand this command.");
+      }
     } finally {
-      setLoading(false);
+      if (requestVersion === requestVersionRef.current) setLoading(false);
     }
   }
 
   async function createMission() {
     if (!tenant || !planResult || planTenantKey !== tenantKey || planActiveContextKey !== activeContextKey || planResult.requiresClarification || loading) return;
+    const requestVersion = ++requestVersionRef.current;
     setLoading(true);
     setError(false);
     setMessage("Saving the reviewed plan as a durable mission…");
@@ -133,6 +153,7 @@ export default function WorkspaceCommandCenter({
         mission?: { id: string; status: string };
         approvalRequired?: boolean;
       };
+      if (requestVersion !== requestVersionRef.current) return;
       if (!response.ok) throw new Error(payload.status || "MISSION_CREATE_FAILED");
       setMessage(payload.approvalRequired
         ? `Mission ${payload.mission?.id ?? ""} saved and is waiting for authorized approval. No task was executed.`
@@ -143,10 +164,12 @@ export default function WorkspaceCommandCenter({
       setCommand("");
       onMissionCreated();
     } catch (cause) {
-      setError(true);
-      setMessage(cause instanceof Error ? cause.message : "Could not save this mission.");
+      if (requestVersion === requestVersionRef.current) {
+        setError(true);
+        setMessage(cause instanceof Error ? cause.message : "Could not save this mission.");
+      }
     } finally {
-      setLoading(false);
+      if (requestVersion === requestVersionRef.current) setLoading(false);
     }
   }
 
