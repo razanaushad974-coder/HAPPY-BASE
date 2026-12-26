@@ -85,6 +85,11 @@ jobs:
           sed -i '/^\[local_smtp\]/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
           grep -A2 '^\[local_smtp\]' supabase/config.toml
 
+      - name: Select an isolated database port for the hosted runner
+        run: |
+          sed -i '/^\[db\]/,/^\[/ s/^port = 54322$/port = 55432/' supabase/config.toml
+          grep -A3 '^\[db\]' supabase/config.toml
+
       - name: Start isolated local Supabase stack (omit non-test services)
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,analytics,realtime
 
