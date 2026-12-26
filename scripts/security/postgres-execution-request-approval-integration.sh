@@ -34,7 +34,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authentic
 # Exercise the task-binding trigger under the canonical NOLOGIN/NOBYPASSRLS owner
 # and the same-principal active-tenant SELECT policy used by migration 0012.
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<'SQL'
-ALTER ROLE happy_execution_request_create_rpc_owner NOBYPASSRLS;
+ALTER ROLE happy_execution_request_create_rpc_owner NOINHERIT NOBYPASSRLS;
 GRANT EXECUTE ON FUNCTION public.happy_has_active_tenant_scope(uuid,uuid)
   TO happy_execution_request_create_rpc_owner;
 DROP POLICY IF EXISTS happy_tenant_records_execution_create_select
