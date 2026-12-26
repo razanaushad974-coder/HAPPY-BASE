@@ -111,8 +111,8 @@ begin
        'public.happy_guard_execution_request_task_binding()','EXECUTE') then
     raise exception 'Execution request task-binding guard is exposed to API roles';
   end if;
-  if not has_table_privilege('happy_execution_request_create_rpc_owner',
-       'public.happy_tenant_records','SELECT')
+  if not has_column_privilege('happy_execution_request_create_rpc_owner',
+       'public.happy_tenant_records','data','SELECT')
      or not exists (
        select 1 from pg_catalog.pg_policies
         where schemaname = 'public'
