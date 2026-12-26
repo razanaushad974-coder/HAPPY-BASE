@@ -24,7 +24,7 @@ assert.ok(board.includes('typeof parsed !== "object" || Array.isArray(parsed)'))
 assert.ok(board.includes('mission.status === "READY"'));
 assert.ok(board.includes('task.status === "READY" || task.status === "PENDING"'));
 assert.ok(board.includes('task.dependencyIds.every((dependencyId) => graph.tasks.some((candidate) => candidate.id === dependencyId && candidate.status === "COMPLETED"))'));
-assert.ok(board.includes("Dispatch:"));
+assert.ok(board.includes('payload.dispatch !== "NOT_DISPATCHED"'));
 assert.ok(route.includes('dispatch: "NOT_DISPATCHED"'));
 assert.ok(route.includes("canonicalJson(persisted.input) !== canonicalJson(input)"));
 assert.ok(route.includes("persisted.action !== action"));
