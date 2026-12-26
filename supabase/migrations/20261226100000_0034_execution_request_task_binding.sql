@@ -85,7 +85,16 @@ revoke all on function public.happy_guard_execution_request_task_binding()
 do $assert$
 declare
   v_owner name;
+  v_role pg_catalog.pg_roles%rowtype;
 begin
+  select * into v_role from pg_catalog.pg_roles
+   where rolname = 'happy_execution_request_create_rpc_owner';
+  if not found or v_role.rolcanlogin or v_role.rolbypassrls or v_role.rolsuper
+     or v_role.rolcreatedb or v_role.rolcreaterole or v_role.rolinherit
+     or v_role.rolreplication then
+    raise exception 'Execution request task-binding owner must be NOLOGIN/NOBYPASSRLS';
+  end if;
+
   select pg_catalog.pg_get_userbyid(proowner)
     into v_owner
     from pg_catalog.pg_proc
@@ -103,8 +112,14 @@ begin
     raise exception 'Execution request task-binding guard is exposed to API roles';
   end if;
   if not has_table_privilege('happy_execution_request_create_rpc_owner',
-       'public.happy_tenant_records','SELECT') then
-    raise exception 'Execution request task-binding owner lacks scoped snapshot read';
+       'public.happy_tenant_records','SELECT')
+     or not exists (
+       select 1 from pg_catalog.pg_policies
+        where schemaname = 'public'
+          and tablename = 'happy_tenant_records'
+          and policyname = 'happy_tenant_records_execution_create_select'
+     ) then
+    raise exception 'Execution request task-binding owner lacks scoped snapshot read policy';
   end if;
 end
 $assert$;
