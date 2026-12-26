@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import type { AsyncTenantPersistenceAdapter } from "../persistence/async-tenant-repository";
-import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity, schedulerScanReachedCapacity, rotateSchedulerCandidates } from "./orchestrator";
+import { MissionOrchestrator, assertSchedulerTenantSnapshotIntegrity, schedulerScanReachedCapacity, rotateSchedulerCandidates, isEligibleAiSchedulerTask } from "./orchestrator";
 import type { IdempotentDispatchProvider } from "./durable-dispatch-worker-contract";
 
 async function main(): Promise<void> {
@@ -15,6 +15,10 @@ async function main(): Promise<void> {
   assert.equal(new Set(rotatedCandidates).size, 3, "candidate rotation must not duplicate a task");
   assert.deepEqual(rotatedCandidates, rotateSchedulerCandidates(candidateIds, "worker-instance-42", 3), "candidate rotation must be stable for one worker iteration");
   assert.throws(() => rotateSchedulerCandidates(candidateIds, "", 3), /INVALID_SCHEDULER_CANDIDATE_ROTATION/);
+
+  assert.equal(isEligibleAiSchedulerTask({ executionCapability: "AI" } as never), true);
+  assert.equal(isEligibleAiSchedulerTask({ executionCapability: "FILE" } as never), false);
+  assert.equal(isEligibleAiSchedulerTask({} as never), false);
 
   const tenantScope = { organizationId: "org-1", workspaceId: "workspace-1", userId: "user-1" };
   const mission = {
