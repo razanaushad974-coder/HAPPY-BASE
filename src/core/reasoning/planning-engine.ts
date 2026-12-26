@@ -43,7 +43,7 @@ export class PlanningEngine {
       if (stepRequiresApproval(step) && !step.requiresApproval) {
         errors.push(`Step ${step.id} (${step.action}/${step.risk}) must require approval.`);
       }
-      if (step.action === "VERIFY" && !step.verificationRequired) {
+      if ((step.executionCapability === undefined) !== (step.executionInput === undefined)) {\n        errors.push(`Step ${step.id} must define both execution capability and input, or neither.`);\n      }\n      if (step.executionCapability !== undefined &&\n          !["CODE","FILE","API","BROWSER","SHELL","DATABASE","AI","DEPLOYMENT","PUBLISH","AUTOMATION"].includes(step.executionCapability)) {\n        errors.push(`Step ${step.id} has an unsupported execution capability.`);\n      }\n      if (step.executionInput !== undefined &&\n          (step.executionInput === null || typeof step.executionInput !== "object" || Array.isArray(step.executionInput))) {\n        errors.push(`Step ${step.id} execution input must be a JSON object.`);\n      }\n      if (step.action === "VERIFY" && !step.verificationRequired) {
         errors.push(`Verification step ${step.id} must require verification.`);
       }
 
