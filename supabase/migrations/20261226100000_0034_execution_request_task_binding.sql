@@ -68,6 +68,21 @@ $task_binding$;
 
 -- Execute the guard under the same isolated NOLOGIN/NOBYPASSRLS owner that
 -- already has tenant-scoped read-only access to mission/task snapshots.
+
+-- NOBYPASSRLS guard owner can inspect only the caller's own active tenant
+-- snapshots. Install this policy as part of the canonical migration, not only
+-- in disposable test setup.
+grant execute on function public.happy_has_active_tenant_scope(uuid,uuid)
+  to happy_execution_request_create_rpc_owner;
+drop policy if exists happy_tenant_records_execution_create_select
+  on public.happy_tenant_records;
+create policy happy_tenant_records_execution_create_select
+  on public.happy_tenant_records
+  for select to happy_execution_request_create_rpc_owner
+  using (
+    user_id = auth.uid()
+    and public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  );
 grant create on schema public to happy_execution_request_create_rpc_owner;
 alter function public.happy_guard_execution_request_task_binding()
   owner to happy_execution_request_create_rpc_owner;
