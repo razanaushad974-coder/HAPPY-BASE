@@ -46,6 +46,8 @@ assert(/create role happy_execution_request_create_rpc_owner nologin noinherit n
   /create role happy_execution_request_decision_rpc_owner nologin nobypassrls/i.test(sql) &&
   /create policy happy_execution_create_org_select/i.test(sql) &&
   /create policy happy_execution_create_workspace_member_select/i.test(sql) &&
+  /create policy happy_execution_create_request_select/i.test(sql) &&
+  /create policy happy_execution_create_request_insert/i.test(sql) &&
   /create policy happy_execution_decision_request_update/i.test(sql) &&
   /happy_is_active_founder_approval_scope/i.test(sql),
   "Request creation uses its isolated owner; founder decision is NOLOGIN NOBYPASSRLS and RLS-scoped.");
