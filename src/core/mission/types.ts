@@ -73,6 +73,9 @@ export interface MissionTask {
   title: string;
   description: string;
   targetReference?: ResolvedReference;
+  /** Immutable executor contract authored during planning; absent means not executable. */
+  executionCapability?: ExecutionCapability;
+  executionInput?: Record<string, unknown>;
   status: TaskStatus;
   dependencyIds: string[];
   dependentTaskIds: string[];
