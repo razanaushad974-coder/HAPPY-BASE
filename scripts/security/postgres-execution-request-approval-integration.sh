@@ -265,7 +265,7 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
       jsonb_build_object('id','mission-action-mismatch','status','READY','taskIds',jsonb_build_array('task-action-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-action-mismatch',1,
       jsonb_build_object('id','task-action-mismatch','missionId','mission-action-mismatch','status','READY','action','RESEARCH',
-        'executionCapability','FILE','executionInput','{"path":"README.md"}'::jsonb))
+        'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md')))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   BEGIN;
@@ -289,7 +289,7 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
       jsonb_build_object('id','mission-target-mismatch','status','READY','taskIds',jsonb_build_array('task-target-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-target-mismatch',1,
       jsonb_build_object('id','task-target-mismatch','missionId','mission-target-mismatch','status','READY',
-        'action','READ','executionCapability','FILE','executionInput','{"path":"README.md"}'::jsonb,
+        'action','READ','executionCapability','FILE','executionInput',jsonb_build_object('path','README.md'),
         'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
           'entityId','file-expected','confidence','HIGH','source','ACTIVE_CONTEXT')))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
@@ -317,7 +317,7 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
       jsonb_build_object('id','mission-capability-mismatch','status','READY','taskIds',jsonb_build_array('task-capability-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-capability-mismatch',1,
       jsonb_build_object('id','task-capability-mismatch','missionId','mission-capability-mismatch','status','READY',
-        'action','READ','executionCapability','DATABASE','executionInput','{"path":"README.md"}'::jsonb))
+        'action','READ','executionCapability','DATABASE','executionInput',jsonb_build_object('path','README.md')))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   BEGIN;
@@ -341,7 +341,7 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
       jsonb_build_object('id','mission-input-mismatch','status','READY','taskIds',jsonb_build_array('task-input-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-input-mismatch',1,
       jsonb_build_object('id','task-input-mismatch','missionId','mission-input-mismatch','status','READY',
-        'action','READ','executionCapability','FILE','executionInput','{"path":"safe.txt"}'::jsonb))
+        'action','READ','executionCapability','FILE','executionInput',jsonb_build_object('path','safe.txt')))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   BEGIN;
