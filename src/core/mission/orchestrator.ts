@@ -580,6 +580,8 @@ export class MissionOrchestrator {
         title: step.title,
         description: step.description,
         targetReference: step.targetReference,
+        executionCapability: step.executionCapability,
+        executionInput: step.executionInput,
         status: "PENDING",
         dependencyIds: hasDeclaredDependencies
           ? step.dependencies.map((dependencyId) => {
