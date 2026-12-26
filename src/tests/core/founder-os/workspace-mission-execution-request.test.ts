@@ -6,6 +6,11 @@ const route = readFileSync("src/app/api/execution/requests/route.ts", "utf8");
 
 assert.ok(board.includes('fetch("/api/execution/requests"'));
 assert.ok(board.includes('"Idempotency-Key"'));
+assert.ok(board.includes("useRef<{ fingerprint: string; key: string } | null>(null)"));
+assert.ok(board.includes("idempotencyRef.current.fingerprint !== serializedBody"));
+assert.ok(board.includes("key: \"workspace-task:\" + crypto.randomUUID()"));
+assert.ok(board.includes('"Idempotency-Key": idempotencyRef.current.key'));
+assert.ok(board.includes("body: serializedBody"));
 assert.ok(board.includes("missionId,"));
 assert.ok(board.includes("taskId: task.id"));
 assert.ok(board.includes("action: task.action"));
