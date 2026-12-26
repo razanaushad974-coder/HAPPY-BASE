@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import WorkspaceMissionApprovals from "./workspace-mission-approvals";
 
 type VerifiedTenant = {
@@ -45,6 +45,8 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
   const [error, setError] = useState(false);
+  // Reuse the key for identical retries after ambiguous network outcomes.
+  const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   async function requestApproval() {
     if (busy) return;
@@ -61,6 +63,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       setMessage("Input must be a JSON object.");
       return;
     }
+    const requestBody = { organizationId: tenant.organizationId, workspaceId: tenant.workspaceId, missionId, taskId: task.id, action: task.action, capability, input: parsed, targetReference: task.targetReference ?? null };
+    const serializedBody = JSON.stringify(requestBody);
+    if (!idempotencyRef.current || idempotencyRef.current.fingerprint !== serializedBody) {
+      idempotencyRef.current = { fingerprint: serializedBody, key: "workspace-task:" + crypto.randomUUID() };
+    }
     setBusy(true);
     setError(false);
     try {
@@ -70,18 +77,9 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": `workspace-task:${crypto.randomUUID()}`,
+          "Idempotency-Key": idempotencyRef.current.key,
         },
-        body: JSON.stringify({
-          organizationId: tenant.organizationId,
-          workspaceId: tenant.workspaceId,
-          missionId,
-          taskId: task.id,
-          action: task.action,
-          capability,
-          input: parsed,
-          targetReference: task.targetReference ?? null,
-        }),
+        body: serializedBody,
       });
       const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
       if (!response.ok) throw new Error(payload.status || "EXECUTION_REQUEST_FAILED");
