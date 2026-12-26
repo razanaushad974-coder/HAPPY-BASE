@@ -385,7 +385,7 @@ export async function POST(request: NextRequest) {
       mission: snapshot.mission,
       graph: snapshot.graph,
       approvalRequired: requiresApproval,
-      approvalWorkflow: requiresApproval ? "NOT_YET_CONNECTED_FAIL_CLOSED" : "NOT_REQUIRED",
+      approvalWorkflow: requiresApproval ? "FOUNDER_DECISION_REQUIRED" : "NOT_REQUIRED",
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
