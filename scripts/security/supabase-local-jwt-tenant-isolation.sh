@@ -313,6 +313,8 @@ SQL
 
 mission_id="jwt-member-mission-${run_suffix}"
 task_id="jwt-member-task-${run_suffix}"
+execution_mission_id="jwt-execution-mission-${run_suffix}"
+execution_task_id="jwt-execution-task-${run_suffix}"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -v user_a="$user_a" -v org_a="$org_a" -v workspace_a="$workspace_a" \
   -v mission_id="$mission_id" -v task_id="$task_id" <<'SQL'
@@ -328,6 +330,20 @@ VALUES
    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING',
      'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md'),
      'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb));
+SQL
+# A separate READY mission/task pair backs the execution-request RPC tests.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v user_a="$user_a" -v org_a="$org_a" -v workspace_a="$workspace_a" \
+  -v mission_id="$execution_mission_id" -v task_id="$execution_task_id" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org_a',:'workspace_a',:'user_a','MISSION',:'mission_id',1,
+    jsonb_build_object('id',:'mission_id','goal','Execution request fixture','status','READY',
+      'taskIds',jsonb_build_array(:'task_id'))),
+  (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
+    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','READY','action','READ',
+      'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md')));
 SQL
 list_payload="$scope_a"
 # User C remains a distinct active MEMBER throughout the founder approval
@@ -473,7 +489,7 @@ if [[ "$decision_owner_audit" != "$expected_owner_audit" ]]; then
 fi
 
 request_payload="$(jq -cn --arg req "jwt-founder-request-\${run_suffix}" \
-  --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg task "$execution_task_id" --arg mission "$execution_mission_id" \
   --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-idem-\${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 request_status="$(curl -sS -o "$tmp_dir/founder-create.json" -w '%{http_code}' \
@@ -544,7 +560,7 @@ SQL
 
 # A still-valid JWT loses founder authority immediately after membership revocation.
 revoked_request_payload="$(jq -cn --arg req "jwt-founder-revoked-\${run_suffix}" \
-  --arg task "jwt-founder-task" --arg mission "jwt-founder-mission" \
+  --arg task "$execution_task_id" --arg mission "$execution_mission_id" \
   --arg org "$org_a" --arg ws "$workspace_a" --arg idem "jwt-founder-revoked-idem-\${run_suffix}" \
   '{p_request_id:$req,p_task_id:$task,p_mission_id:$mission,p_organization_id:$org,p_workspace_id:$ws,p_capability:"FILE",p_action:"READ",p_input:{path:"README.md"},p_target_reference:null,p_idempotency_key:$idem}')"
 revoked_create_status="$(curl -sS -o "$tmp_dir/founder-revoked-create.json" -w '%{http_code}' \
