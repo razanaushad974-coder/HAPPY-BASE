@@ -11,6 +11,8 @@ assert.ok(board.includes("idempotencyRef.current.fingerprint !== serializedBody"
 assert.ok(board.includes("key: \"workspace-task:\" + crypto.randomUUID()"));
 assert.ok(board.includes('"Idempotency-Key": idempotencyRef.current.key'));
 assert.ok(board.includes("body: serializedBody"));
+assert.ok(board.includes("idempotencyRef.current = null"));
+assert.ok(board.includes("EXECUTION_REQUEST_RESPONSE_UNVERIFIED"));
 assert.ok(board.includes("missionId,"));
 assert.ok(board.includes("taskId: task.id"));
 assert.ok(board.includes("action: task.action"));
