@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const board = readFileSync("src/app/workspace/workspace-mission-board.tsx", "utf8");
+const route = readFileSync("src/app/api/execution/requests/route.ts", "utf8");
+
+assert.ok(board.includes('fetch("/api/execution/requests"'));
+assert.ok(board.includes('"Idempotency-Key"'));
+assert.ok(board.includes("missionId,"));
+assert.ok(board.includes("taskId: task.id"));
+assert.ok(board.includes("action: task.action"));
+assert.ok(board.includes("targetReference: task.targetReference ?? null"));
+assert.ok(board.includes("capability,"));
+assert.ok(board.includes("input: parsed"));
+assert.ok(board.includes('JSON.parse(input)'));
+assert.ok(board.includes('typeof parsed !== "object" || Array.isArray(parsed)'));
+assert.ok(board.includes('mission.status === "READY" && task.status === "READY"'));
+assert.ok(board.includes("Dispatch:"));
+assert.ok(route.includes('dispatch: "NOT_DISPATCHED"'));
+assert.ok(route.includes("canonicalJson(persisted.input) !== canonicalJson(input)"));
+assert.ok(route.includes("persisted.action !== action"));
+
+console.log("Workspace mission-to-execution-request contract: PASS");
