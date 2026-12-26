@@ -31,6 +31,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authentic
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261119_async_tenant_persistence_schema_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_request_rpc_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_envelope_candidate.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226100000_0034_execution_request_task_binding.sql
 
 ORG='00000000-0000-4000-8000-000000000001'
 WS='00000000-0000-4000-8000-000000000011'
@@ -72,7 +73,7 @@ create_request() {
       ('$ORG','$WS','$user','MISSION','$mission',1,
         jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
       ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY'))
+        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','$action'))
     ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
   psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
     BEGIN;
@@ -97,7 +98,9 @@ create_file_mutation_request() {
       ('$ORG','$WS','$user','MISSION','$mission',1,
         jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
       ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY'))
+        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','MODIFY',
+          'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+            'entityId','file-$request','confidence','HIGH','source','ACTIVE_CONTEXT')))
     ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
   psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
     BEGIN;
@@ -217,6 +220,56 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   );
   COMMIT;" >/dev/null 2>&1; then
   echo "FAIL: execution request accepted task linked to a different mission" >&2
+  exit 1
+fi
+
+# An immutable execution request cannot claim an action different from the persisted task.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-action-mismatch',1,
+      jsonb_build_object('id','mission-action-mismatch','status','READY','taskIds',jsonb_build_array('task-action-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-action-mismatch',1,
+      jsonb_build_object('id','task-action-mismatch','missionId','mission-action-mismatch','status','READY','action','RESEARCH'))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-action-mismatch','task-action-mismatch','mission-action-mismatch','$ORG','$WS',
+    'FILE','DELETE','{\"path\":\"README.md\"}'::jsonb,NULL,'idem-action-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request action differed from the persisted mission task" >&2
+  exit 1
+fi
+
+# A request cannot substitute a different file target from the persisted task.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-target-mismatch',1,
+      jsonb_build_object('id','mission-target-mismatch','status','READY','taskIds',jsonb_build_array('task-target-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-target-mismatch',1,
+      jsonb_build_object('id','task-target-mismatch','missionId','mission-target-mismatch','status','READY',
+        'action','READ','targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+          'entityId','file-expected','confidence','HIGH','source','ACTIVE_CONTEXT')))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-target-mismatch','task-target-mismatch','mission-target-mismatch','$ORG','$WS',
+    'FILE','READ','{\"path\":\"README.md\"}'::jsonb,
+    '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-attacker-choice\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
+    'idem-target-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request target differed from the persisted mission task" >&2
   exit 1
 fi
 
