@@ -226,7 +226,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     setExecutionRequestBusyId(item.requestId);
     setExecutionRequestInboxMessage(`${decision === "APPROVED" ? "Approving" : "Rejecting"} execution request through the authenticated database workflow…`);
     try {
-      const response = await fetch(`/api/execution/requests/${encodeURIComponent(item.requestId)}/decision`, {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(item.requestId)}`, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, reason }),
       });
