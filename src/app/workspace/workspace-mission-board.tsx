@@ -46,7 +46,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
   const [error, setError] = useState(false);
   const [requestId, setRequestId] = useState("");
-  const [requestStatus, setRequestStatus] = useState<{ approvalStatus: string; executionStatus: string } | null>(null);
+  const [requestStatus, setRequestStatus] = useState<{ capability: string; approvalStatus: string; executionStatus: string } | null>(null);
   const [grantMessage, setGrantMessage] = useState("");
   const [grantBusy, setGrantBusy] = useState(false);
   // Reuse the key for identical retries after ambiguous network outcomes.
@@ -60,13 +60,14 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       });
       const payload = await response.json() as {
         status?: string;
-        request?: { approvalStatus: string; executionStatus: string };
+        request?: { capability: string; approvalStatus: string; executionStatus: string };
       };
       if (!response.ok || payload.status !== "READY" || !payload.request) {
         setMessage(payload.status ?? "Could not verify request status as its executor.");
         return;
       }
       setRequestStatus({
+        capability: payload.request.capability,
         approvalStatus: payload.request.approvalStatus,
         executionStatus: payload.request.executionStatus,
       });
@@ -77,7 +78,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   }
 
   async function createFileGrant() {
-    if (!requestId || capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
+    if (!requestId || requestStatus?.capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
         requestStatus.executionStatus !== "READY" || grantBusy) return;
     setGrantBusy(true);
     setGrantMessage("Creating the executor-bound FILE grant…");
@@ -135,7 +136,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
       if (!response.ok) throw new Error(payload.status || "EXECUTION_REQUEST_FAILED");
       setRequestId(payload.requestId ?? "");
-      setRequestStatus(payload.approvalStatus ? { approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
+      setRequestStatus(payload.approvalStatus ? { capability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
       setGrantMessage("");
       setMessage(`Request ${payload.requestId ?? "saved"}: ${payload.status ?? "RECORDED"} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: ${payload.dispatch ?? "NOT_DISPATCHED"}.`);
     } catch (cause) {
@@ -169,7 +170,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void refreshRequestStatus()} disabled={busy}
               className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-200 disabled:opacity-40">Refresh approval status</button>
-            {capability === "FILE" && requestStatus?.approvalStatus === "APPROVED" && requestStatus.executionStatus === "READY" ? (
+            {requestStatus?.capability === "FILE" && requestStatus?.approvalStatus === "APPROVED" && requestStatus.executionStatus === "READY" ? (
               <button type="button" onClick={() => void createFileGrant()} disabled={grantBusy}
                 className="rounded-lg border border-amber-200/20 bg-amber-300/[0.08] px-3 py-2 text-[10px] font-semibold text-amber-100 disabled:opacity-40">
                 {grantBusy ? "Creating grant…" : "Create approved FILE grant"}
