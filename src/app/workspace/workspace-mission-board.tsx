@@ -135,7 +135,12 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       });
       const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
       if (!response.ok) throw new Error(payload.status || "EXECUTION_REQUEST_FAILED");
-      setRequestId(payload.requestId ?? "");
+      if (!payload.requestId || !["WAITING_APPROVAL", "READY", "CANCELLED"].includes(payload.status ?? "") || payload.dispatch !== "NOT_DISPATCHED") {
+        throw new Error("EXECUTION_REQUEST_RESPONSE_UNVERIFIED");
+      }
+      // A confirmed save ends this idempotency window; the next intentional submission gets a fresh key.
+      idempotencyRef.current = null;
+      setRequestId(payload.requestId);
       setRequestStatus(payload.approvalStatus ? { capability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
       setGrantMessage("");
       setMessage(`Request ${payload.requestId ?? "saved"}: ${payload.status ?? "RECORDED"} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: ${payload.dispatch ?? "NOT_DISPATCHED"}.`);
