@@ -31,6 +31,22 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authentic
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261119_async_tenant_persistence_schema_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_request_rpc_candidate.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/drafts/20261121_authenticated_execution_envelope_candidate.sql
+# Exercise the task-binding trigger under the canonical NOLOGIN/NOBYPASSRLS owner
+# and the same-principal active-tenant SELECT policy used by migration 0012.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<'SQL'
+ALTER ROLE happy_execution_request_create_rpc_owner NOBYPASSRLS;
+GRANT EXECUTE ON FUNCTION public.happy_has_active_tenant_scope(uuid,uuid)
+  TO happy_execution_request_create_rpc_owner;
+DROP POLICY IF EXISTS happy_tenant_records_execution_create_select
+  ON public.happy_tenant_records;
+CREATE POLICY happy_tenant_records_execution_create_select
+  ON public.happy_tenant_records
+  FOR SELECT TO happy_execution_request_create_rpc_owner
+  USING (
+    user_id = auth.uid()
+    AND public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  );
+SQL
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226100000_0034_execution_request_task_binding.sql
 
 ORG='00000000-0000-4000-8000-000000000001'
