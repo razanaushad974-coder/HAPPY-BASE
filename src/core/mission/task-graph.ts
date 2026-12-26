@@ -15,6 +15,9 @@ export class TaskGraphEngine {
         errors: ["Task graph must be an array of valid task records."],
       };
     }
+    if (tasks.length === 0) {
+      return { valid: false, errors: ["Task graph must contain at least one task."] };
+    }
     const ids = new Set<string>();
 
     const allowedActions = new Set([
@@ -73,8 +76,15 @@ export class TaskGraphEngine {
       }
       if (!Array.isArray(task.dependencyIds)) {
         errors.push(`Task ${task.id || "<unknown>"} has invalid dependencies.`);
-      } else if (typeof task.id === "string" && task.id.trim()) {
-        ids.add(task.id);
+      } else {
+        if (task.dependencyIds.some((dependencyId) =>
+          typeof dependencyId !== "string" || dependencyId.trim().length === 0
+        )) {
+          errors.push(`Task ${task.id || "<unknown>"} has a non-string or empty dependency ID.`);
+        }
+        if (typeof task.id === "string" && task.id.trim()) {
+          ids.add(task.id);
+        }
       }
     }
 
@@ -89,6 +99,9 @@ export class TaskGraphEngine {
       }
       const dependencyIds = new Set<string>();
       for (const dependencyId of task.dependencyIds) {
+        if (typeof dependencyId !== "string" || dependencyId.trim().length === 0) {
+          continue;
+        }
         if (dependencyIds.has(dependencyId)) {
           errors.push(
             `Task ${task.id} contains duplicate dependency ${dependencyId}.`,
@@ -113,7 +126,12 @@ export class TaskGraphEngine {
     // Malformed dependency payloads are already reported above; avoid
     // traversing them while producing the validation result.
     const cycleDetected =
-      tasks.every((task) => Array.isArray(task.dependencyIds)) &&
+      tasks.every((task) =>
+        Array.isArray(task.dependencyIds) &&
+        task.dependencyIds.every((dependencyId) =>
+          typeof dependencyId === "string" && dependencyId.trim().length > 0
+        )
+      ) &&
       this.hasCycle(tasks);
 
     if (cycleDetected) {
