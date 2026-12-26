@@ -45,8 +45,59 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
   const [error, setError] = useState(false);
+  const [requestId, setRequestId] = useState("");
+  const [requestStatus, setRequestStatus] = useState<{ approvalStatus: string; executionStatus: string } | null>(null);
+  const [grantMessage, setGrantMessage] = useState("");
+  const [grantBusy, setGrantBusy] = useState(false);
   // Reuse the key for identical retries after ambiguous network outcomes.
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  async function refreshRequestStatus() {
+    if (!requestId) return;
+    try {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}`, {
+        credentials: "same-origin", cache: "no-store",
+      });
+      const payload = await response.json() as {
+        status?: string;
+        request?: { approvalStatus: string; executionStatus: string };
+      };
+      if (!response.ok || payload.status !== "READY" || !payload.request) {
+        setMessage(payload.status ?? "Could not verify request status as its executor.");
+        return;
+      }
+      setRequestStatus({
+        approvalStatus: payload.request.approvalStatus,
+        executionStatus: payload.request.executionStatus,
+      });
+      setMessage(`Approval: ${payload.request.approvalStatus} · Execution: ${payload.request.executionStatus}. No task has been dispatched.`);
+    } catch {
+      setMessage("Could not refresh request status. The request remains safely persisted.");
+    }
+  }
+
+  async function createFileGrant() {
+    if (!requestId || capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
+        requestStatus.executionStatus !== "READY" || grantBusy) return;
+    setGrantBusy(true);
+    setGrantMessage("Creating the executor-bound FILE grant…");
+    try {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}/file-grant`, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      });
+      const payload = await response.json() as { status?: string; grantId?: string; expiresAt?: string; dispatch?: string };
+      if (!response.ok || !payload.grantId || payload.dispatch !== "NOT_DISPATCHED") {
+        setGrantMessage(payload.status ?? "FILE grant could not be verified. No file operation was run.");
+        return;
+      }
+      setGrantMessage(`FILE grant ${payload.grantId} created · expires ${payload.expiresAt ?? "as recorded"}. Dispatch: NOT_DISPATCHED.`);
+    } catch {
+      setGrantMessage("FILE grant service unavailable. Refresh request and grant state before retrying.");
+    } finally {
+      setGrantBusy(false);
+    }
+  }
 
   async function requestApproval() {
     if (busy) return;
@@ -83,6 +134,9 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       });
       const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
       if (!response.ok) throw new Error(payload.status || "EXECUTION_REQUEST_FAILED");
+      setRequestId(payload.requestId ?? "");
+      setRequestStatus(payload.approvalStatus ? { approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
+      setGrantMessage("");
       setMessage(`Request ${payload.requestId ?? "saved"}: ${payload.status ?? "RECORDED"} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: ${payload.dispatch ?? "NOT_DISPATCHED"}.`);
     } catch (cause) {
       setError(true);
@@ -111,6 +165,19 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
           {busy ? "Saving request…" : "Create execution request"}
         </button>
         <p role="status" aria-live="polite" className={`text-[10px] leading-4 ${error ? "text-amber-200" : "text-slate-500"}`}>{message}</p>
+        {requestId ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void refreshRequestStatus()} disabled={busy}
+              className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-200 disabled:opacity-40">Refresh approval status</button>
+            {capability === "FILE" && requestStatus?.approvalStatus === "APPROVED" && requestStatus.executionStatus === "READY" ? (
+              <button type="button" onClick={() => void createFileGrant()} disabled={grantBusy}
+                className="rounded-lg border border-amber-200/20 bg-amber-300/[0.08] px-3 py-2 text-[10px] font-semibold text-amber-100 disabled:opacity-40">
+                {grantBusy ? "Creating grant…" : "Create approved FILE grant"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {grantMessage ? <p role="status" aria-live="polite" className="w-full text-[10px] text-amber-100">{grantMessage}</p> : null}
       </div>
     </div>
   );
