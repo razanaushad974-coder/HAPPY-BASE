@@ -25,4 +25,15 @@ assert.match(migration, /revoke all on function public\.happy_guard_execution_re
 assert.match(migration, /has_table_privilege\('happy_execution_request_create_rpc_owner'[\s\S]*'public\.happy_tenant_records','SELECT'/i);
 assert.match(migration, /has_function_privilege\('authenticated'[\s\S]*'EXECUTE'/i);
 
+
+const integration = readFileSync(
+  "scripts/security/postgres-execution-request-approval-integration.sh",
+  "utf8",
+);
+assert.match(integration, /20261226100000_0034_execution_request_task_binding\\.sql/);
+assert.match(integration, /req-action-mismatch/);
+assert.match(integration, /req-target-mismatch/);
+assert.match(integration, /execution request action differed from the persisted mission task/);
+assert.match(integration, /execution request target differed from the persisted mission task/);
+
 console.log("Execution request mission/task binding SQL contract: PASS");
