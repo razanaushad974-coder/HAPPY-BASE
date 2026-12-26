@@ -83,7 +83,8 @@ assert.match(missionBoard, /\/api\/workspace\/missions/);
 assert.match(missionBoard, /method: "GET"/);
 assert.match(missionBoard, /mission\.progressPercent/);
 assert.match(missionBoard, /task\.status/);
-assert.doesNotMatch(missionBoard, /method: "PATCH"|method: "POST"|approveMission|executeTask|runWorker/i);
+assert.doesNotMatch(missionBoard, /method: "PATCH"|approveMission|executeTask|runWorker/i);
+assert.match(missionBoard, /fetch\("\/api\/execution\/requests"/, "The board may create an immutable execution request, but must not approve or dispatch it.");
 assert.ok(runtime.includes("<MemoryPanel key={tenantKey} tenant={tenant}/>"));
 
 console.log("Workspace command understanding and review contract: PASS");
