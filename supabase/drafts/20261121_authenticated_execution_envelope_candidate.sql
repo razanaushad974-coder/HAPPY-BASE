@@ -340,6 +340,35 @@ grant select on private.organizations,private.workspaces,
 grant execute on function auth.uid() to happy_execution_request_create_rpc_owner;
 grant execute on function extensions.digest(bytea,text) to happy_execution_request_create_rpc_owner;
 
+grant execute on function public.happy_has_active_tenant_scope(uuid,uuid)
+  to happy_execution_request_create_rpc_owner;
+
+drop policy if exists happy_execution_create_request_select on private.execution_requests;
+create policy happy_execution_create_request_select
+  on private.execution_requests for select to happy_execution_request_create_rpc_owner
+  using (
+    requester_user_id = auth.uid()
+    and executor_user_id = auth.uid()
+    and public.happy_has_active_tenant_scope(organization_id,workspace_id)
+  );
+drop policy if exists happy_execution_create_request_insert on private.execution_requests;
+create policy happy_execution_create_request_insert
+  on private.execution_requests for insert to happy_execution_request_create_rpc_owner
+  with check (
+    requester_user_id = auth.uid()
+    and executor_user_id = auth.uid()
+    and public.happy_has_active_tenant_scope(organization_id,workspace_id)
+    and status = 'WAITING_APPROVAL'
+    and capability is not null
+    and requires_approval is true
+    and risk = 'HIGH'
+    and approval_status = 'PENDING'
+    and required_approval_role = 'FOUNDER'
+    and decided_at is null
+    and decided_by is null
+    and decision_reason is null
+  );
+
 -- The create RPC owner is NOBYPASSRLS. Its membership visibility is limited
 -- to the caller's own active membership rows; organization/workspace rows are
 -- visible only when the caller has the corresponding active membership.
