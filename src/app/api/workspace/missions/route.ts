@@ -188,6 +188,7 @@ const ALLOWED_ACTIONS = new Set<PlanStepAction>([
   "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
 ]);
 const ALLOWED_RISKS = new Set<PlanRisk>(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
+const ALLOWED_EXECUTION_CAPABILITIES = new Set(["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"]);
 function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
@@ -265,7 +266,12 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
         !ALLOWED_RISKS.has(step.risk as PlanRisk) ||
         typeof step.verificationRequired !== "boolean" ||
         new Set(step.dependencies as string[]).size !== step.dependencies.length ||
-        (step.targetReference !== undefined && !isResolvedReference(step.targetReference))) {
+        (step.targetReference !== undefined && !isResolvedReference(step.targetReference)) ||
+        (step.executionCapability !== undefined &&
+          !ALLOWED_EXECUTION_CAPABILITIES.has(String(step.executionCapability))) ||
+        (step.executionInput !== undefined &&
+          (!step.executionInput || typeof step.executionInput !== "object" || Array.isArray(step.executionInput))) ||
+        (step.executionInput !== undefined && step.executionCapability === undefined)) {
       return null;
     }
     steps.push({
@@ -279,6 +285,12 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       risk: step.risk as PlanRisk,
       verificationRequired: step.verificationRequired,
       ...(step.targetReference ? { targetReference: step.targetReference as PlanStep["targetReference"] } : {}),
+      ...(step.executionCapability !== undefined
+        ? { executionCapability: step.executionCapability as PlanStep["executionCapability"] }
+        : {}),
+      ...(step.executionInput !== undefined
+        ? { executionInput: step.executionInput as Record<string, unknown> }
+        : {}),
     });
   }
 
