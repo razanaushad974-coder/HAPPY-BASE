@@ -49,7 +49,7 @@ export type PlanStepAction =
   | "DB_DELETE"
   | "DB_TRANSACTION";
 
-import type { ResolvedReference } from "../context/types";
+import type { ResolvedReference } from "../context/types";\nimport type { ExecutionCapability } from "../mission/types";
 
 export interface ReasoningRequest {
   id: string;
