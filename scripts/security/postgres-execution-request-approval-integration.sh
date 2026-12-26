@@ -83,59 +83,72 @@ create_request() {
   if [[ -z "$input" ]]; then
     input='{"path":"README.md"}'
   fi
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v input="$input" -c "
-    INSERT INTO public.happy_tenant_records
-      (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
-    VALUES
-      ('$ORG','$WS','$user','MISSION','$mission',1,
-        jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
-      ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','$action',
-          'executionCapability','FILE','executionInput',:'input'::jsonb))
-    ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -v input="$input" -c "
-    BEGIN;
-    SET LOCAL ROLE authenticated;
-    SET LOCAL request.jwt.claim.sub = '$user';
-    SELECT status || ':' || risk || ':' || approval_status || ':' ||
-           required_approval_role || ':' || requires_approval::text
-      FROM public.create_authenticated_execution_request(
-        '$request','$task','$mission','$ORG','$WS',
-        'FILE','$action',:'input'::jsonb,NULL,'$idem'
-      );
-    COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" -v action="$action" \
+    -v input="$input" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org',:'ws',:'user','MISSION',:'mission',1,
+    jsonb_build_object('id',:'mission','status','READY','taskIds',jsonb_build_array(:'task'))),
+  (:'org',:'ws',:'user','TASK',:'task',1,
+    jsonb_build_object('id',:'task','missionId',:'mission','status','READY','action',:'action',
+      'executionCapability','FILE','executionInput',:'input'::jsonb))
+ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;
+SQL
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" -v action="$action" \
+    -v input="$input" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL' | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'user', true);
+SELECT status || ':' || risk || ':' || approval_status || ':' ||
+       required_approval_role || ':' || requires_approval::text
+  FROM public.create_authenticated_execution_request(
+    :'request',:'task',:'mission',:'org'::uuid,:'ws'::uuid,
+    'FILE',:'action',:'input'::jsonb,NULL,:'idem'
+  );
+COMMIT;
+SQL
 }
 
 create_file_mutation_request() {
   local user="$1" request="$2" idem="$3" source_path="${4:-docs/plan.md}"
   local task="task-$request" mission="mission-$request"
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
-    INSERT INTO public.happy_tenant_records
-      (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
-    VALUES
-      ('$ORG','$WS','$user','MISSION','$mission',1,
-        jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
-      ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','MODIFY',
-          'executionCapability','FILE',
-          'executionInput',jsonb_build_object('operation','MODIFY','path','$source_path','content','approved'),
-          'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
-            'entityId','file-$request','confidence','HIGH','source','ACTIVE_CONTEXT')))
-    ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
-    BEGIN;
-    SET LOCAL ROLE authenticated;
-    SET LOCAL request.jwt.claim.sub = '$user';
-    SELECT status || ':' || risk || ':' || approval_status || ':' ||
-           required_approval_role || ':' || requires_approval::text
-      FROM public.create_authenticated_execution_request(
-        '$request','$task','$mission','$ORG','$WS',
-        'FILE','MODIFY',
-        '{\"operation\":\"MODIFY\",\"path\":\"$source_path\",\"content\":\"approved\"}'::jsonb,
-        '{\"token\":\"file-token\",\"entityType\":\"FILE\",\"entityId\":\"file-$request\",\"confidence\":\"HIGH\",\"source\":\"ACTIVE_CONTEXT\"}'::jsonb,
-        '$idem'
-      );
-    COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" \
+    -v source_path="$source_path" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL'
+INSERT INTO public.happy_tenant_records
+  (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+VALUES
+  (:'org',:'ws',:'user','MISSION',:'mission',1,
+    jsonb_build_object('id',:'mission','status','READY','taskIds',jsonb_build_array(:'task'))),
+  (:'org',:'ws',:'user','TASK',:'task',1,
+    jsonb_build_object('id',:'task','missionId',:'mission','status','READY','action','MODIFY',
+      'executionCapability','FILE',
+      'executionInput',jsonb_build_object('operation','MODIFY','path',:'source_path','content','approved'),
+      'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+        'entityId','file-' || :'request','confidence','HIGH','source','ACTIVE_CONTEXT')))
+ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;
+SQL
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 \
+    -v user="$user" -v request="$request" -v idem="$idem" \
+    -v source_path="$source_path" -v task="$task" -v mission="$mission" -v org="$ORG" -v ws="$WS" <<'SQL' | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'user', true);
+SELECT status || ':' || risk || ':' || approval_status || ':' ||
+       required_approval_role || ':' || requires_approval::text
+  FROM public.create_authenticated_execution_request(
+    :'request',:'task',:'mission',:'org'::uuid,:'ws'::uuid,
+    'FILE','MODIFY',
+    jsonb_build_object('operation','MODIFY','path',:'source_path','content','approved'),
+    jsonb_build_object('token','file-token','entityType','FILE',
+      'entityId','file-' || :'request','confidence','HIGH','source','ACTIVE_CONTEXT'),
+    :'idem'
+  );
+COMMIT;
+SQL
 }
 
 resolve_request() {
