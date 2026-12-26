@@ -83,7 +83,7 @@ create_request() {
   if [[ -z "$input" ]]; then
     input='{"path":"README.md"}'
   fi
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v input="$input" -c "
     INSERT INTO public.happy_tenant_records
       (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
     VALUES
@@ -91,9 +91,9 @@ create_request() {
         jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
       ('$ORG','$WS','$user','TASK','$task',1,
         jsonb_build_object('id','$task','missionId','$mission','status','READY','action','$action',
-          'executionCapability','FILE','executionInput','$input'::jsonb))
+          'executionCapability','FILE','executionInput',:'input'::jsonb))
     ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
-  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
+  psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -v input="$input" -c "
     BEGIN;
     SET LOCAL ROLE authenticated;
     SET LOCAL request.jwt.claim.sub = '$user';
@@ -101,7 +101,7 @@ create_request() {
            required_approval_role || ':' || requires_approval::text
       FROM public.create_authenticated_execution_request(
         '$request','$task','$mission','$ORG','$WS',
-        'FILE','$action','$input'::jsonb,NULL,'$idem'
+        'FILE','$action',:'input'::jsonb,NULL,'$idem'
       );
     COMMIT;" | grep -E '^(WAITING_APPROVAL|READY|CANCELLED):' | tail -n 1
 }
