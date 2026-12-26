@@ -28,7 +28,7 @@ assert.match(migration, /before insert on private\.execution_requests/i);
 assert.ok(migration.includes("owner to happy_execution_request_create_rpc_owner"));\nassert.ok(migration.includes("v_role.rolcanlogin or v_role.rolbypassrls or v_role.rolsuper"));\nassert.ok(migration.includes("happy_tenant_records_execution_create_select"));
 assert.ok(migration.includes("revoke create on schema public from happy_execution_request_create_rpc_owner"));
 assert.match(migration, /revoke all on function public\.happy_guard_execution_request_task_binding\(\)[\s\S]*from public, anon, authenticated, service_role/i);
-assert.ok(migration.includes("'public.happy_tenant_records','SELECT'"));
+assert.ok(migration.includes("'public.happy_tenant_records','data','SELECT'"));
 assert.ok(migration.includes("has_function_privilege('authenticated'"));
 
 assert.ok(integration.includes("ALTER ROLE happy_execution_request_create_rpc_owner NOINHERIT NOBYPASSRLS"));\nassert.ok(integration.includes("happy_tenant_records_execution_create_select"));\nassert.ok(integration.includes("20261226100000_0034_execution_request_task_binding.sql"));
