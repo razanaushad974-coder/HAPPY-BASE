@@ -17,7 +17,7 @@ type MissionTask = {
   order: number;
   requiresApproval: boolean;
   verificationRequired: boolean;
-  targetReference?: { token: string; entityType: string; entityId: string; confidence: string; source: string };
+  targetReference?: { token: string; entityType: string; entityId: string; confidence: string; source: string };\n  executionCapability?: "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";\n  executionInput?: Record<string, unknown>;
 };
 
 type MissionRecord = {
@@ -102,20 +102,12 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
 
   async function requestApproval() {
     if (busy) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(input);
-    } catch {
+    if (!task.executionCapability || !task.executionInput) {
       setError(true);
-      setMessage("Input must be valid JSON.");
+      setMessage("TASK_EXECUTION_CONTRACT_MISSING: define immutable capability and input in the plan before requesting execution.");
       return;
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      setError(true);
-      setMessage("Input must be a JSON object.");
-      return;
-    }
-    const requestBody = { organizationId: tenant.organizationId, workspaceId: tenant.workspaceId, missionId, taskId: task.id, action: task.action, capability, input: parsed, targetReference: task.targetReference ?? null };
+    const requestBody = { organizationId: tenant.organizationId, workspaceId: tenant.workspaceId, missionId, taskId: task.id, action: task.action, capability: task.executionCapability, input: task.executionInput, targetReference: task.targetReference ?? null };
     const serializedBody = JSON.stringify(requestBody);
     if (!idempotencyRef.current || idempotencyRef.current.fingerprint !== serializedBody) {
       idempotencyRef.current = { fingerprint: serializedBody, key: "workspace-task:" + crypto.randomUUID() };
@@ -124,13 +116,8 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
     setError(false);
     try {
       const response = await fetch("/api/execution/requests", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyRef.current.key,
-        },
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyRef.current.key },
         body: serializedBody,
       });
       const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
@@ -138,12 +125,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       if (!payload.requestId || !["WAITING_APPROVAL", "READY", "CANCELLED"].includes(payload.status ?? "") || payload.dispatch !== "NOT_DISPATCHED") {
         throw new Error("EXECUTION_REQUEST_RESPONSE_UNVERIFIED");
       }
-      // A confirmed save ends this idempotency window; the next intentional submission gets a fresh key.
       idempotencyRef.current = null;
       setRequestId(payload.requestId);
-      setRequestStatus(payload.approvalStatus ? { capability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
+      setRequestStatus(payload.approvalStatus ? { capability: task.executionCapability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
       setGrantMessage("");
-      setMessage(`Request ${payload.requestId ?? "saved"}: ${payload.status ?? "RECORDED"} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: ${payload.dispatch ?? "NOT_DISPATCHED"}.`);
+      setMessage(`Request ${payload.requestId}: ${payload.status} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: NOT_DISPATCHED.`);
     } catch (cause) {
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not create execution request.");
@@ -155,19 +141,13 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   return (
     <div className="mt-3 w-full rounded-lg border border-white/[0.08] bg-black/20 p-3">
       <p className="text-[10px] font-semibold tracking-wide text-cyan-100">REQUEST A CONTROLLED EXECUTION</p>
-      <p className="mt-1 text-[10px] leading-4 text-slate-500">The saved task action and target are bound by PostgreSQL. Specify the capability and immutable JSON input; founder approval remains separate.</p>
-      <div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]">
-        <label className="text-[10px] text-slate-400">Capability
-          <select value={capability} onChange={(event) => setCapability(event.target.value as (typeof EXECUTION_CAPABILITIES)[number])} disabled={busy} className="mt-1 h-9 w-full rounded-lg border border-white/10 bg-slate-950 px-2 text-xs text-white">
-            {EXECUTION_CAPABILITIES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
-        <label className="text-[10px] text-slate-400">Execution input (JSON object)
-          <textarea value={input} onChange={(event) => setInput(event.target.value)} disabled={busy} rows={2} maxLength={16000} spellCheck={false} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-2 font-mono text-xs text-white" />
-        </label>
+      <p className="mt-1 text-[10px] leading-4 text-slate-500">Capability and JSON input are read only from the persisted mission task; this form cannot override them. Founder approval remains separate.</p>
+      <div className="mt-2 rounded-lg border border-white/10 bg-slate-950/70 p-2 text-[10px] text-slate-300">
+        <p>Capability: {task.executionCapability ?? "NOT CONFIGURED"}</p>
+        <p className="mt-1 break-all font-mono">Input: {task.executionInput ? JSON.stringify(task.executionInput) : "NOT CONFIGURED"}</p>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void requestApproval()} disabled={busy} className="rounded-lg border border-cyan-200/20 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-semibold text-cyan-100 disabled:opacity-40">
+        <button type="button" onClick={() => void requestApproval()} disabled={busy || !task.executionCapability || !task.executionInput} className="rounded-lg border border-cyan-200/20 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-semibold text-cyan-100 disabled:opacity-40">
           {busy ? "Saving request…" : "Create execution request"}
         </button>
         <p role="status" aria-live="polite" className={`text-[10px] leading-4 ${error ? "text-amber-200" : "text-slate-500"}`}>{message}</p>
