@@ -117,6 +117,8 @@ create_file_mutation_request() {
         jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
       ('$ORG','$WS','$user','TASK','$task',1,
         jsonb_build_object('id','$task','missionId','$mission','status','READY','action','MODIFY',
+          'executionCapability','FILE',
+          'executionInput',jsonb_build_object('operation','MODIFY','path','$source_path','content','approved'),
           'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
             'entityId','file-$request','confidence','HIGH','source','ACTIVE_CONTEXT')))
     ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
