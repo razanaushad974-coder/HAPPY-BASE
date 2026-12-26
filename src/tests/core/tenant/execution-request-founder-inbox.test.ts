@@ -7,6 +7,7 @@ const migration = readFileSync(
 );
 const route = readFileSync("src/app/api/execution/requests/pending/route.ts", "utf8");
 const dashboard = readFileSync("src/app/founder/founder-dashboard-client.tsx", "utf8");
+const decisionRoute = readFileSync("src/app/api/execution/requests/[requestId]/route.ts", "utf8");
 
 assert.match(migration, /list_authenticated_pending_execution_requests/);
 assert.match(migration, /happy_execution_request_decision_rpc_owner/);
@@ -28,5 +29,16 @@ assert.match(dashboard, /\/api\/execution\/requests\/pending/);
 assert.match(dashboard, /decideExecutionRequest\(item, "APPROVED"\)/);
 assert.match(dashboard, /decideExecutionRequest\(item, "REJECTED"\)/);
 assert.match(dashboard, /dispatch was not performed/i);
+assert.match(dashboard, /\/api\/execution\/requests\/\$\{encodeURIComponent\(item\.requestId\)\}/);
+assert.doesNotMatch(dashboard, /\/api\/execution\/requests\/\$\{encodeURIComponent\(item\.requestId\)\}\/decision/);
+assert.match(decisionRoute, /export async function POST/);
+assert.match(decisionRoute, /SupabaseExecutionRequestApprovalDecisionStore/);
+assert.match(decisionRoute, /decide_authenticated_execution_request/);
+assert.match(decisionRoute, /APPROVAL_DENIED_OR_REQUEST_NOT_PENDING/);
+assert.match(decisionRoute, /dispatch: "NOT_DISPATCHED"/);
+assert.match(decisionRoute, /ORIGIN_NOT_ALLOWED/);
+assert.match(decisionRoute, /readBoundedJsonRequest/);
+assert.match(decisionRoute, /supabase\.auth\.getUser\(\)/);
+assert.doesNotMatch(decisionRoute, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 
 console.log("Founder execution-request inbox contract: PASS");
