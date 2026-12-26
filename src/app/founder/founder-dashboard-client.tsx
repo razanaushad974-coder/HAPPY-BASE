@@ -45,6 +45,12 @@ type MissionApprovalInbox = {
   hasMore: boolean;
 };
 
+type PendingExecutionRequest = {
+  requestId: string; taskId: string; missionId: string; requesterUserId: string;
+  capability: string; action: string; risk: string;
+  targetReference: Record<string, unknown> | null; createdAt: string;
+};
+
 type PendingFileGrant = {
   grantId: string;
   requestId: string;
@@ -96,6 +102,10 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   const [approvalInbox, setApprovalInbox] = useState<MissionApprovalInbox | null>(null);
   const [approvalInboxMessage, setApprovalInboxMessage] = useState("Verify founder access to load pending mission approvals.");
   const [fileGrantInbox, setFileGrantInbox] = useState<PendingFileGrant[] | null>(null);
+  const [executionRequestInbox, setExecutionRequestInbox] = useState<PendingExecutionRequest[] | null>(null);
+  const [executionRequestInboxMessage, setExecutionRequestInboxMessage] = useState("Verify founder access to load pending execution requests.");
+  const [executionRequestReasons, setExecutionRequestReasons] = useState<Record<string, string>>({});
+  const [executionRequestBusyId, setExecutionRequestBusyId] = useState("");
   const [fileGrantInboxMessage, setFileGrantInboxMessage] = useState("Verify founder access to load pending FILE grants.");
   const [fileGrantReasons, setFileGrantReasons] = useState<Record<string, string>>({});
   const [fileGrantBusyId, setFileGrantBusyId] = useState("");
@@ -182,6 +192,58 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       .catch(() => { if (active) setTenantDiscovery("Automatic tenant discovery is unavailable. Enter your verified IDs below."); });
     return () => { active = false; };
   }, []);
+
+  const refreshExecutionRequestInbox = useCallback(async (organization: string, workspace: string) => {
+    try {
+      const query = new URLSearchParams({ organizationId: organization, workspaceId: workspace });
+      const response = await fetch(`/api/execution/requests/pending?${query.toString()}`, { credentials: "same-origin", cache: "no-store" });
+      const payload = await response.json() as { status?: string; requests?: PendingExecutionRequest[] };
+      if (!response.ok || payload.status !== "READY" || !Array.isArray(payload.requests)) {
+        setExecutionRequestInbox(null);
+        setExecutionRequestInboxMessage(payload.status === "EXECUTION_REQUEST_INBOX_NOT_DEPLOYED"
+          ? "Founder execution-request inbox migration is not deployed. Approval remains fail-closed."
+          : "Pending execution requests could not be loaded from the authenticated database inbox.");
+        return;
+      }
+      setExecutionRequestInbox(payload.requests);
+      setExecutionRequestInboxMessage(`${payload.requests.length} pending execution request(s) in this founder workspace.`);
+    } catch {
+      setExecutionRequestInbox(null);
+      setExecutionRequestInboxMessage("Could not reach the authenticated execution-request inbox.");
+    }
+  }, []);
+
+  async function decideExecutionRequest(item: PendingExecutionRequest, decision: "APPROVED" | "REJECTED") {
+    const reason = (executionRequestReasons[item.requestId] ?? "").trim();
+    if (!reason || reason.length > 1000) {
+      setExecutionRequestInboxMessage("Enter a decision reason between 1 and 1000 characters.");
+      return;
+    }
+    setExecutionRequestBusyId(item.requestId);
+    setExecutionRequestInboxMessage(`${decision === "APPROVED" ? "Approving" : "Rejecting"} execution request through the authenticated database workflow…`);
+    try {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(item.requestId)}/decision`, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, reason }),
+      });
+      const payload = await response.json() as { status?: string; dispatch?: string };
+      if (!response.ok || payload.status !== decision || payload.dispatch !== "NOT_DISPATCHED") {
+        setExecutionRequestInboxMessage(payload.status === "APPROVAL_DENIED_OR_REQUEST_NOT_PENDING"
+          ? "The database denied this decision. Confirm founder membership and request state."
+          : "Execution-request decision could not be verified. No task was dispatched.");
+        return;
+      }
+      setExecutionRequestReasons((current) => ({ ...current, [item.requestId]: "" }));
+      setExecutionRequestInboxMessage(decision === "APPROVED"
+        ? "Execution request approved and moved to READY. Dispatch was not performed."
+        : "Execution request rejected. No task was dispatched.");
+      await refreshExecutionRequestInbox(snapshot?.identity?.organizationId ?? "", snapshot?.identity?.workspaceId ?? "");
+    } catch {
+      setExecutionRequestInboxMessage("Decision service could not be reached. Refresh the inbox before retrying.");
+    } finally {
+      setExecutionRequestBusyId("");
+    }
+  }
 
   const refreshFileGrantInbox = useCallback(async (organization: string, workspace: string) => {
     const requestVersion = ++fileGrantInboxRequestRef.current;
@@ -487,6 +549,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       }
       setSnapshot(payload);
       if (payload.identity) {
+        void refreshExecutionRequestInbox(payload.identity.organizationId, payload.identity.workspaceId);
         void refreshApprovalInbox(payload.identity.organizationId, payload.identity.workspaceId);
         void refreshFileGrantInbox(payload.identity.organizationId, payload.identity.workspaceId);
       }
@@ -593,6 +656,55 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
               </div>
               <p className="mt-4 text-xs leading-5 text-slate-500">AI provider status reflects server-side credential configuration only, not a live API health check. Metrics: {snapshot.metricsStatus?.replaceAll("_", " ") ?? "NOT AVAILABLE"}. No estimated or placeholder counts are presented as live data.</p>
             </article>
+          </section>
+        ) : null}
+
+        {snapshot?.identity ? (
+          <section className="mt-6 rounded-2xl border border-violet-300/20 bg-violet-300/[0.025] p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.2em] text-violet-200">EXECUTION REQUEST APPROVALS</p>
+                <h2 className="mt-2 text-lg font-semibold">Pending execution requests</h2>
+              </div>
+              <button type="button" onClick={() => void refreshExecutionRequestInbox(snapshot.identity!.organizationId, snapshot.identity!.workspaceId)}
+                className="h-9 rounded-lg border border-white/10 px-3 text-xs text-slate-200 hover:border-violet-300/40">Refresh execution inbox</button>
+            </div>
+            <p role="status" aria-live="polite" className="mt-3 text-xs text-slate-400">{executionRequestInboxMessage}</p>
+            {executionRequestInbox?.length ? (
+              <div className="mt-4 space-y-3">
+                {executionRequestInbox.map((item) => (
+                  <article key={item.requestId} className="rounded-xl border border-white/[0.08] bg-black/20 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{item.capability} · {item.action}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">Mission {item.missionId} · Task {item.taskId}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">Requested {new Date(item.createdAt).toLocaleString()} · Requester {item.requesterUserId}</p>
+                      </div>
+                      <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1 text-[10px] text-amber-100">{item.risk} · WAITING APPROVAL</span>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-5 text-slate-500">Approval changes persisted request state only. This action does not dispatch or execute the task.</p>
+                    <label className="mt-4 block text-xs font-medium text-slate-300">Decision reason
+                      <textarea value={executionRequestReasons[item.requestId] ?? ""} maxLength={1000} rows={2}
+                        onChange={(event) => setExecutionRequestReasons((current) => ({ ...current, [item.requestId]: event.target.value }))}
+                        placeholder="Record why this execution request is approved or rejected…"
+                        className="mt-2 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-violet-300/50" />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" disabled={executionRequestBusyId !== "" || !(executionRequestReasons[item.requestId] ?? "").trim()}
+                        onClick={() => void decideExecutionRequest(item, "APPROVED")}
+                        className="h-9 rounded-lg bg-emerald-300 px-4 text-xs font-semibold text-slate-950 disabled:opacity-40">
+                        {executionRequestBusyId === item.requestId ? "Saving…" : "Approve request"}
+                      </button>
+                      <button type="button" disabled={executionRequestBusyId !== "" || !(executionRequestReasons[item.requestId] ?? "").trim()}
+                        onClick={() => void decideExecutionRequest(item, "REJECTED")}
+                        className="h-9 rounded-lg border border-rose-300/30 px-4 text-xs font-semibold text-rose-100 disabled:opacity-40">Reject request</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : executionRequestInbox ? (
+              <p className="mt-4 text-sm text-slate-500">No pending execution requests in this founder workspace.</p>
+            ) : null}
           </section>
         ) : null}
 
