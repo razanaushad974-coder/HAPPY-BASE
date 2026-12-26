@@ -14,6 +14,7 @@ assert.doesNotMatch(route, /executionRequest\.input/);
 assert.match(board, /refreshRequestStatus/);
 assert.match(board, /\/api\/execution\/requests\/\$\{encodeURIComponent\(requestId\)\}/);
 assert.match(board, /requestStatus\?\.approvalStatus === "APPROVED"/);
+assert.match(board, /requestStatus\?\.capability === "FILE"/);
 assert.match(board, /createFileGrant/);
 assert.match(board, /Create approved FILE grant/);
 assert.match(board, /dispatch: NOT_DISPATCHED/);
