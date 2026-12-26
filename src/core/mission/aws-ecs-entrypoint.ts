@@ -1,6 +1,7 @@
 import { createAwsEcsPostgresHappyWorker, runAwsEcsPostgresHappyWorkerProcess } from "./aws-ecs-postgres-happy-worker";
 import { createProductionAwsEcsPostgresWorkerRuntime } from "./aws-ecs-postgres-worker-runtime";
 import { loadAwsEcsWorkerEnvironment } from "./aws-ecs-worker-environment";
+import { createAiOnlyExecutionEngine } from "../execution/ai-only-worker-engine";
 
 /** Staging-only composition: capabilities, DB login, and environment are pinned by the trusted config loader. */
 async function main(): Promise<void> {
@@ -8,6 +9,10 @@ async function main(): Promise<void> {
   const runtime = await createProductionAwsEcsPostgresWorkerRuntime(configuration.runtime);
   const worker = createAwsEcsPostgresHappyWorker({
     runtime,
+    // The ECS profile is deliberately AI-only. Pass the real HAPPY
+    // ExecutionEngine explicitly; the worker factory rejects missing or
+    // ambiguous execution providers rather than silently running a no-op.
+    executionEngine: createAiOnlyExecutionEngine(),
     leaseMilliseconds: configuration.leaseMilliseconds,
   });
 
