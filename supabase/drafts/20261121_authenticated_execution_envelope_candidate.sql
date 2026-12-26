@@ -327,7 +327,7 @@ $function$;
 
 do $role$
 begin
-  create role happy_execution_request_create_rpc_owner nologin nobypassrls;
+  create role happy_execution_request_create_rpc_owner nologin noinherit nobypassrls;
 exception when duplicate_object then null;
 end
 $role$;
