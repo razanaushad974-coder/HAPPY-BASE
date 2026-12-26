@@ -48,6 +48,7 @@ CREATE POLICY happy_tenant_records_execution_create_select
   );
 SQL
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226100000_0034_execution_request_task_binding.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226120000_0036_execution_request_task_contract.sql
 
 ORG='00000000-0000-4000-8000-000000000001'
 WS='00000000-0000-4000-8000-000000000011'
@@ -89,7 +90,8 @@ create_request() {
       ('$ORG','$WS','$user','MISSION','$mission',1,
         jsonb_build_object('id','$mission','status','READY','taskIds',jsonb_build_array('$task'))),
       ('$ORG','$WS','$user','TASK','$task',1,
-        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','$action'))
+        jsonb_build_object('id','$task','missionId','$mission','status','READY','action','$action',
+          'executionCapability','FILE','executionInput','$input'::jsonb))
     ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;"
   psql "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1 -c "
     BEGIN;
@@ -247,7 +249,8 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
     ('$ORG','$WS','$REQUESTER','MISSION','mission-action-mismatch',1,
       jsonb_build_object('id','mission-action-mismatch','status','READY','taskIds',jsonb_build_array('task-action-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-action-mismatch',1,
-      jsonb_build_object('id','task-action-mismatch','missionId','mission-action-mismatch','status','READY','action','RESEARCH'))
+      jsonb_build_object('id','task-action-mismatch','missionId','mission-action-mismatch','status','READY','action','RESEARCH',
+        'executionCapability','FILE','executionInput','{"path":"README.md"}'::jsonb))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   BEGIN;
@@ -271,7 +274,8 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
       jsonb_build_object('id','mission-target-mismatch','status','READY','taskIds',jsonb_build_array('task-target-mismatch'))),
     ('$ORG','$WS','$REQUESTER','TASK','task-target-mismatch',1,
       jsonb_build_object('id','task-target-mismatch','missionId','mission-target-mismatch','status','READY',
-        'action','READ','targetReference',jsonb_build_object('token','file-token','entityType','FILE',
+        'action','READ','executionCapability','FILE','executionInput','{"path":"README.md"}'::jsonb,
+        'targetReference',jsonb_build_object('token','file-token','entityType','FILE',
           'entityId','file-expected','confidence','HIGH','source','ACTIVE_CONTEXT')))
   ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
 if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
