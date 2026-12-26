@@ -18,15 +18,15 @@ begin
     return new;
   end if;
 
-  select record.data
+  select snapshot.data
     into v_mission
-    from public.happy_tenant_records record
-   where record.organization_id = new.organization_id
-     and record.workspace_id = new.workspace_id
-     and record.user_id = new.requester_user_id
-     and record.entity_type = 'MISSION'
-     and record.record_id = new.mission_id
-     and record.data->>'id' = new.mission_id
+    from public.happy_tenant_records snapshot
+   where snapshot.organization_id = new.organization_id
+     and snapshot.workspace_id = new.workspace_id
+     and snapshot.user_id = new.requester_user_id
+     and snapshot.entity_type = 'MISSION'
+     and snapshot.record_id = new.mission_id
+     and snapshot.data->>'id' = new.mission_id
    limit 1;
 
   if not found
@@ -37,16 +37,16 @@ begin
       using errcode = '23514';
   end if;
 
-  select record.data
+  select snapshot.data
     into v_task
-    from public.happy_tenant_records record
-   where record.organization_id = new.organization_id
-     and record.workspace_id = new.workspace_id
-     and record.user_id = new.requester_user_id
-     and record.entity_type = 'TASK'
-     and record.record_id = new.task_id
-     and record.data->>'id' = new.task_id
-     and record.data->>'missionId' = new.mission_id
+    from public.happy_tenant_records snapshot
+   where snapshot.organization_id = new.organization_id
+     and snapshot.workspace_id = new.workspace_id
+     and snapshot.user_id = new.requester_user_id
+     and snapshot.entity_type = 'TASK'
+     and snapshot.record_id = new.task_id
+     and snapshot.data->>'id' = new.task_id
+     and snapshot.data->>'missionId' = new.mission_id
    limit 1;
 
   if not found
