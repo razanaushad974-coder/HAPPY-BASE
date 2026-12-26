@@ -43,6 +43,7 @@
 | 32 | `20261223100000_0032_atomic_mission_graph_create.sql` | `atomic tenant-scoped mission and task graph creation RPC` |
 | 33 | `20261223120000_0033_authenticated_mission_approvals.sql` | `authenticated founder approval inbox and atomic mission/task decision RPCs` |
 | 34 | `20261226100000_0034_execution_request_task_binding.sql` | `bind immutable execution requests to exact persisted mission/task action and target` |
+| 35 | `20261226110000_0035_execution_request_founder_inbox.sql` | `authenticated founder-scoped read-only execution request inbox RPC` |
 
 ## Verification boundary
 
