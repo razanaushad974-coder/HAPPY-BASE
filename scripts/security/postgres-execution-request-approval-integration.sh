@@ -293,6 +293,54 @@ if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
   exit 1
 fi
 
+# Capability must match the persisted task contract, not the requester's selection.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-capability-mismatch',1,
+      jsonb_build_object('id','mission-capability-mismatch','status','READY','taskIds',jsonb_build_array('task-capability-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-capability-mismatch',1,
+      jsonb_build_object('id','task-capability-mismatch','missionId','mission-capability-mismatch','status','READY',
+        'action','READ','executionCapability','DATABASE','executionInput','{"path":"README.md"}'::jsonb))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-capability-mismatch','task-capability-mismatch','mission-capability-mismatch','$ORG','$WS',
+    'FILE','READ','{"path":"README.md"}'::jsonb,NULL,'idem-capability-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request overrode persisted task capability" >&2
+  exit 1
+fi
+
+# Operation input must match byte-for-byte as JSONB with the persisted task contract.
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  INSERT INTO public.happy_tenant_records
+    (organization_id,workspace_id,user_id,entity_type,record_id,version,data)
+  VALUES
+    ('$ORG','$WS','$REQUESTER','MISSION','mission-input-mismatch',1,
+      jsonb_build_object('id','mission-input-mismatch','status','READY','taskIds',jsonb_build_array('task-input-mismatch'))),
+    ('$ORG','$WS','$REQUESTER','TASK','task-input-mismatch',1,
+      jsonb_build_object('id','task-input-mismatch','missionId','mission-input-mismatch','status','READY',
+        'action','READ','executionCapability','FILE','executionInput','{"path":"safe.txt"}'::jsonb))
+  ON CONFLICT (organization_id,workspace_id,user_id,entity_type,record_id) DO NOTHING;";
+if psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -c "
+  BEGIN;
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claim.sub = '$REQUESTER';
+  SELECT * FROM public.create_authenticated_execution_request(
+    'req-input-mismatch','task-input-mismatch','mission-input-mismatch','$ORG','$WS',
+    'FILE','READ','{"path":"attacker-choice.txt"}'::jsonb,NULL,'idem-input-mismatch'
+  );
+  COMMIT;" >/dev/null 2>&1; then
+  echo "FAIL: execution request overrode persisted task input" >&2
+  exit 1
+fi
+
 # Same idempotency key and identical immutable intent returns the original row.
 actual="$(create_request "$REQUESTER" 'req-approve-1' 'idem-approve-1')"
 expect 'WAITING_APPROVAL:HIGH:PENDING:FOUNDER:true' "$actual" 'idempotent request retry'
