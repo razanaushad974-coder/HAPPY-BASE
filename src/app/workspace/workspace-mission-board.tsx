@@ -13,6 +13,7 @@ type MissionTask = {
   title: string;
   action: string;
   status: string;
+  dependencyIds: string[];
   order: number;
   requiresApproval: boolean;
   verificationRequired: boolean;
@@ -229,7 +230,9 @@ export default function WorkspaceMissionBoard({
                       {activeTaskId === task.id ? "Active task" : "Use task"}
                     </button>
                   </div>
-                  {mission.status === "READY" && task.status === "READY" ? (
+                  {mission.status === "READY" &&
+                  (task.status === "READY" || task.status === "PENDING") &&
+                  task.dependencyIds.every((dependencyId) => graph.tasks.some((candidate) => candidate.id === dependencyId && candidate.status === "COMPLETED")) ? (
                     <TaskExecutionRequest tenant={tenant!} missionId={mission.id} task={task} />
                   ) : null}
                 </li>
