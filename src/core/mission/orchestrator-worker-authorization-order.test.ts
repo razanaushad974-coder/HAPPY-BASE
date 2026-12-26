@@ -15,6 +15,8 @@ async function main(): Promise<void> {
   assert.equal(new Set(rotatedCandidates).size, 3, "candidate rotation must not duplicate a task");
   assert.deepEqual(rotatedCandidates, rotateSchedulerCandidates(candidateIds, "worker-instance-42", 3), "candidate rotation must be stable for one worker iteration");
   assert.throws(() => rotateSchedulerCandidates(candidateIds, "", 3), /INVALID_SCHEDULER_CANDIDATE_ROTATION/);
+  const nextRotation = rotateSchedulerCandidates(candidateIds, "worker-instance-42", 3, "worker-instance-42:2");
+  assert.notDeepEqual(nextRotation, rotatedCandidates, "successive time buckets must move the bounded claim window");
 
   assert.equal(isEligibleAiSchedulerTask({ executionCapability: "AI" } as never), true);
   assert.equal(isEligibleAiSchedulerTask({ executionCapability: "FILE" } as never), false);
