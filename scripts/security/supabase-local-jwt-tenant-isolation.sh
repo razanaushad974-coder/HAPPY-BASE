@@ -292,7 +292,7 @@ VALUES
   (:'org_a',:'workspace_a',:'user_a','MISSION','jwt-founder-mission',1,
    '{"id":"jwt-founder-mission","status":"READY","taskIds":["jwt-founder-task"]}'::jsonb),
   (:'org_a',:'workspace_a',:'user_a','TASK','jwt-founder-task',1,
-   '{"id":"jwt-founder-task","missionId":"jwt-founder-mission","status":"READY"}'::jsonb);
+   '{"id":"jwt-founder-task","missionId":"jwt-founder-mission","status":"READY","action":"READ"}'::jsonb);
 SQL
 
 # Mission-level approval is tenant-wide: a FOUNDER/OWNER can approve a
