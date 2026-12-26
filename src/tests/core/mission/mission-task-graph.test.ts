@@ -330,8 +330,14 @@ for (const blockedMissionStatus of [
   }
 }
 
+if (graphEngine.validate([]).valid) {
+  throw new Error("TaskGraphEngine accepted an empty mission task graph.");
+}
+
 const malformedRuntimeTaskRecords: unknown[] = [
   null,
+  { ...firstTask, dependencyIds: ["valid-dependency", 42] },
+  { ...firstTask, dependencyIds: [""] },
   { ...firstTask, id: " ", missionId: " " },
   { ...firstTask, dependencyIds: null },
   { ...firstTask, retryCount: -1 },
