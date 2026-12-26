@@ -7,12 +7,16 @@ type VerifiedTenant = {
   workspaceId: string;
 };
 
+type ExecutionCapability = "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";
+
 type PlanStep = {
   id: string;
   order: number;
   action: string;
   title: string;
   description: string;
+  executionCapability?: ExecutionCapability;
+  executionInput?: Record<string, unknown>;
   risk: string;
   requiresApproval: boolean;
   verificationRequired: boolean;
@@ -60,6 +64,8 @@ export default function WorkspaceCommandCenter({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("Verify your workspace to start a command.");
   const [error, setError] = useState(false);
+  const [executionInputDrafts, setExecutionInputDrafts] = useState<Record<string, string>>({});
+  const [executionInputErrors, setExecutionInputErrors] = useState<Record<string, string>>({});
 
   const activeContextKey = `${activeMissionId ?? ""}:${activeTaskId ?? ""}`;
   const requestVersionRef = useRef(0);
@@ -86,6 +92,56 @@ export default function WorkspaceCommandCenter({
     setPlanActiveContextKey(null);
     setMessage("Active workspace target changed. Re-run the command so HAPPY can plan against the verified selection.");
   }, [activeContextKey]);
+
+  function updateStepCapability(stepId: string, value: string) {
+    const capability = value ? value as ExecutionCapability : undefined;
+    setPlanResult((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        plan: {
+          ...current.plan,
+          steps: current.plan.steps.map((step) => {
+            if (step.id !== stepId) return step;
+            if (!capability) {
+              const updated = { ...step };
+              delete updated.executionCapability;
+              delete updated.executionInput;
+              return updated;
+            }
+            return { ...step, executionCapability: capability, executionInput: step.executionInput ?? {} };
+          }),
+        },
+      };
+    });
+    if (capability) setExecutionInputDrafts((current) => ({ ...current, [stepId]: current[stepId] ?? "{}" }));
+    else {
+      setExecutionInputDrafts((current) => { const next = { ...current }; delete next[stepId]; return next; });
+      setExecutionInputErrors((current) => { const next = { ...current }; delete next[stepId]; return next; });
+    }
+  }
+
+  function updateStepInput(stepId: string, value: string) {
+    setExecutionInputDrafts((current) => ({ ...current, [stepId]: value }));
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Input must be a JSON object.");
+      }
+      setPlanResult((current) => current ? ({
+        ...current,
+        plan: {
+          ...current.plan,
+          steps: current.plan.steps.map((step) => step.id === stepId
+            ? { ...step, executionInput: parsed as Record<string, unknown> }
+            : step),
+        },
+      }) : current);
+      setExecutionInputErrors((current) => { const next = { ...current }; delete next[stepId]; return next; });
+    } catch {
+      setExecutionInputErrors((current) => ({ ...current, [stepId]: "Enter a valid JSON object before saving the mission." }));
+    }
+  }
 
   async function understand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -221,6 +277,21 @@ export default function WorkspaceCommandCenter({
                   <p className="text-xs font-semibold text-slate-200">{step.title}</p>
                   <p className="mt-1 text-xs leading-5 text-slate-400">{step.description}</p>
                   <p className="mt-1 text-[10px] text-slate-600">{step.action} · {step.risk} · {step.requiresApproval ? "Approval required" : "No approval flagged"} · {step.verificationRequired ? "Verification required" : "Verification not flagged"}</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <label className="block text-[10px] font-semibold text-slate-400">
+                      EXECUTOR CAPABILITY (EXPLICIT)
+                      <select value={step.executionCapability ?? ""} onChange={(event) => updateStepCapability(step.id, event.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-white/10 bg-slate-950 px-2 text-xs text-white">
+                        <option value="">Not executable / configure later</option>
+                        {(["CODE","FILE","API","BROWSER","SHELL","DATABASE","AI","DEPLOYMENT","PUBLISH","AUTOMATION"] as const).map((capability) => <option key={capability} value={capability}>{capability}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-[10px] font-semibold text-slate-400">
+                      IMMUTABLE EXECUTION INPUT (JSON)
+                      <textarea value={executionInputDrafts[step.id] ?? JSON.stringify(step.executionInput ?? {}, null, 2)} onChange={(event) => updateStepInput(step.id, event.target.value)} disabled={!step.executionCapability} rows={3} spellCheck={false} className="mt-1 block w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-2 font-mono text-[11px] text-slate-200 disabled:opacity-40" />
+                      {executionInputErrors[step.id] ? <span className="mt-1 block text-[10px] text-amber-300">{executionInputErrors[step.id]}</span> : null}
+                    </label>
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-600">HAPPY never guesses the executor or input from task prose. Leave unconfigured to keep this task non-executable.</p>
                 </div>
               </li>
             ))}
@@ -274,7 +345,7 @@ export default function WorkspaceCommandCenter({
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => void createMission()} disabled={loading || planTenantKey !== tenantKey || planActiveContextKey !== activeContextKey || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={() => void createMission()} disabled={loading || Object.keys(executionInputErrors).length > 0 || planTenantKey !== tenantKey || planActiveContextKey !== activeContextKey || planResult.requiresClarification || (planResult.plan.status !== "READY" && planResult.plan.status !== "WAITING_APPROVAL")} className="h-10 rounded-xl border border-cyan-200/20 bg-cyan-300/10 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-40">
               {loading ? "Saving…" : "Review complete — create mission"}
             </button>
             <button type="button" onClick={() => setPlanResult(null)} disabled={loading} className="h-10 rounded-xl border border-white/10 px-4 text-xs font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">Discard plan</button>
