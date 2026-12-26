@@ -17,7 +17,9 @@ type MissionTask = {
   order: number;
   requiresApproval: boolean;
   verificationRequired: boolean;
-  targetReference?: { token: string; entityType: string; entityId: string; confidence: string; source: string };\n  executionCapability?: "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";\n  executionInput?: Record<string, unknown>;
+  targetReference?: { token: string; entityType: string; entityId: string; confidence: string; source: string };
+  executionCapability?: "CODE" | "FILE" | "API" | "BROWSER" | "SHELL" | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";
+  executionInput?: Record<string, unknown>;
 };
 
 type MissionRecord = {
