@@ -1,0 +1,112 @@
+-- Bind every new durable execution request to the exact persisted mission/task action.
+-- Additive guard: no worker dispatch or hosted database mutation is performed by this migration.
+begin;
+
+create or replace function public.happy_guard_execution_request_task_binding()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $task_binding$
+declare
+  v_mission jsonb;
+  v_task jsonb;
+begin
+  -- Legacy rows without the authenticated immutable envelope are inert and
+  -- remain governed by their existing fail-closed lifecycle.
+  if new.capability is null then
+    return new;
+  end if;
+
+  select record.data
+    into v_mission
+    from public.happy_tenant_records record
+   where record.organization_id = new.organization_id
+     and record.workspace_id = new.workspace_id
+     and record.user_id = new.requester_user_id
+     and record.entity_type = 'MISSION'
+     and record.record_id = new.mission_id
+     and record.data->>'id' = new.mission_id
+   limit 1;
+
+  if not found
+     or coalesce(v_mission->>'status','') not in ('READY','RUNNING','VERIFYING')
+     or jsonb_typeof(v_mission->'taskIds') is distinct from 'array'
+     or not ((v_mission->'taskIds') ? new.task_id) then
+    raise exception 'EXECUTION_REQUEST_MISSION_TASK_BINDING_MISMATCH'
+      using errcode = '23514';
+  end if;
+
+  select record.data
+    into v_task
+    from public.happy_tenant_records record
+   where record.organization_id = new.organization_id
+     and record.workspace_id = new.workspace_id
+     and record.user_id = new.requester_user_id
+     and record.entity_type = 'TASK'
+     and record.record_id = new.task_id
+     and record.data->>'id' = new.task_id
+     and record.data->>'missionId' = new.mission_id
+   limit 1;
+
+  if not found
+     or coalesce(v_task->>'status','') not in ('PENDING','READY','RUNNING')
+     or v_task->>'action' is distinct from new.action then
+    raise exception 'EXECUTION_REQUEST_TASK_ACTION_MISMATCH'
+      using errcode = '23514';
+  end if;
+
+  if nullif(v_task->'targetReference','null'::jsonb)
+       is distinct from new.target_reference then
+    raise exception 'EXECUTION_REQUEST_TASK_TARGET_MISMATCH'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$task_binding$;
+
+-- Execute the guard under the same isolated NOLOGIN/NOBYPASSRLS owner that
+-- already has tenant-scoped read-only access to mission/task snapshots.
+grant create on schema public to happy_execution_request_create_rpc_owner;
+alter function public.happy_guard_execution_request_task_binding()
+  owner to happy_execution_request_create_rpc_owner;
+revoke create on schema public from happy_execution_request_create_rpc_owner;
+
+drop trigger if exists happy_execution_request_task_binding_guard
+  on private.execution_requests;
+create trigger happy_execution_request_task_binding_guard
+before insert on private.execution_requests
+for each row execute function public.happy_guard_execution_request_task_binding();
+
+revoke all on function public.happy_guard_execution_request_task_binding()
+  from public, anon, authenticated, service_role;
+
+do $assert$
+declare
+  v_owner name;
+begin
+  select pg_catalog.pg_get_userbyid(proowner)
+    into v_owner
+    from pg_catalog.pg_proc
+   where oid = 'public.happy_guard_execution_request_task_binding()'::regprocedure;
+
+  if v_owner <> 'happy_execution_request_create_rpc_owner' then
+    raise exception 'Execution request task-binding guard owner mismatch';
+  end if;
+  if has_function_privilege('anon',
+       'public.happy_guard_execution_request_task_binding()','EXECUTE')
+     or has_function_privilege('authenticated',
+       'public.happy_guard_execution_request_task_binding()','EXECUTE')
+     or has_function_privilege('service_role',
+       'public.happy_guard_execution_request_task_binding()','EXECUTE') then
+    raise exception 'Execution request task-binding guard is exposed to API roles';
+  end if;
+  if not has_table_privilege('happy_execution_request_create_rpc_owner',
+       'public.happy_tenant_records','SELECT') then
+    raise exception 'Execution request task-binding owner lacks scoped snapshot read';
+  end if;
+end
+$assert$;
+
+commit;
