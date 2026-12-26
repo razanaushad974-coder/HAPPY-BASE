@@ -326,6 +326,7 @@ VALUES
      'approvalReason','Risky action requires founder approval')),
   (:'org_a',:'workspace_a',:'user_a','TASK',:'task_id',1,
    jsonb_build_object('id',:'task_id','missionId',:'mission_id','status','PENDING',
+     'executionCapability','FILE','executionInput',jsonb_build_object('path','README.md'),
      'dependencyIds','[]'::jsonb,'dependentTaskIds','[]'::jsonb));
 SQL
 list_payload="$scope_a"
