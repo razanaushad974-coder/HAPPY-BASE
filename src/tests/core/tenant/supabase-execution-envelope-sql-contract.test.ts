@@ -44,7 +44,9 @@ assert(/revoke all on function public\.create_authenticated_execution_request[\s
   "Request creation RPC must be authenticated-only, not service-role callable.");
 assert(/create role happy_execution_request_create_rpc_owner nologin noinherit nobypassrls/i.test(sql) &&
   /create role happy_execution_request_decision_rpc_owner nologin nobypassrls/i.test(sql) &&
-  /create policy happy_execution_create_org_select/i.test(sql) &&\n  /create policy happy_execution_create_workspace_member_select/i.test(sql) &&\n  /create policy happy_execution_decision_request_update/i.test(sql) &&
+  /create policy happy_execution_create_org_select/i.test(sql) &&
+  /create policy happy_execution_create_workspace_member_select/i.test(sql) &&
+  /create policy happy_execution_decision_request_update/i.test(sql) &&
   /happy_is_active_founder_approval_scope/i.test(sql),
   "Request creation uses its isolated owner; founder decision is NOLOGIN NOBYPASSRLS and RLS-scoped.");
 assert(/insert into private\.file_mutation_approval_grants/i.test(sql) &&
