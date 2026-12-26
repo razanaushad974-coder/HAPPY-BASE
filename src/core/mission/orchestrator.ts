@@ -19,15 +19,17 @@ export function rotateSchedulerCandidates<T>(
   candidates: readonly T[],
   ownerId: string,
   maximum = MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL,
+  rotationKey = ownerId,
 ): readonly T[] {
   if (typeof ownerId !== "string" || !ownerId.trim() ||
+      typeof rotationKey !== "string" || !rotationKey.trim() ||
       !Number.isSafeInteger(maximum) || maximum < 1 || maximum > MAX_SCHEDULER_TASKS_PER_TENANT_SCAN) {
     throw new TypeError("INVALID_SCHEDULER_CANDIDATE_ROTATION");
   }
   if (candidates.length === 0) return [];
   let hash = 2_166_136_261;
-  for (let index = 0; index < ownerId.length; index += 1) {
-    hash = Math.imul(hash ^ ownerId.charCodeAt(index), 16_777_619) >>> 0;
+  for (let index = 0; index < rotationKey.length; index += 1) {
+    hash = Math.imul(hash ^ rotationKey.charCodeAt(index), 16_777_619) >>> 0;
   }
   const start = hash % candidates.length;
   const count = Math.min(candidates.length, maximum);
@@ -410,7 +412,18 @@ export class MissionOrchestrator {
     if (candidates.length === 0) return { status: "NO_ELIGIBLE_AI_TASK" };
 
     let capabilityDenied = 0;
-    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId);
+    // Include a time bucket in the rotation key. A stable owner-only hash
+    // would select the same first 25 tasks forever when the queue is larger
+    // than the per-poll claim window, starving every candidate outside it.
+    let rotationTime: number;
+    try {
+      rotationTime = input.now?.() ?? Date.now();
+    } catch {
+      return { status: "NO_READY_TASK" };
+    }
+    if (!Number.isFinite(rotationTime) || rotationTime < 0) return { status: "NO_READY_TASK" };
+    const rotationKey = input.ownerId + ":" + Math.floor(rotationTime / 1_000).toString();
+    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId, MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL, rotationKey);
     for (const candidate of claimCandidates) {
       const result = await this.runMissionTaskDispatch({
         tenantScope: input.tenantScope,
