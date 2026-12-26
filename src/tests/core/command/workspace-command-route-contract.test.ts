@@ -54,8 +54,10 @@ assert.match(missionsRoute, /if \(hasPlanDependencyCycle\(steps\)\) return null/
 assert.match(missionsRoute, /new Set\(parsed\.resolvedReferences\.map\(\(reference\) => reference\.token\)\)\.size !== parsed\.resolvedReferences\.length/);
 assert.match(missionsRoute, /requiresMissionApproval\(plan\)/);
 assert.match(missionsRoute, /status: requiresApproval \? "WAITING_APPROVAL" : plan\.status/);
-assert.match(missionsRoute, /approvalWorkflow: requiresApproval \? "NOT_YET_CONNECTED_FAIL_CLOSED" : "NOT_REQUIRED"/);
+assert.match(missionsRoute, /approvalWorkflow: requiresApproval \? "FOUNDER_DECISION_REQUIRED" : "NOT_REQUIRED"/);
 assert.match(missionsRoute, /decide_authenticated_mission_approval/);
+assert.match(missionsRoute, /export async function PATCH\(request: NextRequest\)/);
+assert.match(missionsRoute, /MISSION_APPROVAL_RECORDED/);
 // Mission-level approval and FILE execution-request approval are distinct
 // workflows. Mission creation/approval must not silently mint FILE grants.
 assert.doesNotMatch(missionsRoute, /create_authenticated_file_mutation_approval_grant|file-grant/);
