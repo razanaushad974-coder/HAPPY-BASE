@@ -16,6 +16,7 @@ type MissionTask = {
   order: number;
   requiresApproval: boolean;
   verificationRequired: boolean;
+  targetReference?: { token: string; entityType: string; entityId: string; confidence: string; source: string };
 };
 
 type MissionRecord = {
@@ -30,6 +31,91 @@ type MissionRecord = {
   version: number;
   graph: { tasks: MissionTask[] };
 };
+
+const EXECUTION_CAPABILITIES = ["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"] as const;
+
+function TaskExecutionRequest({ tenant, missionId, task }: {
+  tenant: VerifiedTenant;
+  missionId: string;
+  task: MissionTask;
+}) {
+  const [capability, setCapability] = useState<(typeof EXECUTION_CAPABILITIES)[number]>("AI");
+  const [input, setInput] = useState("{}");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
+  const [error, setError] = useState(false);
+
+  async function requestApproval() {
+    if (busy) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(input);
+    } catch {
+      setError(true);
+      setMessage("Input must be valid JSON.");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setError(true);
+      setMessage("Input must be a JSON object.");
+      return;
+    }
+    setBusy(true);
+    setError(false);
+    try {
+      const response = await fetch("/api/execution/requests", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": `workspace-task:${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify({
+          organizationId: tenant.organizationId,
+          workspaceId: tenant.workspaceId,
+          missionId,
+          taskId: task.id,
+          action: task.action,
+          capability,
+          input: parsed,
+          targetReference: task.targetReference ?? null,
+        }),
+      });
+      const payload = await response.json() as { status?: string; approvalStatus?: string; requestId?: string; dispatch?: string };
+      if (!response.ok) throw new Error(payload.status || "EXECUTION_REQUEST_FAILED");
+      setMessage(`Request ${payload.requestId ?? "saved"}: ${payload.status ?? "RECORDED"} / ${payload.approvalStatus ?? "PENDING"}. Dispatch: ${payload.dispatch ?? "NOT_DISPATCHED"}.`);
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : "Could not create execution request.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 w-full rounded-lg border border-white/[0.08] bg-black/20 p-3">
+      <p className="text-[10px] font-semibold tracking-wide text-cyan-100">REQUEST A CONTROLLED EXECUTION</p>
+      <p className="mt-1 text-[10px] leading-4 text-slate-500">The saved task action and target are bound by PostgreSQL. Specify the capability and immutable JSON input; founder approval remains separate.</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]">
+        <label className="text-[10px] text-slate-400">Capability
+          <select value={capability} onChange={(event) => setCapability(event.target.value as (typeof EXECUTION_CAPABILITIES)[number])} disabled={busy} className="mt-1 h-9 w-full rounded-lg border border-white/10 bg-slate-950 px-2 text-xs text-white">
+            {EXECUTION_CAPABILITIES.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </label>
+        <label className="text-[10px] text-slate-400">Execution input (JSON object)
+          <textarea value={input} onChange={(event) => setInput(event.target.value)} disabled={busy} rows={2} maxLength={16000} spellCheck={false} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-2 font-mono text-xs text-white" />
+        </label>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void requestApproval()} disabled={busy} className="rounded-lg border border-cyan-200/20 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-semibold text-cyan-100 disabled:opacity-40">
+          {busy ? "Saving request…" : "Create execution request"}
+        </button>
+        <p role="status" aria-live="polite" className={`text-[10px] leading-4 ${error ? "text-amber-200" : "text-slate-500"}`}>{message}</p>
+      </div>
+    </div>
+  );
+}
 
 export default function WorkspaceMissionBoard({
   tenant,
@@ -143,6 +229,9 @@ export default function WorkspaceMissionBoard({
                       {activeTaskId === task.id ? "Active task" : "Use task"}
                     </button>
                   </div>
+                  {mission.status === "READY" && task.status === "READY" ? (
+                    <TaskExecutionRequest tenant={tenant!} missionId={mission.id} task={task} />
+                  ) : null}
                 </li>
               ))}
             </ol>
