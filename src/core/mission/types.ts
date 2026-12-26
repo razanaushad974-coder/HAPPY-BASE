@@ -62,6 +62,10 @@ export interface Mission {
   updatedAt: string;
 }
 
+export type ExecutionCapability =
+  | "CODE" | "FILE" | "API" | "BROWSER" | "SHELL"
+  | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";
+
 export interface MissionTask {
   id: string;
   missionId: string;
