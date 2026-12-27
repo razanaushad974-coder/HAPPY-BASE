@@ -277,6 +277,34 @@ async function main(): Promise<void> {
   if (persistedCompletedTask?.data.status !== "COMPLETED") {
     throw new Error("Durable task completion was not persisted.");
   }
+  const completionMemoryId = "mission_task_completion_" + rootTaskId;
+  const completionMemory = await persistence.get<{
+    id: string; type: string; scope: string; missionId: string; taskId: string;
+    confidence: string; source: string; value: string;
+  }>(scope, "MEMORY", completionMemoryId);
+  if (!completionMemory ||
+      completionMemory.data.id !== completionMemoryId ||
+      completionMemory.data.type !== "TASK" ||
+      completionMemory.data.scope !== "TASK" ||
+      completionMemory.data.missionId !== snapshot.mission.id ||
+      completionMemory.data.taskId !== rootTaskId ||
+      completionMemory.data.confidence !== (rootTask.verificationRequired ? "HIGH" : "MEDIUM") ||
+      !completionMemory.data.value.includes('"status":"COMPLETED"') ||
+      (rootTask.verificationRequired &&
+        (completionMemory.data.source !== "MISSION_ORCHESTRATOR_VERIFIED_COMPLETION" ||
+         !completionMemory.data.value.includes(verificationRequestId)))) {
+    throw new Error("Durable task completion did not atomically persist its tenant-scoped outcome memory.");
+  }
+  const memoryCountBeforeRepeat = (await persistence.list(scope, { entityType: "MEMORY" })).length;
+  await orchestrator.transitionTaskDurable({
+    scope, persistence, missionId: snapshot.mission.id,
+    taskId: rootTaskId, status: "COMPLETED",
+    ...(rootTask.verificationRequired ? { verificationRequestId } : {}),
+  });
+  const memoryCountAfterRepeat = (await persistence.list(scope, { entityType: "MEMORY" })).length;
+  if (memoryCountAfterRepeat !== memoryCountBeforeRepeat) {
+    throw new Error("Repeated completion transition created duplicate task outcome memory.");
+  }
 
   let rollbackVerified = false;
   const rollbackId = "rollback-probe";
