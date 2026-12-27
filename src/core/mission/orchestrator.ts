@@ -72,6 +72,7 @@ import type { TenantScope } from "../state/types";
 
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
+import type { HappyMemory } from "../memory/types";
 import {
   requireCompleteScope,
   TenantPersistenceError,
@@ -548,6 +549,37 @@ export class MissionOrchestrator {
         await transaction.update(
           scope, "MISSION", input.missionId, missionRecord.version, transition.mission,
         );
+      }
+
+      // Persist a deterministic, tenant-scoped completion memory in the same
+      // transaction as the task/mission transition. Only the first transition
+      // into COMPLETED writes it; retries cannot create duplicate memories.
+      if (input.status === "COMPLETED" && previousTask.data.status !== "COMPLETED") {
+        const memoryId = "mission_task_completion_" + input.taskId;
+        const memory: HappyMemory = {
+          id: memoryId,
+          type: "TASK",
+          scope: "TASK",
+          userId: scope.userId,
+          workspaceId: scope.workspaceId,
+          missionId: input.missionId,
+          taskId: input.taskId,
+          key: "mission.task.completion",
+          value: JSON.stringify({
+            missionGoal: missionRecord.data.goal,
+            taskTitle: previousTask.data.title,
+            status: "COMPLETED",
+            verification: targetTask.verificationRequired ? "PASSED" : "NOT_REQUIRED",
+            verificationRequestId: targetTask.verificationRequired ? input.verificationRequestId : undefined,
+          }),
+          confidence: targetTask.verificationRequired ? "HIGH" : "MEDIUM",
+          source: targetTask.verificationRequired
+            ? "MISSION_ORCHESTRATOR_VERIFIED_COMPLETION"
+            : "MISSION_ORCHESTRATOR_COMPLETION",
+          createdAt: nextTask.updatedAt,
+          updatedAt: nextTask.updatedAt,
+        };
+        await transaction.create(scope, "MEMORY", memoryId, memory);
       }
       return {
         mission: transition.mission,
