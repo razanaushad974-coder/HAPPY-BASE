@@ -518,10 +518,10 @@ export class MissionOrchestrator {
             transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
           ),
         );
-        if (evidence.some((record) =>
+        if (evidence.some((record, index) =>
           !record ||
-          record.id !== evidenceId ||
-          record.data.id !== evidenceId ||
+          record.id !== verification.data.evidenceIds[index] ||
+          record.data.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
           record.data.taskId !== input.taskId
