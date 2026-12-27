@@ -181,6 +181,7 @@ async function main(): Promise<void> {
       throw new Error("Durable mission accepted PASSED status despite a failed required criterion.");
     }
 
+    // A PASSED result with a mismatched persisted result ID must not authorize completion.
     await persistence.transaction(scope, async (tx) => {
       await tx.update(scope, "VERIFICATION", verificationRequestId, 1, {
         id: `verification-result-${verificationRequestId}`,
@@ -191,8 +192,75 @@ async function main(): Promise<void> {
         failedCriteria: [],
         partialCriteria: [],
         evidenceIds: [evidenceId],
+        summary: "Forged result ID despite passed criteria.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+    let mismatchedVerificationIdDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedVerificationIdDenied = true;
+    }
+    if (!mismatchedVerificationIdDenied) {
+      throw new Error("Durable mission accepted a verification result whose persisted ID did not match its request.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 2, {
+        id: verificationRequestId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
         summary: "All required criteria passed.",
         verifiedAt: new Date().toISOString(),
+      });
+      await tx.update(scope, "EVIDENCE", evidenceId, 1, {
+        id: `mismatched-${evidenceId}`,
+        verificationRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Mismatched evidence identity",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+    });
+
+    let mismatchedEvidenceIdDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedEvidenceIdDenied = true;
+    }
+    if (!mismatchedEvidenceIdDenied) {
+      throw new Error("Durable mission accepted evidence whose persisted ID did not match the referenced evidence ID.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 2, {
+        id: evidenceId,
+        verificationRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Durable task verification evidence",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
       });
     });
   }
