@@ -61,21 +61,32 @@ async function main(): Promise<void> {
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Matching evidence", content: "Synthetic test evidence only.",
   });
-  const wrongTask = await evidence.capture({
+  async function rejectedCapture(input: Parameters<AsyncEvidenceService["capture"]>[0]): Promise<boolean> {
+    try {
+      await evidence.capture(input);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+  const wrongTaskRejected = await rejectedCapture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: "another-task",
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Wrong task evidence", content: "Must not be attached.",
   });
-  const wrongExecution = await evidence.capture({
+  const wrongExecutionRejected = await rejectedCapture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: request.taskId,
     executionRequestId: "another-execution", type: "TEST_RESULT", source: "TEST",
     title: "Wrong execution evidence", content: "Must not be attached.",
   });
-  const wrongRequest = await evidence.capture({
+  const wrongRequestRejected = await rejectedCapture({
     verificationRequestId: "another-verification", missionId: request.missionId, taskId: request.taskId,
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Wrong verification evidence", content: "Must not be attached.",
   });
+  if (!wrongTaskRejected || !wrongExecutionRejected || !wrongRequestRejected) {
+    throw new Error("Evidence with mismatched request, task or execution binding was accepted.");
+  }
 
   const validRecord = await ownerStore.evidence<Evidence>().get(valid.id);
   if (!validRecord) throw new Error("Valid evidence fixture was not persisted.");
@@ -84,7 +95,7 @@ async function main(): Promise<void> {
     { ...validRecord.data, id: "spoofed-evidence-id" },
   );
 
-  const result = await verifier.verify(request.id, [valid.id, wrongTask.id, wrongExecution.id, wrongRequest.id, mismatchedStorageId.id, valid.id]);
+  const result = await verifier.verify(request.id, [valid.id, mismatchedStorageId.id, valid.id]);
   if (result.status !== "PARTIAL" || result.failureReason !== "SEMANTIC_VERIFIER_NOT_CONNECTED") {
     throw new Error("Evidence presence was incorrectly treated as semantic success.");
   }
@@ -157,7 +168,7 @@ async function main(): Promise<void> {
 
   const missingRequest: VerificationRequest = { ...request, id: "verify-missing" };
   await verifier.registerRequest(missingRequest);
-  const missing = await verifier.verify(missingRequest.id, [wrongTask.id]);
+  const missing = await verifier.verify(missingRequest.id, []);
   if (missing.status !== "FAILED" || missing.failureReason !== "REQUIRED_EVIDENCE_MISSING_OR_MISMATCHED") {
     throw new Error("Missing or mismatched required evidence did not fail closed.");
   }
