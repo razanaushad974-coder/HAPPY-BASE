@@ -262,6 +262,21 @@ async function main(): Promise<void> {
         capturedAt: new Date().toISOString(),
         isPrimary: true,
       });
+      // AsyncVerificationService uses immutable result IDs distinct from request IDs.
+      // The durable completion gate must resolve the result by requestId.
+      const immutableResultId = "verification-result-immutable-" + verificationRequestId;
+      await tx.create(scope, "VERIFICATION", immutableResultId, {
+        id: immutableResultId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "All required criteria passed with immutable result identity.",
+        verifiedAt: new Date(Date.now() + 1000).toISOString(),
+      });
     });
   }
 
