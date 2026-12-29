@@ -353,6 +353,10 @@ export class MissionOrchestrator {
 
     const scope = input.scope;
     requireCompleteScope(scope);
+    const completeScope: TenantScope & { userId: string } = {
+      ...scope,
+      userId: scope.userId as string,
+    };
     if (
       scope.organizationId !== input.tenantScope.organizationId ||
       scope.workspaceId !== input.tenantScope.workspaceId ||
@@ -450,7 +454,7 @@ export class MissionOrchestrator {
           result.result.outcome === "ACKNOWLEDGED" &&
           !candidate.task.verificationRequired) {
         const persistedTask = await input.persistence.get<MissionTask>(
-          input.scope, "TASK", candidate.task.id,
+          completeScope, "TASK", candidate.task.id,
         );
         if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
             persistedTask.data.status === "RUNNING") {
