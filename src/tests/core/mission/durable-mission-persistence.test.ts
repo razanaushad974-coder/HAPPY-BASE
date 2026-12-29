@@ -209,8 +209,37 @@ async function main(): Promise<void> {
       throw new Error("Durable mission accepted a verification result whose persisted ID did not match its request.");
     }
 
+    // A result with otherwise valid criteria but an invalid timestamp is not
+    // acceptable as durable verification evidence.
     await persistence.transaction(scope, async (tx) => {
       await tx.update(scope, "VERIFICATION", verificationRequestId, 2, {
+        id: verificationRequestId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "Malformed verification timestamp.",
+        verifiedAt: "not-a-timestamp",
+      });
+    });
+    let malformedVerificationTimestampDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      malformedVerificationTimestampDenied = true;
+    }
+    if (!malformedVerificationTimestampDenied) {
+      throw new Error("Durable mission accepted a verification result with an invalid timestamp.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 3, {
         id: verificationRequestId,
         requestId: verificationRequestId,
         status: "PASSED",
