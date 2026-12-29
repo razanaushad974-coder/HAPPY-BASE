@@ -85,9 +85,11 @@ jobs:
           sed -i '/^\[local_smtp\]/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
           grep -A2 '^\[local_smtp\]' supabase/config.toml
 
-      - name: Select an isolated database port for the hosted runner
+      - name: Select an available isolated database port for the hosted runner
         run: |
-          sed -i '/^\[db\]/,/^\[/ s/^port = 54322$/port = 55432/' supabase/config.toml
+          DB_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+          echo "Selected isolated Supabase database port: $DB_PORT"
+          sed -i "/^\\[db\\]/,/^\\[/ s/^port = 54322$/port = $DB_PORT/" supabase/config.toml
           grep -A3 '^\[db\]' supabase/config.toml
 
       - name: Start isolated local Supabase stack (omit non-test services)
