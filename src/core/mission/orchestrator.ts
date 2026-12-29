@@ -588,7 +588,9 @@ export class MissionOrchestrator {
           record.data.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
-          record.data.taskId !== input.taskId
+          record.data.taskId !== input.taskId ||
+          (record.data.executionRequestId || undefined) !==
+            (verificationRequest.data.executionRequestId || undefined)
         )) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Verification evidence is missing or belongs to a different mission task.");
         }
