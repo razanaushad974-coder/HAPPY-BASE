@@ -187,6 +187,8 @@ function assertPersistedVerificationPassed(
     !Array.isArray(verification.failedCriteria) ||
     !Array.isArray(verification.partialCriteria) ||
     !Array.isArray(verification.evidenceIds) ||
+    typeof verification.verifiedAt !== "string" ||
+    !Number.isFinite(Date.parse(verification.verifiedAt)) ||
     new Set(passed).size !== passed.length ||
     new Set(failed).size !== failed.length ||
     new Set(partial).size !== partial.length ||
