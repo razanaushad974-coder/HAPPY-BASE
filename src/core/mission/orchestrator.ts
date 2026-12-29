@@ -440,6 +440,45 @@ export class MissionOrchestrator {
         capabilityDenied += 1;
         continue;
       }
+
+      // Bridge an acknowledged worker outcome into the durable mission graph.
+      // Tasks that explicitly require verification remain VERIFYING until a
+      // separately persisted, task-bound PASSED verification and evidence set
+      // is supplied; provider acknowledgement alone is never verification.
+      if (result.status === "PROCESSED" &&
+          result.result.status === "RECORDED" &&
+          result.result.outcome === "ACKNOWLEDGED" &&
+          !candidate.task.verificationRequired) {
+        const persistedTask = await input.persistence.get<MissionTask>(
+          input.scope, "TASK", candidate.task.id,
+        );
+        if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
+            persistedTask.data.status === "RUNNING") {
+          await this.transitionTaskDurable({
+            scope: input.scope,
+            persistence: input.persistence,
+            missionId: candidate.mission.id,
+            taskId: candidate.task.id,
+            status: "VERIFYING",
+          });
+          await this.transitionTaskDurable({
+            scope: input.scope,
+            persistence: input.persistence,
+            missionId: candidate.mission.id,
+            taskId: candidate.task.id,
+            status: "COMPLETED",
+          });
+        } else if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
+                   persistedTask.data.status === "VERIFYING") {
+          await this.transitionTaskDurable({
+            scope: input.scope,
+            persistence: input.persistence,
+            missionId: candidate.mission.id,
+            taskId: candidate.task.id,
+            status: "COMPLETED",
+          });
+        }
+      }
       return result;
     }
 
