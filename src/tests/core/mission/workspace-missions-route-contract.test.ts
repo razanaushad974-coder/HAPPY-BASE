@@ -65,6 +65,10 @@ assert.match(missionOrchestrator, /createMissionGraph/);
 assert.match(missionOrchestrator, /result\.result\.outcome === "ACKNOWLEDGED"/);
 assert.match(missionOrchestrator, /!candidate\.task\.verificationRequired/);
 assert.match(missionOrchestrator, /status: "VERIFYING"/);
+// ACKNOWLEDGED must move verification-gated tasks into VERIFYING, but only
+// non-gated tasks may then move directly to COMPLETED.
+assert.match(missionOrchestrator, /if \(result\.status === "PROCESSED"[\s\S]*?if \(!candidate\.task\.verificationRequired\)/);
+assert.match(missionOrchestrator, /persistedTask\.data\.status === "RUNNING"[\s\S]*?status: "VERIFYING"/);
 assert.match(missionOrchestrator, /status: "COMPLETED"/);
 assert.match(missionOrchestrator, /verificationRequired/);
 
