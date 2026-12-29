@@ -129,6 +129,7 @@ async function main(): Promise<void> {
   }
 
   const verificationRequestId = `verification-${rootTaskId}`;
+  const executionRequestId = `execution-${rootTaskId}`;
   const evidenceId = `evidence-${rootTaskId}`;
   if (rootTask.verificationRequired) {
     await persistence.transaction(scope, async (tx) => {
@@ -136,6 +137,7 @@ async function main(): Promise<void> {
         id: verificationRequestId,
         missionId: snapshot.mission.id,
         taskId: rootTaskId,
+        executionRequestId,
         description: "Verify the durable root task.",
         criteria: [{ id: "criterion-1", description: "Result verified", expected: "PASS", required: true }],
         preferredMethods: ["TEST"],
@@ -145,6 +147,7 @@ async function main(): Promise<void> {
       await tx.create(scope, "EVIDENCE", evidenceId, {
         id: evidenceId,
         verificationRequestId,
+        executionRequestId,
         missionId: snapshot.mission.id,
         taskId: rootTaskId,
         type: "TEST_RESULT",
@@ -278,10 +281,26 @@ async function main(): Promise<void> {
       throw new Error("Durable mission accepted evidence whose persisted ID did not match the referenced evidence ID.");
     }
 
+      // Evidence from another execution request must not authorize this task's completion.
+    });
+    let mismatchedExecutionEvidenceDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedExecutionEvidenceDenied = true;
+    }
+    if (!mismatchedExecutionEvidenceDenied) {
+      throw new Error("Durable mission accepted evidence bound to a different execution request.");
+    }
+
     await persistence.transaction(scope, async (tx) => {
-      await tx.update(scope, "EVIDENCE", evidenceId, 2, {
+      await tx.update(scope, "EVIDENCE", evidenceId, 3, {
         id: evidenceId,
         verificationRequestId,
+        executionRequestId,
         missionId: snapshot.mission.id,
         taskId: rootTaskId,
         type: "TEST_RESULT",
