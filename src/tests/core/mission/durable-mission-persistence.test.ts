@@ -281,7 +281,21 @@ async function main(): Promise<void> {
       throw new Error("Durable mission accepted evidence whose persisted ID did not match the referenced evidence ID.");
     }
 
-      // Evidence from another execution request must not authorize this task's completion.
+    // Evidence from another execution request must not authorize this task's completion.
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 2, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId: "different-execution-request",
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Evidence bound to a different execution request",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
     });
     let mismatchedExecutionEvidenceDenied = false;
     try {
