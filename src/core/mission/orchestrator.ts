@@ -512,18 +512,18 @@ export class MissionOrchestrator {
     const scope = input.scope;
     requireCompleteScope(scope);
     const completeScope: TenantScope & { userId: string } = {
-      ...scope,
+      ...completeScope,
       userId: scope.userId as string,
     };
     return input.persistence.transaction(completeScope, async (transaction) => {
       const missionRecord = await transaction.get<Mission>(
-        scope, "MISSION", input.missionId,
+        completeScope, "MISSION", input.missionId,
       );
       if (!missionRecord) throw new TenantPersistenceError("RECORD_NOT_FOUND", "Mission record was not found.");
 
       const taskRecords = await Promise.all(
         missionRecord.data.taskIds.map((id) =>
-          transaction.get<MissionTask>(scope, "TASK", id),
+          transaction.get<MissionTask>(completeScope, "TASK", id),
         ),
       );
       if (taskRecords.some((record) => !record)) {
@@ -543,10 +543,10 @@ export class MissionOrchestrator {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "A persisted PASSED verification is required before completing this task.");
         }
         const verificationRequest = await transaction.get<VerificationRequest>(
-          scope, "VERIFICATION_REQUEST", verificationRequestId,
+          completeScope, "VERIFICATION_REQUEST", verificationRequestId,
         );
         const verification = await transaction.get<VerificationResult>(
-          scope, "VERIFICATION", verificationRequestId,
+          completeScope, "VERIFICATION", verificationRequestId,
         );
         if (!verificationRequest || !verification ||
             verificationRequest.data.id !== verificationRequestId ||
@@ -559,7 +559,7 @@ export class MissionOrchestrator {
         assertPersistedVerificationPassed(verificationRequest.data, verification.data);
         const evidence = await Promise.all(
           verification.data.evidenceIds.map((evidenceId) =>
-            transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
+            transaction.get<Evidence>(completeScope, "EVIDENCE", evidenceId),
           ),
         );
         if (evidence.some((record, index) =>
@@ -585,12 +585,12 @@ export class MissionOrchestrator {
 
       if (JSON.stringify(previousTask.data) !== JSON.stringify(nextTask)) {
         await transaction.update(
-          scope, "TASK", input.taskId, previousTask.version, nextTask,
+          completeScope, "TASK", input.taskId, previousTask.version, nextTask,
         );
       }
       if (JSON.stringify(missionRecord.data) !== JSON.stringify(transition.mission)) {
         await transaction.update(
-          scope, "MISSION", input.missionId, missionRecord.version, transition.mission,
+          completeScope, "MISSION", input.missionId, missionRecord.version, transition.mission,
         );
       }
 
@@ -603,7 +603,7 @@ export class MissionOrchestrator {
           id: memoryId,
           type: "TASK",
           scope: "TASK",
-          userId: scope.userId,
+          userId: completeScope.userId,
           workspaceId: scope.workspaceId,
           missionId: input.missionId,
           taskId: input.taskId,
@@ -622,7 +622,7 @@ export class MissionOrchestrator {
           createdAt: nextTask.updatedAt,
           updatedAt: nextTask.updatedAt,
         };
-        await transaction.create(scope, "MEMORY", memoryId, memory);
+        await transaction.create(completeScope, "MEMORY", memoryId, memory);
       }
       return {
         mission: transition.mission,
