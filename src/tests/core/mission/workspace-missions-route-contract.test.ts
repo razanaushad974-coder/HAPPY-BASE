@@ -60,6 +60,14 @@ assert.match(route, /MISSION_CREATED_WAITING_APPROVAL/);
 assert.match(route, /approvalWorkflow: requiresApproval \? "FOUNDER_DECISION_REQUIRED" : "NOT_REQUIRED"/);
 assert.match(route, /ATOMIC_MISSION_PERSISTENCE_NOT_DEPLOYED/);
 assert.match(missionOrchestrator, /createMissionGraph/);
+// An acknowledged durable worker outcome may complete only tasks that do not
+// require a separate persisted verification/evidence decision.
+assert.match(missionOrchestrator, /result\.result\.outcome === "ACKNOWLEDGED"/);
+assert.match(missionOrchestrator, /!candidate\.task\.verificationRequired/);
+assert.match(missionOrchestrator, /status: "VERIFYING"/);
+assert.match(missionOrchestrator, /status: "COMPLETED"/);
+assert.match(missionOrchestrator, /verificationRequired/);
+
 assert.match(supabaseAdapter, /happy_create_mission_graph/);
 assert.match(atomicMissionMigration, /happy_create_mission_graph/);
 assert.match(atomicMissionMigration, /happy_lock_active_tenant_scope/);
