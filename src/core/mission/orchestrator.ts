@@ -451,8 +451,7 @@ export class MissionOrchestrator {
       // is supplied; provider acknowledgement alone is never verification.
       if (result.status === "PROCESSED" &&
           result.result.status === "RECORDED" &&
-          result.result.outcome === "ACKNOWLEDGED" &&
-          !candidate.task.verificationRequired) {
+          result.result.outcome === "ACKNOWLEDGED") {
         const persistedTask = await input.persistence.get<MissionTask>(
           completeScope, "TASK", candidate.task.id,
         );
@@ -465,15 +464,22 @@ export class MissionOrchestrator {
             taskId: candidate.task.id,
             status: "VERIFYING",
           });
-          await this.transitionTaskDurable({
-            scope: input.scope,
-            persistence: input.persistence,
-            missionId: candidate.mission.id,
-            taskId: candidate.task.id,
-            status: "COMPLETED",
-          });
+          // Provider acknowledgement is sufficient only for tasks whose
+          // persisted contract explicitly says verification is not required.
+          // Verification-gated tasks stop at VERIFYING until a separately
+          // persisted, task-bound PASSED result and evidence authorize completion.
+          if (!candidate.task.verificationRequired) {
+            await this.transitionTaskDurable({
+              scope: input.scope,
+              persistence: input.persistence,
+              missionId: candidate.mission.id,
+              taskId: candidate.task.id,
+              status: "COMPLETED",
+            });
+          }
         } else if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
-                   persistedTask.data.status === "VERIFYING") {
+                   persistedTask.data.status === "VERIFYING" &&
+                   !candidate.task.verificationRequired) {
           await this.transitionTaskDurable({
             scope: input.scope,
             persistence: input.persistence,
