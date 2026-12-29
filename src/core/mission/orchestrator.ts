@@ -549,15 +549,23 @@ export class MissionOrchestrator {
         const verificationRequest = await transaction.get<VerificationRequest>(
           completeScope, "VERIFICATION_REQUEST", verificationRequestId,
         );
-        const verification = await transaction.get<VerificationResult>(
-          completeScope, "VERIFICATION", verificationRequestId,
+        const verificationRecords = await transaction.list<VerificationResult>(
+          completeScope, { entityType: "VERIFICATION", limit: 500 },
         );
-        if (!verificationRequest || !verification ||
+        // AsyncVerificationService stores immutable result IDs, not request IDs.
+        // Resolve by the bound request ID and select the newest persisted result;
+        // never assume the verification record's storage key equals its request ID.
+        const verification = verificationRecords
+          .filter((record) =>
+            record.id === record.data.id &&
+            record.data.requestId === verificationRequestId)
+          .sort((left, right) =>
+            Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt))[0];
+        if (!verificationRequest ||
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
-            verification.data.id !== verificationRequestId ||
-            verification.data.requestId !== verificationRequestId) {
+            !verification) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
         assertPersistedVerificationPassed(verificationRequest.data, verification.data);
