@@ -512,7 +512,7 @@ export class MissionOrchestrator {
     const scope = input.scope;
     requireCompleteScope(scope);
     const completeScope: TenantScope & { userId: string } = {
-      ...completeScope,
+      ...scope,
       userId: scope.userId as string,
     };
     return input.persistence.transaction(completeScope, async (transaction) => {
