@@ -1,6 +1,9 @@
 import { AsyncEvidenceService } from "../../../core/evidence/async-service";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import { createAsyncHappyStateStore } from "../../../core/state/async-factory";
+import type { Mission, MissionTask } from "../../../core/mission/types";
+import type { ExecutionRequest } from "../../../core/execution/types";
+import type { VerificationRequest } from "../../../core/verification/types";
 
 async function main(): Promise<void> {
   const adapter = new InMemoryTenantPersistenceAdapter();
@@ -8,6 +11,36 @@ async function main(): Promise<void> {
   const otherUserStore = createAsyncHappyStateStore(adapter, "org-1", "workspace-1", "user-2");
   const service = new AsyncEvidenceService(ownerStore);
   const otherUser = new AsyncEvidenceService(otherUserStore);
+
+  const mission: Mission = {
+    id: "mission-1", goal: "Test evidence binding", planId: "plan-1",
+    status: "RUNNING", taskIds: ["task-1"], rootTaskIds: ["task-1"],
+    completedTaskIds: [], failedTaskIds: [], blockedTaskIds: [],
+    progressPercent: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  const task: MissionTask = {
+    id: "task-1", missionId: mission.id, action: "TEST", title: "Test evidence",
+    description: "Test", status: "RUNNING", dependencyIds: [], dependentTaskIds: [],
+    order: 0, retryCount: 0, maxRetries: 3, requiresApproval: false,
+    verificationRequired: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  const execution: ExecutionRequest = {
+    id: "execution-1", taskId: task.id, missionId: mission.id, capability: "AI",
+    action: "TEST", input: {}, requiresApproval: false, approved: true,
+    risk: "LOW", createdAt: new Date().toISOString(),
+  };
+  const verification: VerificationRequest = {
+    id: "verification-1", missionId: mission.id, taskId: task.id,
+    executionRequestId: execution.id, description: "Verify test execution",
+    criteria: [{ id: "criterion-1", description: "Result exists", expected: "Evidence captured", required: true }],
+    preferredMethods: ["TEST"], requiresEvidence: true, createdAt: new Date().toISOString(),
+  };
+  await ownerStore.transaction(async (tx) => {
+    await tx.mission<Mission>().create(mission.id, mission);
+    await tx.task<MissionTask>().create(task.id, task);
+    await tx.execution<ExecutionRequest>().create(execution.id, execution);
+    await tx.verificationRequest<VerificationRequest>().create(verification.id, verification);
+  });
 
   const input = {
     verificationRequestId: "verification-1",
@@ -29,9 +62,7 @@ async function main(): Promise<void> {
     missingVerificationRejected = error instanceof Error &&
       error.message === "Verification request ID is required.";
   }
-  if (!missingVerificationRejected) {
-    throw new Error("Missing verification ID was not rejected.");
-  }
+  if (!missingVerificationRejected) throw new Error("Missing verification ID was not rejected.");
 
   let missingPayloadRejected = false;
   try {
@@ -40,9 +71,25 @@ async function main(): Promise<void> {
     missingPayloadRejected = error instanceof Error &&
       error.message === "Evidence content or URI is required.";
   }
-  if (!missingPayloadRejected) {
-    throw new Error("Evidence without non-empty content or URI was accepted.");
+  if (!missingPayloadRejected) throw new Error("Evidence without non-empty content or URI was accepted.");
+
+  let mismatchedTaskRejected = false;
+  try {
+    await service.capture({ ...input, taskId: "foreign-task" });
+  } catch (error) {
+    mismatchedTaskRejected = error instanceof Error &&
+      error.message.includes("does not match");
   }
+  if (!mismatchedTaskRejected) throw new Error("Evidence bound to a mismatched task was accepted.");
+
+  let mismatchedExecutionRejected = false;
+  try {
+    await service.capture({ ...input, executionRequestId: undefined });
+  } catch (error) {
+    mismatchedExecutionRejected = error instanceof Error &&
+      error.message.includes("does not match");
+  }
+  if (!mismatchedExecutionRejected) throw new Error("Evidence with a mismatched execution binding was accepted.");
 
   const captured = await service.capture({ ...input, title: "  Async evidence contract  ", verificationRequestId: " verification-1 " });
   const loaded = await service.get(captured.id);
@@ -55,17 +102,14 @@ async function main(): Promise<void> {
   if ((await service.forTask("task-1")).length !== 1 || (await service.count()) !== 1) {
     throw new Error("Task query or evidence count is incorrect.");
   }
-  if (await otherUser.get(captured.id)) {
-    throw new Error("Evidence leaked across user tenant scopes.");
-  }
-  if ((await otherUser.count()) !== 0) {
-    throw new Error("Evidence count leaked across user tenant scopes.");
-  }
+  if (await otherUser.get(captured.id)) throw new Error("Evidence leaked across user tenant scopes.");
+  if ((await otherUser.count()) !== 0) throw new Error("Evidence count leaked across user tenant scopes.");
 
   console.log("Async tenant-scoped evidence service: PASS");
   console.log({
     evidenceCaptured: true,
-    validationFailClosed: missingVerificationRejected && missingPayloadRejected,
+    validationFailClosed: missingVerificationRejected && missingPayloadRejected &&
+      mismatchedTaskRejected && mismatchedExecutionRejected,
     tenantIsolation: true,
     appendOnlyServiceSurface: true,
   });
