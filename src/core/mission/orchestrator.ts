@@ -511,7 +511,11 @@ export class MissionOrchestrator {
   ): Promise<MissionSnapshot> {
     const scope = input.scope;
     requireCompleteScope(scope);
-    return input.persistence.transaction(scope, async (transaction) => {
+    const completeScope: TenantScope & { userId: string } = {
+      ...scope,
+      userId: scope.userId as string,
+    };
+    return input.persistence.transaction(completeScope, async (transaction) => {
       const missionRecord = await transaction.get<Mission>(
         scope, "MISSION", input.missionId,
       );
