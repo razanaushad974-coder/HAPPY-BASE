@@ -21,7 +21,7 @@ assert.ok(board.includes("const activeRequestId = requestScope === requestStorag
 assert.ok(board.includes("const activeRequestStatus = requestScope === requestStoragePrefix ? requestStatus : null"));
 assert.ok(board.includes("encodeURIComponent(activeRequestId)"));
 assert.ok(!board.includes("encodeURIComponent(requestId)"));
-assert.equal((board.match(/encodeURIComponent\(activeRequestId\)/g) ?? []).length, 3);
+assert.equal((board.match(/encodeURIComponent\(activeRequestId\)/g) ?? []).length, 4);
 assert.ok(board.includes("window.setTimeout(() =>"));
 assert.ok(board.includes("return () => window.clearTimeout(handle)"));
 assert.ok(board.includes("request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string }"));
