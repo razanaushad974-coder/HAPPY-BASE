@@ -1,5 +1,6 @@
 import type { AsyncHappyStateStore } from "../state/async-happy-state-store";
 import type { Evidence } from "../evidence/types";
+import { isValidPersistedEvidence } from "../evidence/async-service";
 import type { Mission, MissionTask } from "../mission/types";
 import type { ExecutionRequest } from "../execution/types";
 import type { CriterionEvaluation, TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "./types";
@@ -121,7 +122,8 @@ export class AsyncVerificationService {
         uniqueEvidenceIds.map((id) => transactionState.evidence<Evidence>().get(id)),
       );
       const matchedEvidence = evidenceRows.flatMap((item) =>
-        item && item.id === item.data.id && this.matchesRequest(item.data, request) ? [item] : [],
+        item && isValidPersistedEvidence(item.data, item.id) &&
+        this.matchesRequest(item.data, request) ? [item] : [],
       );
       const evidenceIds = matchedEvidence.map((item) => item.id);
       const requiredCriteria = request.criteria.filter((criterion) => criterion.required);
