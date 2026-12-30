@@ -21,9 +21,6 @@ const EVIDENCE_TYPES = new Set<EvidenceType>([
   "TEXT", "JSON", "FILE", "SCREENSHOT", "VIDEO", "AUDIO", "API_RESPONSE",
   "DATABASE_RESULT", "COMMAND_OUTPUT", "TEST_RESULT", "LOG", "HUMAN_CONFIRMATION",
 ]);
-const EVIDENCE_SOURCES = new Set<EvidenceSource>([
-  "EXECUTION", "FILE", "API", "BROWSER", "DATABASE", "COMMAND", "TEST", "HUMAN", "SYSTEM",
-]);
 
 function response(status: number, payload: Record<string, unknown>) {
   return NextResponse.json(payload, {
@@ -41,9 +38,10 @@ function boundedString(value: unknown, maximum: number): value is string {
 }
 
 /**
- * Captures evidence only against an existing tenant-owned verification request.
- * The AsyncEvidenceService rechecks mission/task/execution binding in the same
- * persistence transaction; caller-supplied tenant identity is never trusted.
+ * Captures user-submitted evidence only against an existing tenant-owned
+ * verification request. Automated evidence sources (EXECUTION, TEST, API,
+ * DATABASE, BROWSER, COMMAND, FILE and SYSTEM) must be written by their
+ * trusted server-side adapters, never asserted by a browser caller.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -75,7 +73,7 @@ export async function POST(request: NextRequest) {
     if (!boundedString(body.verificationRequestId, 128) || !boundedString(body.missionId, 128) ||
         !boundedString(body.taskId, 128) || !boundedString(body.title, 500) ||
         !EVIDENCE_TYPES.has(body.type as EvidenceType) ||
-        !EVIDENCE_SOURCES.has(body.source as EvidenceSource) ||
+        body.source !== "HUMAN" ||
         (body.executionRequestId !== undefined && !boundedString(body.executionRequestId, 128)) ||
         (body.content !== undefined && !boundedString(body.content, 32_000)) ||
         (body.uri !== undefined && !boundedString(body.uri, 4_096)) ||
@@ -108,7 +106,7 @@ export async function POST(request: NextRequest) {
       taskId: body.taskId.trim(),
       ...(typeof body.executionRequestId === "string" ? { executionRequestId: body.executionRequestId.trim() } : {}),
       type: body.type as EvidenceType,
-      source: body.source as EvidenceSource,
+      source: "HUMAN",
       title: body.title.trim(),
       ...(typeof body.content === "string" ? { content: body.content } : {}),
       ...(typeof body.uri === "string" ? { uri: body.uri } : {}),
