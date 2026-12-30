@@ -51,6 +51,47 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   // Reuse the key for identical retries after ambiguous network outcomes.
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
+  const requestStoragePrefix = "happy:workspace-execution:" + tenant.organizationId + ":" + tenant.workspaceId + ":" + missionId + ":" + task.id;
+
+  useEffect(() => {
+    idempotencyRef.current = null;
+    setRequestId("");
+    setRequestStatus(null);
+    setGrantMessage("");
+    try {
+      const savedRequestId = window.sessionStorage.getItem(requestStoragePrefix + ":request");
+      if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) setRequestId(savedRequestId);
+      const savedIntent = window.sessionStorage.getItem(requestStoragePrefix + ":intent");
+      if (savedIntent) {
+        const parsed = JSON.parse(savedIntent) as { fingerprint?: unknown; key?: unknown };
+        if (typeof parsed.fingerprint === "string" && typeof parsed.key === "string" && /^[A-Za-z0-9._:-]{8,160}$/.test(parsed.key)) {
+          idempotencyRef.current = { fingerprint: parsed.fingerprint, key: parsed.key };
+        }
+      }
+    } catch {
+      // Storage can be disabled; in-memory idempotency remains available.
+    }
+  }, [requestStoragePrefix]);
+
+  useEffect(() => {
+    if (!requestId) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/execution/requests/" + encodeURIComponent(requestId), {
+          credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        });
+        const payload = await response.json() as { status?: string; request?: { capability: string; approvalStatus: string; executionStatus: string } };
+        if (controller.signal.aborted || !response.ok || payload.status !== "READY" || !payload.request) return;
+        setRequestStatus({ capability: payload.request.capability, approvalStatus: payload.request.approvalStatus, executionStatus: payload.request.executionStatus });
+        setMessage("Approval: " + payload.request.approvalStatus + " · Execution: " + payload.request.executionStatus + ". No task has been dispatched.");
+      } catch {
+        // Cached IDs are not proof of state; retain the ID for explicit refresh.
+      }
+    })();
+    return () => controller.abort();
+  }, [requestId]);
+
   async function refreshRequestStatus() {
     if (!requestId) return;
     try {
@@ -148,6 +189,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
     if (!idempotencyRef.current || idempotencyRef.current.fingerprint !== serializedBody) {
       idempotencyRef.current = { fingerprint: serializedBody, key: "workspace-task:" + crypto.randomUUID() };
     }
+    try {
+      window.sessionStorage.setItem(requestStoragePrefix + ":intent", JSON.stringify(idempotencyRef.current));
+    } catch {
+      // The request still uses its in-memory idempotency key when storage is unavailable.
+    }
     setBusy(true);
     setError(false);
     try {
@@ -162,6 +208,12 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
         throw new Error("EXECUTION_REQUEST_RESPONSE_UNVERIFIED");
       }
       idempotencyRef.current = null;
+      try {
+        window.sessionStorage.removeItem(requestStoragePrefix + ":intent");
+        window.sessionStorage.setItem(requestStoragePrefix + ":request", payload.requestId);
+      } catch {
+        // The live component retains the verified request ID.
+      }
       setRequestId(payload.requestId);
       setRequestStatus(payload.approvalStatus ? { capability: task.executionCapability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
       setGrantMessage("");
