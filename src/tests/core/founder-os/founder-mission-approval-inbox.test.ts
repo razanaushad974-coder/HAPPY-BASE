@@ -45,4 +45,5 @@ assert.match(dashboard, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
 assert.match(dashboard, /window\.clearInterval\(timer\)/);
 assert.match(dashboard, /if \(!active \|\| inFlight\) return/);
 assert.match(dashboard, /await refreshExecutionRequestInbox\(identity\.organizationId, identity\.workspaceId\)/);
-\nconsole.log("Founder mission approval inbox UI contract: PASS");
+
+console.log("Founder mission approval inbox UI contract: PASS");
