@@ -83,6 +83,33 @@ async function main(): Promise<void> {
 
   const rootTaskId = snapshot.graph.roots[0];
   if (!rootTaskId) throw new Error("Durable mission did not persist a root task.");
+
+  // The storage key and immutable task identity must agree before any transition.
+  const originalRootTask = await persistence.get(scope, "TASK", rootTaskId);
+  if (!originalRootTask) throw new Error("Durable root task record is missing.");
+  await persistence.transaction(scope, async (tx) => {
+    await tx.update(scope, "TASK", rootTaskId, originalRootTask.version, {
+      ...originalRootTask.data,
+      id: "tampered-task-identity",
+    });
+  });
+  let mismatchedTaskIdentityDenied = false;
+  try {
+    await orchestrator.transitionTaskDurable({
+      scope, persistence, missionId: snapshot.mission.id, taskId: rootTaskId, status: "RUNNING",
+    });
+  } catch {
+    mismatchedTaskIdentityDenied = true;
+  }
+  if (!mismatchedTaskIdentityDenied) {
+    throw new Error("Durable mission accepted a task whose stored identity did not match its storage key.");
+  }
+  const tamperedRootTask = await persistence.get(scope, "TASK", rootTaskId);
+  if (!tamperedRootTask) throw new Error("Tampered root task record disappeared.");
+  await persistence.transaction(scope, async (tx) => {
+    await tx.update(scope, "TASK", rootTaskId, tamperedRootTask.version, originalRootTask.data);
+  });
+
   const running = await orchestrator.transitionTaskDurable({
     scope, persistence, missionId: snapshot.mission.id, taskId: rootTaskId, status: "RUNNING",
   });
