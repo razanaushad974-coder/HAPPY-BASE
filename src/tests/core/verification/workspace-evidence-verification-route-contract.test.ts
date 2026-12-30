@@ -21,6 +21,11 @@ for (const route of [evidenceRoute, verificationRoute, verificationRequestRoute]
 }
 assert.match(evidenceRoute, /new AsyncEvidenceService\(state\)\.capture/);
 assert.match(evidenceRoute, /EVIDENCE_BINDING_REJECTED/);
+// Browser callers may submit human evidence only. Automated evidence must be
+// captured by trusted server-side adapters and cannot be self-attested by HTTP.
+assert.match(evidenceRoute, /body\.source !== "HUMAN"/);
+assert.match(evidenceRoute, /source: "HUMAN"/);
+assert.doesNotMatch(evidenceRoute, /EVIDENCE_SOURCES/);
 assert.match(evidenceService, /verificationRequestId/);
 assert.match(evidenceService, /executionRequestId/);
 assert.match(evidenceService, /transactionState\.evidence<Evidence>\(\)\.create/);
