@@ -373,7 +373,20 @@ async function main(): Promise<void> {
         capability: input.capability,
         status: "COMPLETED",
         evidenceIds: [],
+        startedAt: "2026-12-01T10:00:00.000Z",
         completedAt: "not-a-timestamp",
+      }),
+    },
+    {
+      key: "completion-before-start",
+      result: (input) => ({
+        id: "result-completion-before-start",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: [],
+        startedAt: "2026-12-01T10:01:00.000Z",
+        completedAt: "2026-12-01T10:00:00.000Z",
       }),
     },
   ];
