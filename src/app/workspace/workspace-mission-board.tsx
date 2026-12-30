@@ -90,7 +90,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       }
     })();
     return () => controller.abort();
-  }, [requestId]);
+  }, [requestId, missionId, task.id]);
 
   async function refreshRequestStatus() {
     if (!requestId) return;
@@ -152,7 +152,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       active = false;
       window.clearInterval(timer);
     };
-  }, [requestId, requestStatus?.approvalStatus]);
+  }, [requestId, requestStatus?.approvalStatus, missionId, task.id]);
 
   async function createFileGrant() {
     if (!requestId || requestStatus?.capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
