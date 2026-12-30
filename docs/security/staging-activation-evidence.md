@@ -1,3 +1,32 @@
+# Current staging revalidation — 2026-12-30
+
+This section supersedes earlier hosted-connectivity and migration-ledger claims below for this read-only revalidation.
+
+## Supabase staging
+
+- Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) is `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.002`.
+- The hosted migration API returned **39 entries**, ending with migrations `0032` through `0036` (atomic mission graph, authenticated mission approvals, execution request/task binding, founder inbox, immutable task contract). These are confirmed in the hosted migration ledger; source filename timestamps still do not map one-to-one to server-generated ledger versions.
+- Inspected tenant, execution, outbox, lease, evidence, and worker tables have RLS enabled. All inspected row counts are currently zero, including organization/workspace memberships, execution requests, task leases, dispatch outbox, worker principal registry, worker tenant grants, and invocation ledger.
+- Security lint warnings remain: leaked-password protection is disabled; authenticated-callable SECURITY DEFINER functions require per-function authorization review; an RLS init-plan performance warning is present. No blanket ACL change was made.
+- This was a read-only audit. No tenant, membership, worker identity, tenant grant, secret, or execution row was created. No DDL/grant change was made during this revalidation.
+
+## Exact-head source checks
+
+PR #66 head `8f7786d3dafbe22ab57aee6cfe2a1c32f129f13b` remains open/unmerged. The following exact-head runs completed successfully:
+
+- HAPPY CI: [52734084699](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084699).
+- AWS worker container validation: [52734084547](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084547).
+- PostgreSQL security integration: [52734084555](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084555).
+- Canonical PostgreSQL 17 migration/ledger replay: [52734084587](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084587).
+
+These are CI/disposable-database results only; they do not prove a live founder-to-worker execution.
+
+## Activation status
+
+**BLOCKED — live worker activation and full end-to-end acceptance are not established.** A real founder-authenticated tenant and memberships, dedicated worker LOGIN and verified `session_user`/`current_user`, worker principal and tenant grants, trusted AWS workload identity, least-privilege secrets/network, live provider dispatch, and persisted evidence/verification acceptance remain outstanding. AWS Organizations SCP restrictions remain an external provisioning blocker. Production remains untouched.
+
+---
+
 # Current revalidation — 2026-12-23 (supersedes earlier snapshots for current readiness)
 
 This section records the latest checks available on 2026-12-23. Older dated sections below remain historical evidence and must not be treated as a fresh current-state check.
