@@ -400,3 +400,22 @@ These tests do **not** provision hosted storage, create a founder tenant, enable
 ## Activation decision
 
 **BLOCKED — hosted worker and FILE storage are not activated.** Required next actions are reviewed staging-only provisioning of the canonical founder tenant/memberships, a private tenant-scoped storage bucket and narrowly scoped RLS policies, a dedicated worker LOGIN plus real TLS session-principal proof, operator-managed worker principal/tenant grants, trusted AWS task-role identity and restricted network/secrets, and hosted end-to-end execution/verification acceptance. AWS Organizations SCP restrictions remain an external provisioning gate. No hosted data, schema, grants, roles, storage buckets, secrets, AWS resources, or production resources were changed by this read-only revalidation.
+
+
+# Exact-head CI revalidation — 2026-12-30 (source head 88152fbd5c3e8b1a5bea47207f90122f171c547d)
+
+This entry supersedes the earlier 2026-12-30 CI subsection above for the current PR #66 source head. The source head is documentation-only relative to the prior code validation head; the workflow runs below were triggered for this exact head.
+
+| Workflow | Run | Result | Scope |
+|---|---:|---|---|
+| HAPPY CI push | 52787607887 | SUCCESS | lint, TypeScript, security/contract tests, production build |
+| HAPPY CI pull request | 52787613814 | SUCCESS | lint, TypeScript, security/contract tests, production build |
+| PostgreSQL security integration | 52787613788 | SUCCESS | isolated authorization/concurrency, FILE grant lifecycle, execution invocation ledger integration |
+| Canonical Supabase migration and ledger replay | 52787613730 | SUCCESS | clean disposable local Supabase/PostgreSQL 17 replay, worker/RPC checks, FILE grant lifecycle, mission graph/approval, Model B recovery, Auth JWT tenant isolation |
+| AWS worker container validation | 52787613714 | SUCCESS | worker image build, non-root runtime and entrypoint checks; no publish/deployment |
+
+The canonical replay's final generated-migration commit step was skipped because this was a pull-request event. All database replay and integration work ran against a disposable local Supabase instance, not the hosted staging project.
+
+Hosted staging facts above remain unchanged and separately verified: 39 migration-ledger entries ending at 0036; zero Storage buckets; zero Storage schema policies; five inspected worker roles all LOGIN-disabled; no canonical founder tenant or worker tenant grant. No hosted migration, SQL/grant/role/storage mutation, AWS provisioning, secret change, worker deployment, PR merge, or production deployment was performed.
+
+PR #66 remains Draft/open/unmerged. Exact-head CI is green, but hosted FILE storage, trusted worker activation, live dispatch, and full authenticated end-to-end acceptance remain incomplete.
