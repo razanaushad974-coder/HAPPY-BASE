@@ -1159,6 +1159,34 @@ async function run(): Promise<void> {
     failedReadbackRun.reconciliation.reason === "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_FAILED",
   "persisted evidence read failure must fail closed rather than report reconciliation recorded");
 
+  // Provider reconciliation is a secondary read-only operation. If its
+  // status endpoint throws, the worker must return a durable blocked result
+  // rather than reject the whole scheduler iteration or lose the ambiguity.
+  const providerLookupFailureRun = await runNextDurableDispatch({
+    broker: ambiguousBroker,
+    tenantScope,
+    ownerId: "worker-instance-42",
+    leaseMilliseconds: 30_000,
+    identityProvider: { async getVerifiedWorkerIdentity() { return workerIdentity; } },
+    provider: {
+      providerId: "durable-provider",
+      supportsIdempotencyKeys: true,
+      async dispatch() { throw new Error("transport closed after provider accepted request"); },
+    },
+    reconciliationProvider: {
+      providerId: "durable-provider",
+      supportsIdempotencyKeys: true,
+      async lookupByIdempotencyKey() { throw new Error("provider status endpoint unavailable"); },
+    },
+    now: () => workerNow * 1000,
+  });
+  assert(providerLookupFailureRun.status === "PROCESSED" &&
+    providerLookupFailureRun.result.status === "RECORDED" &&
+    providerLookupFailureRun.result.outcome === "AMBIGUOUS" &&
+    providerLookupFailureRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
+    providerLookupFailureRun.reconciliation.reason === "PROVIDER_RECONCILIATION_FAILED",
+  "provider reconciliation exceptions must be contained and leave the dispatch explicitly ambiguous");
+
   const emptyQueueResult = await runNextDurableDispatch({
     broker: {
       async claimNextDispatch() { return null; },
