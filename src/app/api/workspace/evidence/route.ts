@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { readBoundedJsonRequest } from "@/core/founder-os/bounded-json-request";
 import { AsyncEvidenceService } from "@/core/evidence/async-service";
-import type { EvidenceSource, EvidenceType } from "@/core/evidence/types";
+import type { EvidenceType } from "@/core/evidence/types";
 import { SupabaseTenantPersistenceAdapter } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import type { SupabaseTenantPersistenceClient } from "@/core/persistence/adapters/supabase-tenant-adapter";
 import { createAsyncHappyStateStore } from "@/core/state/async-factory";
