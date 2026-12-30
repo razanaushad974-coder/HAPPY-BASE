@@ -114,8 +114,14 @@ async function main(): Promise<void> {
     "evidence-storage-key",
     { ...validRecord.data, id: "spoofed-evidence-id" },
   );
+  const malformedPersistedEvidence = await ownerStore.evidence<Evidence>().create(
+    "malformed-persisted-evidence",
+    { ...validRecord.data, id: "malformed-persisted-evidence", content: 42 } as never,
+  );
 
-  const result = await verifier.verify(request.id, [valid.id, mismatchedStorageId.id, valid.id]);
+  const result = await verifier.verify(request.id, [
+    valid.id, mismatchedStorageId.id, malformedPersistedEvidence.id, valid.id,
+  ]);
   if (result.status !== "PARTIAL" || result.failureReason !== "SEMANTIC_VERIFIER_NOT_CONNECTED") {
     throw new Error("Evidence presence was incorrectly treated as semantic success.");
   }
