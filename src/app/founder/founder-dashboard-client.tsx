@@ -239,7 +239,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
       executionRequestInboxRequestRef.current += 1;
       window.clearInterval(timer);
     };
-  }, [snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId, executionRequestInbox?.length, refreshExecutionRequestInbox]);
+  }, [snapshot?.identity, refreshExecutionRequestInbox]);
 
   async function decideExecutionRequest(item: PendingExecutionRequest, decision: "APPROVED" | "REJECTED") {
     const reason = (executionRequestReasons[item.requestId] ?? "").trim();
