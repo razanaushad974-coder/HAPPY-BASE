@@ -58,19 +58,25 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
 
   useEffect(() => {
     idempotencyRef.current = null;
-    try {
-      const savedRequestId = window.sessionStorage.getItem(requestStoragePrefix + ":request");
-      if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) { setRequestScope(requestStoragePrefix); setRequestId(savedRequestId); }
-      const savedIntent = window.sessionStorage.getItem(requestStoragePrefix + ":intent");
-      if (savedIntent) {
-        const parsed = JSON.parse(savedIntent) as { fingerprint?: unknown; key?: unknown };
-        if (typeof parsed.fingerprint === "string" && typeof parsed.key === "string" && /^[A-Za-z0-9._:-]{8,160}$/.test(parsed.key)) {
-          idempotencyRef.current = { fingerprint: parsed.fingerprint, key: parsed.key };
+    const handle = window.setTimeout(() => {
+      try {
+        const savedRequestId = window.sessionStorage.getItem(requestStoragePrefix + ":request");
+        if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) {
+          setRequestScope(requestStoragePrefix);
+          setRequestId(savedRequestId);
         }
+        const savedIntent = window.sessionStorage.getItem(requestStoragePrefix + ":intent");
+        if (savedIntent) {
+          const parsed = JSON.parse(savedIntent) as { fingerprint?: unknown; key?: unknown };
+          if (typeof parsed.fingerprint === "string" && typeof parsed.key === "string" && /^[A-Za-z0-9._:-]{8,160}$/.test(parsed.key)) {
+            idempotencyRef.current = { fingerprint: parsed.fingerprint, key: parsed.key };
+          }
+        }
+      } catch {
+        // Storage can be disabled; in-memory idempotency remains available.
       }
-    } catch {
-      // Storage can be disabled; in-memory idempotency remains available.
-    }
+    }, 0);
+    return () => window.clearTimeout(handle);
   }, [requestStoragePrefix]);
 
   useEffect(() => {
@@ -93,9 +99,9 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   }, [activeRequestId, missionId, task.id]);
 
   async function refreshRequestStatus() {
-    if (!requestId) return;
+    if (!activeRequestId) return;
     try {
-      const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}`, {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(activeRequestId)}`, {
         credentials: "same-origin", cache: "no-store",
       });
       const payload = await response.json() as {
@@ -214,6 +220,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       } catch {
         // The live component retains the verified request ID.
       }
+      setRequestScope(requestStoragePrefix);
       setRequestScope(requestStoragePrefix);
       setRequestId(payload.requestId);
       setRequestStatus(payload.approvalStatus ? { capability: task.executionCapability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
