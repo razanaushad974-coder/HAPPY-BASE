@@ -81,8 +81,8 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
         const response = await fetch("/api/execution/requests/" + encodeURIComponent(requestId), {
           credentials: "same-origin", cache: "no-store", signal: controller.signal,
         });
-        const payload = await response.json() as { status?: string; request?: { capability: string; approvalStatus: string; executionStatus: string } };
-        if (controller.signal.aborted || !response.ok || payload.status !== "READY" || !payload.request) return;
+        const payload = await response.json() as { status?: string; request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string } };
+        if (controller.signal.aborted || !response.ok || payload.status !== "READY" || !payload.request || payload.request.missionId !== missionId || payload.request.taskId !== task.id) return;
         setRequestStatus({ capability: payload.request.capability, approvalStatus: payload.request.approvalStatus, executionStatus: payload.request.executionStatus });
         setMessage("Approval: " + payload.request.approvalStatus + " · Execution: " + payload.request.executionStatus + ". No task has been dispatched.");
       } catch {
@@ -100,9 +100,9 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       });
       const payload = await response.json() as {
         status?: string;
-        request?: { capability: string; approvalStatus: string; executionStatus: string };
+        request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string };
       };
-      if (!response.ok || payload.status !== "READY" || !payload.request) {
+      if (!response.ok || payload.status !== "READY" || !payload.request || payload.request.missionId !== missionId || payload.request.taskId !== task.id) {
         setMessage(payload.status ?? "Could not verify request status as its executor.");
         return;
       }
@@ -132,9 +132,9 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
         });
         const payload = await response.json() as {
           status?: string;
-          request?: { capability: string; approvalStatus: string; executionStatus: string };
+          request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string };
         };
-        if (!active || !response.ok || payload.status !== "READY" || !payload.request) return;
+        if (!active || !response.ok || payload.status !== "READY" || !payload.request || payload.request.missionId !== missionId || payload.request.taskId !== task.id) return;
         setRequestStatus({
           capability: payload.request.capability,
           approvalStatus: payload.request.approvalStatus,
