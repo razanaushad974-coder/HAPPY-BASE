@@ -217,6 +217,29 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     }
   }, []);
 
+  // Keep the founder's pending execution-request inbox current using read-only polling.
+  // The verified tenant identity is the only polling scope; no approval is issued here.
+  useEffect(() => {
+    const identity = snapshot?.identity;
+    if (!identity || !executionRequestInbox || executionRequestInbox.length === 0) return;
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        await refreshExecutionRequestInbox(identity.organizationId, identity.workspaceId);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId, executionRequestInbox?.length, refreshExecutionRequestInbox]);
+
   async function decideExecutionRequest(item: PendingExecutionRequest, decision: "APPROVED" | "REJECTED") {
     const reason = (executionRequestReasons[item.requestId] ?? "").trim();
     if (!reason || reason.length > 1000) {
