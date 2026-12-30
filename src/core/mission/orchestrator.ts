@@ -72,6 +72,7 @@ import type { TenantScope } from "../state/types";
 
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
+import { isValidPersistedEvidence } from "../evidence/async-service";
 import type { HappyMemory } from "../memory/types";
 import {
   requireCompleteScope,
@@ -584,8 +585,8 @@ export class MissionOrchestrator {
         );
         if (evidence.some((record, index) =>
           !record ||
+          !isValidPersistedEvidence(record.data, record.id) ||
           record.id !== verification.data.evidenceIds[index] ||
-          record.data.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
           record.data.taskId !== input.taskId ||
