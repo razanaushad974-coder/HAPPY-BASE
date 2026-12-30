@@ -115,6 +115,7 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
     return () => {
       active = false;
       controller?.abort();
+      setLoading(false);
       window.clearInterval(timer);
     };
   }, [tenant, refresh, busyId]);
