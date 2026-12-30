@@ -1,3 +1,37 @@
+# Current hosted staging revalidation — 2026-12-30
+
+This section supersedes the older hosted-connectivity and migration-count statements below for the 2026-12-30 read-only revalidation.
+
+## Hosted Supabase — verified read-only
+
+- Project: `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`), region `ap-northeast-1`, status `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.002`.
+- The Supabase migration API returned **39 entries**. The latest five are:
+  - `20261230105201 happy_atomic_mission_graph_create_0032`
+  - `20261230105204 happy_authenticated_mission_approvals_0033`
+  - `20261230105207 happy_execution_request_task_binding_0034`
+  - `20261230105210 happy_execution_request_founder_inbox_0035`
+  - `20261230105228 happy_execution_request_task_contract_0036`
+- These are hosted-ledger observations from the Supabase migration API. Their server-generated versions/names are not a one-to-one match for the source filenames; do not use `supabase db push` until the documented migration-history reconciliation is completed.
+- Read-only table inventory confirms RLS enabled on the inspected tenant, execution, lease, outbox, reconciliation, and worker registry tables. Row counts are currently **0** for organizations, workspaces, organization/workspace memberships, tenant records, execution requests, approval events, task leases, dispatch outbox, reconciliation evidence, worker principal registry, worker tenant grants, and invocation ledger.
+- Security lint still reports warnings, including leaked-password protection disabled, authenticated-callable SECURITY DEFINER functions, and an RLS initialization-plan performance warning. These require function-by-function grant/authorization review; do not blanket-revoke intended authenticated RPCs.
+- No founder tenant, membership, worker principal, worker tenant grant, or execution data was created during this audit. No hosted DDL, grants, inserts, or worker activation were performed in this revalidation.
+
+## Exact-head source validation
+
+- PR #66: [HAPPY unified integration — disjoint recovery and FILE lifecycle port](https://github.com/razanaushad974-coder/HAPPY-BASE/pull/66), head `8f7786d3dafbe22ab57aee6cfe2a1c32f129f13b`, still open and unmerged.
+- Exact-head GitHub Actions:
+  - HAPPY CI run [52734084699](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084699): **PASS**.
+  - AWS worker container validation run [52734084547](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084547): **PASS**.
+  - PostgreSQL security integration run [52734084555](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084555): **PASS**.
+  - Canonical PostgreSQL 17 migration/ledger replay run [52734084587](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084587): **PASS**.
+- These results prove the exact-head CI and disposable PostgreSQL replay gates only. They do not prove a live founder-to-worker execution or AWS worker activation.
+
+## Activation decision
+
+**NOT READY for live worker activation.** The hosted tenant and worker tables are empty; dedicated worker LOGIN/session identity, registered principal and tenant grants, verified AWS workload identity, deployed worker, live provider dispatch, and founder-authenticated end-to-end acceptance remain unproven. Existing AWS Organizations SCP restrictions remain an external blocker. Production remains untouched.
+
+---
+
 # HAPPY Supabase staging migration chain
 
 **Status:** 36-migration ordered source chain; migrations through 0035 validated by isolated local replay. Migration 0036 is pending its own CI replay. Hosted migration application is NOT verified. Hosted migration application is NOT verified: the staging SQL endpoint timed out during read-only connectivity checks. No hosted DDL, grants, or production changes are claimed. Reconcile the hosted migration ledger before any staging apply.
