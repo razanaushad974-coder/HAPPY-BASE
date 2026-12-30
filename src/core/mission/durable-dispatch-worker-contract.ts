@@ -581,21 +581,34 @@ export async function runNextDurableDispatch(input: {
         persistedObservedAt = evidence.observedAt;
       },
     };
-    const observedAtMs = (input.now ?? Date.now)();
+    let observedAtMs: number;
+    try {
+      observedAtMs = (input.now ?? Date.now)();
+    } catch {
+      observedAtMs = Number.NaN;
+    }
     if (!Number.isFinite(observedAtMs) || observedAtMs < 0) {
       reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "RECONCILIATION_CLOCK_UNAVAILABLE" };
     } else {
-      reconciliation = await reconcileProviderDispatch(
-        {
-          outboxId: outbox.outboxId,
-          idempotencyKey: outbox.idempotencyKey,
-          providerId: input.reconciliationProvider.providerId,
-          originalOutcome: result.outcome,
-        },
-        input.reconciliationProvider,
-        evidenceStore,
-        new Date(observedAtMs).toISOString(),
-      );
+      try {
+        reconciliation = await reconcileProviderDispatch(
+          {
+            outboxId: outbox.outboxId,
+            idempotencyKey: outbox.idempotencyKey,
+            providerId: input.reconciliationProvider.providerId,
+            originalOutcome: result.outcome,
+          },
+          input.reconciliationProvider,
+          evidenceStore,
+          new Date(observedAtMs).toISOString(),
+        );
+      } catch {
+        // Reconciliation is read-only with respect to the provider, but its
+        // status lookup or evidence append can still fail. Preserve the
+        // already-recorded ambiguous dispatch and return an explicit blocked
+        // reconciliation result instead of rejecting the worker iteration.
+        reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_RECONCILIATION_FAILED" };
+      }
       if (reconciliation.status === "RECORDED") {
         if (!input.broker.listReconciliationEvidence || !persistedEvidenceId) {
           reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_UNAVAILABLE" };
