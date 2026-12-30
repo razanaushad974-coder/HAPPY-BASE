@@ -371,3 +371,32 @@ A read-only inspection of the 12 authenticated-callable SECURITY DEFINER RPC def
 An additive source migration candidate, `20261210110000_0030_protect_system_records_from_generic_mutation.sql`, now applies the same five-type reserved-record denylist to generic update and delete, preserves the authenticated-only RPC ACL, and keeps trusted dedicated workflows as the write path. The SQL contract test was expanded and added to `npm run test:security`.
 
 **Candidate only:** migration 0030 has not been applied to hosted staging. The new CI run has not yet been observed; do not treat this change as validated until CI passes and the migration is reviewed/replayed in a disposable PostgreSQL 17 environment. Do not apply it to hosted staging until that validation and migration-history reconciliation are complete. Production remains untouched.
+
+
+# Fresh hosted staging revalidation — 2026-12-30 (read-only)
+
+This section records direct Supabase control-plane, catalog, and SQL reads performed after the PR #66 local integration workflow. It supersedes earlier hosted-state claims for these inspected resources.
+
+## Hosted Supabase facts
+
+- Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) is `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.002`, region `ap-northeast-1`.
+- Hosted migration ledger returns **39 entries**, ending at source migration `0036` (task-bound execution request contract). This is a hosted catalog read, distinct from the successful disposable PostgreSQL 17 replay in CI.
+- The queried canonical tenant, membership, execution, dispatch, lease, worker principal/grant, and invocation tables report **0 rows**. No founder tenant or worker tenant grant is currently provisioned in this project.
+- `storage.buckets` returns **0 buckets** and `pg_policies` for schema `storage` returns **0 policies**. Therefore no Supabase Storage bucket or tenant storage RLS policy is configured in this project at this time.
+- The queried worker roles `happy_worker_dispatch`, `happy_worker_registry_owner`, `happy_worker_scheduler_rpc_owner`, `happy_worker_staging_ai`, and `happy_worker_tenant_persistence_rpc_owner` all report `rolcanlogin=false`. In particular, no dedicated staging worker LOGIN session is currently enabled by this inspection.
+- Supabase security checks report leaked-password protection disabled and 16 authenticated-callable SECURITY DEFINER functions requiring per-function authorization review. These are warnings, not evidence of an exploit; do not blanket-revoke or change ACLs without reviewing each function's intended authenticated contract.
+
+## Exact-head CI evidence
+
+At PR #66 head `fcd6f1c3d6135c5024c87ddcd820e5d38087d131`:
+
+- HAPPY CI run `52785467252`: SUCCESS.
+- PostgreSQL security integration run `52785467190`: SUCCESS.
+- AWS worker container validation run `52785467234`: SUCCESS (container validation only; no publication or deployment implied).
+- Canonical Supabase migration replay run `52785467201`: SUCCESS on disposable local Supabase PostgreSQL 17, including clean replay, dedicated worker LOGIN/RPC checks, canonical FILE grant lifecycle, real local JWT mission graph/approval, Model B recovery, and real Auth JWT tenant isolation. Migration history/evidence artifact uploaded. The generated-ledger commit step was skipped because the run was triggered by a pull_request event.
+
+These tests do **not** provision hosted storage, create a founder tenant, enable a hosted worker LOGIN, prove hosted TLS `session_user`/`current_user`, or establish live worker dispatch.
+
+## Activation decision
+
+**BLOCKED — hosted worker and FILE storage are not activated.** Required next actions are reviewed staging-only provisioning of the canonical founder tenant/memberships, a private tenant-scoped storage bucket and narrowly scoped RLS policies, a dedicated worker LOGIN plus real TLS session-principal proof, operator-managed worker principal/tenant grants, trusted AWS task-role identity and restricted network/secrets, and hosted end-to-end execution/verification acceptance. AWS Organizations SCP restrictions remain an external provisioning gate. No hosted data, schema, grants, roles, storage buckets, secrets, AWS resources, or production resources were changed by this read-only revalidation.
