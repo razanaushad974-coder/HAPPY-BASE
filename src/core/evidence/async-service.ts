@@ -22,14 +22,44 @@ export class AsyncEvidenceService {
     if (!input.missionId?.trim() || !input.taskId?.trim()) {
       throw new Error("Mission ID and task ID are required.");
     }
-    if (!input.title?.trim()) {
+    if (typeof input.title !== "string" || !input.title.trim()) {
       throw new Error("Evidence title is required.");
+    }
+    const allowedTypes = new Set([
+      "TEXT", "JSON", "FILE", "SCREENSHOT", "VIDEO", "AUDIO",
+      "API_RESPONSE", "DATABASE_RESULT", "COMMAND_OUTPUT", "TEST_RESULT",
+      "LOG", "HUMAN_CONFIRMATION",
+    ]);
+    const allowedSources = new Set([
+      "EXECUTION", "FILE", "API", "BROWSER", "DATABASE",
+      "COMMAND", "TEST", "HUMAN", "SYSTEM",
+    ]);
+    if (!allowedTypes.has(input.type) || !allowedSources.has(input.source)) {
+      throw new Error("Evidence type or source is unsupported.");
+    }
+    if (input.content !== undefined && typeof input.content !== "string") {
+      throw new Error("Evidence content must be a string.");
+    }
+    if (input.uri !== undefined &&
+        (typeof input.uri !== "string" || !input.uri.trim())) {
+      throw new Error("Evidence URI must be a non-empty string when supplied.");
     }
     if (
       (input.content === undefined || input.content.trim().length === 0) &&
       (input.uri === undefined || input.uri.trim().length === 0)
     ) {
       throw new Error("Evidence content or URI is required.");
+    }
+    if (input.checksum !== undefined &&
+        (typeof input.checksum !== "string" || !input.checksum.trim())) {
+      throw new Error("Evidence checksum must be a non-empty string when supplied.");
+    }
+    if (input.isPrimary !== undefined && typeof input.isPrimary !== "boolean") {
+      throw new Error("Evidence primary flag must be boolean.");
+    }
+    if (input.metadata !== undefined &&
+        (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata))) {
+      throw new Error("Evidence metadata must be a plain object when supplied.");
     }
 
     const verificationRequestId = input.verificationRequestId.trim();
@@ -107,8 +137,12 @@ export class AsyncEvidenceService {
   }
 
   async get(id: string): Promise<Evidence | undefined> {
-    const record = await this.state.evidence<Evidence>().get(id);
-    return record?.data;
+    const normalizedId = id.trim();
+    if (!normalizedId) return undefined;
+    const record = await this.state.evidence<Evidence>().get(normalizedId);
+    return record && record.id === normalizedId && record.data.id === normalizedId
+      ? record.data
+      : undefined;
   }
 
   async forVerification(verificationRequestId: string): Promise<Evidence[]> {
@@ -116,8 +150,11 @@ export class AsyncEvidenceService {
     if (!normalizedId) return [];
     const records = await this.state.evidence<Evidence>().list();
     return records
-      .map((record) => record.data)
-      .filter((evidence) => evidence.verificationRequestId === normalizedId);
+      .filter((record) =>
+        record.id === record.data.id &&
+        record.data.verificationRequestId === normalizedId,
+      )
+      .map((record) => record.data);
   }
 
   async forTask(taskId: string): Promise<Evidence[]> {
@@ -125,8 +162,11 @@ export class AsyncEvidenceService {
     if (!normalizedId) return [];
     const records = await this.state.evidence<Evidence>().list();
     return records
-      .map((record) => record.data)
-      .filter((evidence) => evidence.taskId === normalizedId);
+      .filter((record) =>
+        record.id === record.data.id &&
+        record.data.taskId === normalizedId,
+      )
+      .map((record) => record.data);
   }
 
   async count(): Promise<number> {
