@@ -197,6 +197,35 @@ async function main(): Promise<void> {
   assert(foreignRequestResultRejected,
     "completed ledger replay accepted an execution result for a different task request");
 
+  const missingCompletionReplayLedger: ExecutionInvocationLedger = {
+    async claim() {
+      return {
+        status: "COMPLETED",
+        observation: {
+          kind: "ACKNOWLEDGED",
+          provider: "happy-execution-engine:v1",
+          providerRequestId: "happy-execution:missing-completion-replay",
+          response: {
+            executionResultId: "result-missing-completion-replay",
+            requestId: request.id,
+            evidenceIds: [],
+            completedAt: null,
+          },
+        },
+      };
+    },
+    async complete() {},
+    async lookup() { return { status: "NOT_FOUND" }; },
+  };
+  const missingCompletionReplayProvider = new ExecutionEngineDispatchProvider(engine, missingCompletionReplayLedger);
+  const missingCompletionReplayRejected = await missingCompletionReplayProvider.dispatch(
+    request,
+    { idempotencyKey: "missing-completion-replay", outboxId: "missing-completion-replay-outbox" },
+  ).then(() => false, (error) =>
+    error instanceof Error && error.message === "EXECUTION_LEDGER_OBSERVATION_BINDING_INVALID");
+  assert(missingCompletionReplayRejected,
+    "acknowledged ledger replay without a completion timestamp was trusted");
+
   const misboundInProgressLedger: ExecutionInvocationLedger = {
     async claim() { return { status: "IN_PROGRESS", providerRequestId: "another-request" }; },
     async complete() {},
