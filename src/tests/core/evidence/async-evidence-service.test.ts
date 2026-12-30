@@ -82,6 +82,9 @@ async function main(): Promise<void> {
   const malformedMetadataRejected = await service.capture({
     ...input, metadata: ["not", "an", "object"] as never,
   }).then(() => false, () => true);
+  const nonPlainMetadataRejected = await service.capture({
+    ...input, metadata: new Date() as never,
+  }).then(() => false, () => true);
   const malformedPrimaryFlagRejected = await service.capture({
     ...input, isPrimary: "yes" as never,
   }).then(() => false, () => true);
@@ -95,7 +98,7 @@ async function main(): Promise<void> {
     ...input, content: { unsafe: true } as never,
   }).then(() => false, () => true);
   if (!unsupportedTypeRejected || !unsupportedSourceRejected ||
-      !malformedMetadataRejected || !malformedPrimaryFlagRejected ||
+      !malformedMetadataRejected || !nonPlainMetadataRejected || !malformedPrimaryFlagRejected ||
       !blankUriRejected || !malformedChecksumRejected || !malformedContentRejected) {
     throw new Error("Evidence accepted malformed runtime type, source, metadata, payload, checksum, or primary flag.");
   }
