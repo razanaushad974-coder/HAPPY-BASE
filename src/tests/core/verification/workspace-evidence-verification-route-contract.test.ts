@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 
 const evidenceRoute = readFileSync("src/app/api/workspace/evidence/route.ts", "utf8");
 const verificationRoute = readFileSync("src/app/api/workspace/verifications/route.ts", "utf8");
+const verificationRequestRoute = readFileSync("src/app/api/workspace/verifications/requests/route.ts", "utf8");
 const evidenceService = readFileSync("src/core/evidence/async-service.ts", "utf8");
 const verificationService = readFileSync("src/core/verification/async-service.ts", "utf8");
 
-for (const route of [evidenceRoute, verificationRoute]) {
+for (const route of [evidenceRoute, verificationRoute, verificationRequestRoute]) {
   assert.match(route, /resolveSupabaseRequestTenantContext/);
   assert.match(route, /createClient\(\)/);
   assert.match(route, /tenant\.context\.actor\.userId/);
@@ -23,6 +24,9 @@ assert.match(evidenceRoute, /EVIDENCE_BINDING_REJECTED/);
 assert.match(evidenceService, /verificationRequestId/);
 assert.match(evidenceService, /executionRequestId/);
 assert.match(evidenceService, /transactionState\.evidence<Evidence>\(\)\.create/);
+assert.match(verificationRequestRoute, /new AsyncVerificationService\(state\)\.registerRequest/);
+assert.match(verificationRequestRoute, /VERIFICATION_BINDING_REJECTED/);
+assert.match(verificationRequestRoute, /criteria\.some\(\(criterion\) => criterion\.required\)/);
 assert.match(verificationRoute, /new AsyncVerificationService\(state\)\.verify/);
 assert.match(verificationRoute, /completionAuthorized: result\.status === "PASSED" && result\.confidence === "HIGH"/);
 assert.match(verificationRoute, /VERIFICATION_REQUEST_NOT_FOUND/);
