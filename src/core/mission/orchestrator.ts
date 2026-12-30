@@ -533,6 +533,17 @@ export class MissionOrchestrator {
         completeScope, "MISSION", input.missionId,
       );
       if (!missionRecord) throw new TenantPersistenceError("RECORD_NOT_FOUND", "Mission record was not found.");
+      if (
+        missionRecord.id !== input.missionId ||
+        !missionRecord.data ||
+        typeof missionRecord.data !== "object" ||
+        missionRecord.data.id !== input.missionId ||
+        !Array.isArray(missionRecord.data.taskIds) ||
+        missionRecord.data.taskIds.some((id) => typeof id !== "string" || !id.trim()) ||
+        new Set(missionRecord.data.taskIds).size !== missionRecord.data.taskIds.length
+      ) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted mission identity or task graph index is malformed.");
+      }
 
       const taskRecords = await Promise.all(
         missionRecord.data.taskIds.map((id) =>
@@ -544,6 +555,15 @@ export class MissionOrchestrator {
       }
 
       const records = taskRecords.filter((record): record is NonNullable<typeof record> => Boolean(record));
+      if (records.some((record) =>
+        record.entityType !== "TASK" ||
+        record.id !== record.data?.id ||
+        record.data?.missionId !== input.missionId ||
+        !Array.isArray(record.data?.dependencyIds) ||
+        record.data.dependencyIds.some((id) => typeof id !== "string" || !id.trim())
+      )) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted task identity or mission binding is malformed.");
+      }
       const tasks = records.map((record) => record.data);
       const targetTask = tasks.find((task) => task.id === input.taskId);
       if (!targetTask) {
