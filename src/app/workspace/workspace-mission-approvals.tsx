@@ -49,13 +49,13 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
   const [message, setMessage] = useState("Approval inbox is available to authorized founders.");
   const [error, setError] = useState(false);
 
-  const refresh = useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+  const refresh = useCallback(async (signal?: AbortSignal, silent = false): Promise<boolean> => {
     if (!tenant) {
       setItems([]);
       setMessage("Verify a workspace to view its approval inbox.");
       return false;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(false);
     try {
       const query = new URLSearchParams({
@@ -85,7 +85,7 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
       setMessage(cause instanceof Error ? cause.message : "Could not load approval inbox.");
       return false;
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!silent && !signal?.aborted) setLoading(false);
     }
   }, [tenant]);
 
@@ -106,7 +106,7 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
       inFlight = true;
       controller = new AbortController();
       try {
-        await refresh(controller.signal);
+        await refresh(controller.signal, true);
       } finally {
         inFlight = false;
       }
@@ -115,7 +115,6 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
     return () => {
       active = false;
       controller?.abort();
-      setLoading(false);
       window.clearInterval(timer);
     };
   }, [tenant, refresh, busyId]);
