@@ -11,6 +11,8 @@ assert.ok(board.includes("useRef<{ fingerprint: string; key: string } | null>(nu
 assert.ok(board.includes("idempotencyRef.current.fingerprint !== serializedBody"));
 assert.ok(board.includes("happy:workspace-execution:"));
 assert.ok(board.includes("window.sessionStorage.getItem(requestStoragePrefix + \":request\")"));
+assert.ok(board.includes("// Never expose prior task approval state while this request ID is revalidated."));
+assert.ok(board.includes("setRequestStatus(null);"));
 assert.ok(board.includes("window.sessionStorage.getItem(requestStoragePrefix + \":intent\")"));
 assert.ok(board.includes("window.sessionStorage.setItem(requestStoragePrefix + \":intent\", JSON.stringify(idempotencyRef.current))"));
 assert.ok(board.includes("window.sessionStorage.setItem(requestStoragePrefix + \":request\", payload.requestId)"));
