@@ -73,6 +73,23 @@ async function main(): Promise<void> {
   }
   if (!missingPayloadRejected) throw new Error("Evidence without non-empty content or URI was accepted.");
 
+  const unsupportedTypeRejected = await service.capture({
+    ...input, type: "UNTRUSTED" as never,
+  }).then(() => false, () => true);
+  const unsupportedSourceRejected = await service.capture({
+    ...input, source: "UNTRUSTED" as never,
+  }).then(() => false, () => true);
+  const malformedMetadataRejected = await service.capture({
+    ...input, metadata: ["not", "an", "object"] as never,
+  }).then(() => false, () => true);
+  const malformedPrimaryFlagRejected = await service.capture({
+    ...input, isPrimary: "yes" as never,
+  }).then(() => false, () => true);
+  if (!unsupportedTypeRejected || !unsupportedSourceRejected ||
+      !malformedMetadataRejected || !malformedPrimaryFlagRejected) {
+    throw new Error("Evidence accepted malformed runtime type, source, metadata, or primary flag.");
+  }
+
   let mismatchedTaskRejected = false;
   try {
     await service.capture({ ...input, taskId: "foreign-task" });
@@ -104,6 +121,15 @@ async function main(): Promise<void> {
   }
   if (await otherUser.get(captured.id)) throw new Error("Evidence leaked across user tenant scopes.");
   if ((await otherUser.count()) !== 0) throw new Error("Evidence count leaked across user tenant scopes.");
+  await ownerStore.evidence().create("evidence-storage-key", {
+    ...captured, id: "spoofed-evidence-id",
+  });
+  if (await service.get("evidence-storage-key")) {
+    throw new Error("Evidence lookup exposed a record with mismatched storage identity.");
+  }
+  if ((await service.forVerification(verification.id)).some((item) => item.id === "spoofed-evidence-id")) {
+    throw new Error("Verification evidence lookup exposed a record with mismatched storage identity.");
+  }
 
   console.log("Async tenant-scoped evidence service: PASS");
   console.log({
