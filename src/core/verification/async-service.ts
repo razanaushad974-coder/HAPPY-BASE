@@ -5,10 +5,26 @@ import type { ExecutionRequest } from "../execution/types";
 import type { CriterionEvaluation, TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "./types";
 
 function isVerificationResult(value: unknown): value is VerificationResult {
-  return Boolean(
-    value && typeof value === "object" &&
-    "requestId" in value && "status" in value && "evidenceIds" in value,
-  );
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const result = value as Record<string, unknown>;
+  const stringArray = (candidate: unknown): candidate is string[] =>
+    Array.isArray(candidate) &&
+    candidate.every((item) => typeof item === "string" && item.trim().length > 0) &&
+    new Set(candidate).size === candidate.length;
+  return typeof result.id === "string" && result.id.trim().length > 0 &&
+    typeof result.requestId === "string" && result.requestId.trim().length > 0 &&
+    ["PENDING", "VERIFYING", "PASSED", "FAILED", "PARTIAL", "BLOCKED", "NOT_YET_CONNECTED"]
+      .includes(String(result.status)) &&
+    ["HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(String(result.confidence)) &&
+    stringArray(result.passedCriteria) &&
+    stringArray(result.failedCriteria) &&
+    stringArray(result.partialCriteria) &&
+    stringArray(result.evidenceIds) &&
+    typeof result.summary === "string" && result.summary.trim().length > 0 &&
+    (result.failureReason === undefined ||
+      (typeof result.failureReason === "string" && result.failureReason.trim().length > 0)) &&
+    typeof result.verifiedAt === "string" &&
+    Number.isFinite(Date.parse(result.verifiedAt));
 }
 
 /**
