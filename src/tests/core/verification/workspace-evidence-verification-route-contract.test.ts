@@ -33,7 +33,7 @@ assert.match(verificationRequestRoute, /new AsyncVerificationService\(state\)\.r
 assert.match(verificationRequestRoute, /VERIFICATION_BINDING_REJECTED/);
 assert.match(verificationRequestRoute, /criteria\.some\(\(criterion\) => criterion\.required\)/);
 assert.match(verificationRoute, /new AsyncVerificationService\(state\)\.verify/);
-assert.match(verificationRoute, /completionAuthorized: result\.status === "PASSED" && result\.confidence === "HIGH"/);
+assert.match(verificationRoute, /const completionAuthorized = result\.status === "PASSED" && result\.confidence === "HIGH";/);
 assert.match(verificationRoute, /VERIFICATION_REQUEST_NOT_FOUND/);
 assert.match(verificationService, /SEMANTIC_VERIFIER_NOT_CONNECTED/);
 assert.match(verificationService, /transactionState\.verification<VerificationResult>\(\)\.create/);
