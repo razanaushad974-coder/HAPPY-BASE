@@ -4,6 +4,46 @@ import type { ExecutionRequest } from "../execution/types";
 import type { VerificationRequest } from "../verification/types";
 import type { Evidence, EvidenceInput } from "./types";
 
+const EVIDENCE_TYPES = new Set([
+  "TEXT", "JSON", "FILE", "SCREENSHOT", "VIDEO", "AUDIO",
+  "API_RESPONSE", "DATABASE_RESULT", "COMMAND_OUTPUT", "TEST_RESULT",
+  "LOG", "HUMAN_CONFIRMATION",
+]);
+const EVIDENCE_SOURCES = new Set([
+  "EXECUTION", "FILE", "API", "BROWSER", "DATABASE",
+  "COMMAND", "TEST", "HUMAN", "SYSTEM",
+]);
+
+/** Rejects corrupt or identity-spoofed persisted evidence before it is exposed. */
+function isValidPersistedEvidence(value: unknown, storageId: string): value is Evidence {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (
+    item.id !== storageId ||
+    typeof item.verificationRequestId !== "string" || !item.verificationRequestId.trim() ||
+    typeof item.missionId !== "string" || !item.missionId.trim() ||
+    typeof item.taskId !== "string" || !item.taskId.trim() ||
+    typeof item.title !== "string" || !item.title.trim() ||
+    typeof item.type !== "string" || !EVIDENCE_TYPES.has(item.type) ||
+    typeof item.source !== "string" || !EVIDENCE_SOURCES.has(item.source) ||
+    typeof item.capturedAt !== "string" || !Number.isFinite(Date.parse(item.capturedAt)) ||
+    typeof item.isPrimary !== "boolean"
+  ) return false;
+  if (item.executionRequestId !== undefined &&
+      (typeof item.executionRequestId !== "string" || !item.executionRequestId.trim())) return false;
+  if (item.content !== undefined && typeof item.content !== "string") return false;
+  if (item.uri !== undefined && (typeof item.uri !== "string" || !item.uri.trim())) return false;
+  if (item.checksum !== undefined &&
+      (typeof item.checksum !== "string" || !item.checksum.trim())) return false;
+  if (item.metadata !== undefined) {
+    if (!item.metadata || typeof item.metadata !== "object" || Array.isArray(item.metadata)) return false;
+    const prototype = Object.getPrototypeOf(item.metadata);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+  }
+  return typeof item.content === "string" && item.content.trim().length > 0 ||
+    typeof item.uri === "string" && item.uri.trim().length > 0;
+}
+
 /**
  * Tenant-scoped asynchronous evidence service.
  *
@@ -140,7 +180,7 @@ export class AsyncEvidenceService {
     const normalizedId = id.trim();
     if (!normalizedId) return undefined;
     const record = await this.state.evidence<Evidence>().get(normalizedId);
-    return record && record.id === normalizedId && record.data.id === normalizedId
+    return record && isValidPersistedEvidence(record.data, normalizedId)
       ? record.data
       : undefined;
   }
@@ -151,7 +191,7 @@ export class AsyncEvidenceService {
     const records = await this.state.evidence<Evidence>().list();
     return records
       .filter((record) =>
-        record.id === record.data.id &&
+        isValidPersistedEvidence(record.data, record.id) &&
         record.data.verificationRequestId === normalizedId,
       )
       .map((record) => record.data);
@@ -163,13 +203,14 @@ export class AsyncEvidenceService {
     const records = await this.state.evidence<Evidence>().list();
     return records
       .filter((record) =>
-        record.id === record.data.id &&
+        isValidPersistedEvidence(record.data, record.id) &&
         record.data.taskId === normalizedId,
       )
       .map((record) => record.data);
   }
 
   async count(): Promise<number> {
-    return (await this.state.evidence<Evidence>().list()).length;
+    const records = await this.state.evidence<Evidence>().list();
+    return records.filter((record) => isValidPersistedEvidence(record.data, record.id)).length;
   }
 }
