@@ -140,6 +140,18 @@ async function main(): Promise<void> {
   if ((await service.forVerification(verification.id)).some((item) => item.id === "spoofed-evidence-id")) {
     throw new Error("Verification evidence lookup exposed a record with mismatched storage identity.");
   }
+  await ownerStore.evidence().create("evidence-malformed-record", {
+    ...captured, id: "evidence-malformed-record", content: { invalid: true } as never,
+  });
+  if (await service.get("evidence-malformed-record")) {
+    throw new Error("Evidence lookup exposed a malformed persisted record.");
+  }
+  if ((await service.forTask(task.id)).some((item) => item.id === "evidence-malformed-record")) {
+    throw new Error("Task evidence lookup exposed a malformed persisted record.");
+  }
+  if ((await service.count()) !== 1) {
+    throw new Error("Evidence count included malformed persisted records.");
+  }
 
   console.log("Async tenant-scoped evidence service: PASS");
   console.log({
