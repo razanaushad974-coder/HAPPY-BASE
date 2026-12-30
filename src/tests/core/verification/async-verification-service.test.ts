@@ -3,7 +3,7 @@ import type { Evidence } from "../../../core/evidence/types";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import { createAsyncHappyStateStore } from "../../../core/state/async-factory";
 import { AsyncVerificationService } from "../../../core/verification/async-service";
-import type { TrustedCriterionEvaluator, VerificationRequest } from "../../../core/verification/types";
+import type { TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "../../../core/verification/types";
 
 async function main(): Promise<void> {
   const adapter = new InMemoryTenantPersistenceAdapter();
@@ -117,6 +117,25 @@ async function main(): Promise<void> {
   }
   if ((await verifier.forRequest(" verify-1 ")).length !== 1) throw new Error("Request result lookup failed.");
   if (await otherVerifier.get(result.id)) throw new Error("Verification result leaked across tenant users.");
+
+  await ownerStore.verification().create("malformed-verification-result", {
+    id: "malformed-verification-result",
+    requestId: request.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: "not-an-array",
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: [valid.id],
+    summary: "Corrupt persisted result must not be exposed.",
+    verifiedAt: "2026-12-30T10:00:00.000Z",
+  } as unknown as VerificationResult);
+  if (await verifier.get("malformed-verification-result")) {
+    throw new Error("Malformed persisted verification result was exposed by direct lookup.");
+  }
+  if ((await verifier.forRequest(request.id)).some((item) => item.id === "malformed-verification-result")) {
+    throw new Error("Malformed persisted verification result was exposed by request lookup.");
+  }
 
   const trustedEvaluator: TrustedCriterionEvaluator = {
     evaluate: ({ request: candidate, boundEvidenceIds, evidence: boundEvidence }) => {
