@@ -267,16 +267,31 @@ export class AsyncVerificationService {
     if (!request.id?.trim() || !request.missionId?.trim() || !request.taskId?.trim()) {
       throw new Error("Verification, mission, and task IDs are required.");
     }
-    if (!request.description?.trim() || !Array.isArray(request.criteria) ||
-        !Array.isArray(request.preferredMethods)) {
-      throw new Error("Verification description, criteria, and methods are required.");
+    if (typeof request.description !== "string" || !request.description.trim() ||
+        !Array.isArray(request.criteria) || !Array.isArray(request.preferredMethods) ||
+        typeof request.requiresEvidence !== "boolean" ||
+        typeof request.createdAt !== "string" || !Number.isFinite(Date.parse(request.createdAt))) {
+      throw new Error("Verification description, criteria, methods, evidence policy, and creation timestamp are required.");
     }
-    const criteria = request.criteria.map((criterion) => ({
-      ...criterion,
-      id: criterion.id?.trim(),
-      description: criterion.description?.trim(),
-      expected: criterion.expected?.trim(),
-    }));
+    const allowedMethods = new Set([
+      "ASSERTION", "FILE", "API", "BROWSER", "DATABASE", "COMMAND",
+      "SCREENSHOT", "LOG", "TEST", "HUMAN_APPROVAL", "MULTI_SOURCE",
+    ]);
+    if (request.preferredMethods.some((method) =>
+      typeof method !== "string" || !allowedMethods.has(method))) {
+      throw new Error("Verification methods contain an unsupported value.");
+    }
+    const criteria = request.criteria.map((criterion) => {
+      if (!criterion || typeof criterion !== "object" || Array.isArray(criterion)) {
+        throw new Error("Every verification criterion must be an object.");
+      }
+      return {
+        ...criterion,
+        id: typeof criterion.id === "string" ? criterion.id.trim() : "",
+        description: typeof criterion.description === "string" ? criterion.description.trim() : "",
+        expected: typeof criterion.expected === "string" ? criterion.expected.trim() : "",
+      };
+    });
     if (criteria.some((criterion) =>
       !criterion.id || !criterion.description || !criterion.expected ||
       typeof criterion.required !== "boolean")) {
@@ -290,7 +305,9 @@ export class AsyncVerificationService {
       id: request.id.trim(),
       missionId: request.missionId.trim(),
       taskId: request.taskId.trim(),
-      executionRequestId: request.executionRequestId?.trim() || undefined,
+      executionRequestId: typeof request.executionRequestId === "string"
+        ? request.executionRequestId.trim() || undefined
+        : undefined,
       description: request.description.trim(),
       criteria,
       preferredMethods: [...new Set(request.preferredMethods)],
