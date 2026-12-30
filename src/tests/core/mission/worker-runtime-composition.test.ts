@@ -144,6 +144,42 @@ async function run() {
   assert(compositionIdentityResolutions === 1,
     "composition identity and registry snapshot must come from one authorization resolution");
 
+  // A composed facade must not retain authority when the trusted identity
+  // source becomes unavailable after the initial composition check.
+  let rotatingIdentityResolutions = 0;
+  const rotatingIdentityProvider = {
+    getVerifiedWorkerIdentity: async () => {
+      rotatingIdentityResolutions += 1;
+      return rotatingIdentityResolutions === 1
+        ? identityProvider.getVerifiedWorkerIdentity()
+        : { status: "NOT_CONNECTED" as const };
+    },
+  };
+  const rotatingComposition = await composeTrustedWorkerRuntime({
+    dependencies: { ...complete, identityProvider: rotatingIdentityProvider },
+    operation: "claim_task",
+    now: () => now * 1000,
+  });
+  assert(rotatingComposition.status === "COMPOSITION_AVAILABLE",
+    "a valid initial workload identity should compose");
+  let identityLossDenied = false;
+  try {
+    if (rotatingComposition.status === "COMPOSITION_AVAILABLE") {
+      await rotatingComposition.broker.claimTask({
+        tenantScope: { workerPrincipalId: "principal-1", organizationId: "org-1", workspaceId: "ws-1", userId: "user-1" },
+        missionId: "mission-1", taskId: "task-identity-loss", ownerId: claims.subject,
+        leaseMilliseconds: 30_000,
+      });
+    }
+  } catch (error) {
+    identityLossDenied = error instanceof WorkerBrokerAuthorizationError &&
+      error.reason === "IDENTITY_UNAVAILABLE";
+  }
+  assert(identityLossDenied,
+    "loss of trusted workload identity after composition must deny broker operations");
+  assert(brokerCalls === 0,
+    "identity loss must be detected before the raw database broker is reached");
+
   const composed = await composeTrustedWorkerRuntime({
     dependencies: complete,
     operation: "claim_task",
