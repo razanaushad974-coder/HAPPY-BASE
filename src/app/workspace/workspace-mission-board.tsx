@@ -35,15 +35,12 @@ type MissionRecord = {
   graph: { tasks: MissionTask[] };
 };
 
-const EXECUTION_CAPABILITIES = ["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"] as const;
 
 function TaskExecutionRequest({ tenant, missionId, task }: {
   tenant: VerifiedTenant;
   missionId: string;
   task: MissionTask;
 }) {
-  const [capability, setCapability] = useState<(typeof EXECUTION_CAPABILITIES)[number]>("AI");
-  const [input, setInput] = useState("{}");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
   const [error, setError] = useState(false);
