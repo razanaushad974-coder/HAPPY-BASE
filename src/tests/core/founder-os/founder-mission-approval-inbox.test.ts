@@ -54,6 +54,9 @@ assert.match(dashboard, /await refreshExecutionRequestInbox\(identity\.organizat
 // Workspace mission approvals also refresh automatically, with overlap protection
 // and cancellation when the verified tenant changes or the component unmounts.
 assert.match(workspaceApprovals, /const refresh = useCallback\(async \(signal\?: AbortSignal\)/);
+assert.match(workspaceApprovals, /await refresh\(controller\.signal, true\)/);
+assert.match(workspaceApprovals, /if \(!silent\) setLoading\(true\)/);
+assert.match(workspaceApprovals, /if \(!silent && !signal\?\.aborted\) setLoading\(false\)/);
 assert.match(workspaceApprovals, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
 assert.match(workspaceApprovals, /if \(!active \|\| inFlight \|\| busyId !== null\) return/);
 assert.match(workspaceApprovals, /controller = new AbortController\(\)/);
