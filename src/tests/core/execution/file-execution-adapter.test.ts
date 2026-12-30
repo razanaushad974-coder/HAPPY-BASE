@@ -264,6 +264,56 @@ async function main(): Promise<void> {
       "Remote mutation executor was allowed to report changes to an unrelated workspace path.",
     );
 
+    // Reject no-op and partial success acknowledgements from remote workers.
+    for (const candidate of [
+      {
+        id: "file-empty-create-ack-test",
+        action: "CREATE" as const,
+        input: { operation: "CREATE", path: "remote/created.txt", content: "expected" },
+        changedFiles: [],
+      },
+      {
+        id: "file-partial-move-ack-test",
+        action: "MOVE" as const,
+        input: { operation: "MOVE", path: "remote/source.txt", destinationPath: "remote/destination.txt" },
+        changedFiles: ["remote/source.txt"],
+      },
+    ]) {
+      const incompleteAcknowledgement = new FileExecutionAdapter({
+        async executeOperation(operation) {
+          return {
+            action: operation.action,
+            status: "COMPLETED",
+            path: operation.path,
+            destinationPath: operation.destinationPath,
+            changedFiles: candidate.changedFiles,
+            errors: [],
+          };
+        },
+      }, { async authorize() { return true; } });
+      const rejected = await incompleteAcknowledgement.execute({
+        id: candidate.id,
+        taskId: "task-remote",
+        missionId: "mission-remote",
+        capability: "FILE",
+        action: candidate.action,
+        input: candidate.input,
+        targetReference: {
+          token: "remote-file",
+          entityType: "FILE",
+          entityId: "remote-file-1",
+          confidence: "HIGH",
+          source: "ACTIVE_CONTEXT",
+        },
+        requiresApproval: false,
+        approved: false,
+        risk: "LOW",
+        createdAt: new Date().toISOString(),
+      });
+      assert(rejected.status === "FAILED",
+        `Remote executor falsely acknowledged an incomplete ${candidate.action} operation.`);
+    }
+
     let unsafeRemoteCalls = 0;
     const unsafePathAdapter = new FileExecutionAdapter({
       async executeOperation(operation) {

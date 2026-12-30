@@ -154,9 +154,12 @@ function changedFilesMatchOperation(
       : operation.action === "READ"
         ? []
         : [operation.path];
-  const allowedPaths = new Set(allowed.filter((path): path is string => typeof path === "string"));
+  const expectedPaths = allowed.filter((path): path is string => typeof path === "string");
+  // A COMPLETED response asserts the entire operation happened. Reject
+  // acknowledgements that omit any affected path (or report no-op success).
   return new Set(changedFiles).size === changedFiles.length &&
-    changedFiles.every((path) => allowedPaths.has(path));
+    changedFiles.length === expectedPaths.length &&
+    expectedPaths.every((path) => changedFiles.includes(path));
 }
 
 export function extractWorkspaceFileOperation(
