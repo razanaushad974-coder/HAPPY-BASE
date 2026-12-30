@@ -340,6 +340,51 @@ async function main(): Promise<void> {
         verifiedAt: new Date(Date.now() + 1000).toISOString(),
       });
     });
+
+    // Corrupt persisted evidence must not authorize task completion even when
+    // the verification result itself is otherwise valid and HIGH confidence.
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 4, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Malformed persisted evidence",
+        content: 42,
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      } as never);
+    });
+    let malformedEvidenceDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      malformedEvidenceDenied = true;
+    }
+    if (!malformedEvidenceDenied) {
+      throw new Error("Durable mission accepted malformed persisted evidence as completion proof.");
+    }
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 5, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Durable task verification evidence",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+    });
   }
 
   await orchestrator.transitionTaskDurable({
