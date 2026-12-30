@@ -146,6 +146,7 @@ function isWorkspaceFileOperationResult(value: unknown): value is WorkspaceFileO
 function changedFilesMatchOperation(
   operation: WorkspaceFileOperationRequest,
   changedFiles: string[],
+  requireComplete: boolean,
 ): boolean {
   const allowed = operation.action === "COPY"
     ? [operation.destinationPath]
@@ -155,11 +156,14 @@ function changedFilesMatchOperation(
         ? []
         : [operation.path];
   const expectedPaths = allowed.filter((path): path is string => typeof path === "string");
-  // A COMPLETED response asserts the entire operation happened. Reject
-  // acknowledgements that omit any affected path (or report no-op success).
+  // Every reported path must belong to this operation and be unique. A
+  // COMPLETED response must account for every affected path; failed/blocked
+  // operations may report a truthful subset for audit and recovery.
   return new Set(changedFiles).size === changedFiles.length &&
-    changedFiles.length === expectedPaths.length &&
-    expectedPaths.every((path) => changedFiles.includes(path));
+    changedFiles.every((path) => expectedPaths.includes(path)) &&
+    (!requireComplete ||
+      (changedFiles.length === expectedPaths.length &&
+        expectedPaths.every((path) => changedFiles.includes(path))));
 }
 
 export function extractWorkspaceFileOperation(
@@ -403,7 +407,11 @@ export class FileExecutionAdapter
           candidate.action !== operation.action ||
           candidate.path !== operation.path ||
           candidate.destinationPath !== operation.destinationPath ||
-          !changedFilesMatchOperation(operation, candidate.changedFiles) ||
+          !changedFilesMatchOperation(
+            operation,
+            candidate.changedFiles,
+            candidate.status === "COMPLETED",
+          ) ||
           (operation.action === "READ" && (typeof candidate.content !== "string" || Buffer.byteLength(candidate.content, "utf8") > MAX_FILE_OPERATION_BYTES || candidate.changedFiles.length > 0)) ||
           (operation.action !== "READ" && candidate.content !== undefined)) {
         return {
