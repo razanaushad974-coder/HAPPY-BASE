@@ -35,4 +35,13 @@ assert.match(dashboard, /loadMissionRecovery\(mission\.id\)/);
 assert.match(dashboard, /No task was retried or changed/);
 assert.match(dashboard, /This assessment never retries, dispatches, approves, or mutates a task/);
 
-console.log("Founder mission approval inbox UI contract: PASS");
+
+// Pending execution approvals refresh from the verified tenant inbox on a
+// bounded read-only interval. The poll is overlap-safe and cleaned up.
+assert.match(dashboard, /const refreshExecutionRequestInbox = useCallback/);
+assert.match(dashboard, /if \(!identity \|\| !executionRequestInbox \|\| executionRequestInbox\.length === 0\) return/);
+assert.match(dashboard, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
+assert.match(dashboard, /window\.clearInterval\(timer\)/);
+assert.match(dashboard, /if \(!active \|\| inFlight\) return/);
+assert.match(dashboard, /await refreshExecutionRequestInbox\(identity\.organizationId, identity\.workspaceId\)/);
+\nconsole.log("Founder mission approval inbox UI contract: PASS");
