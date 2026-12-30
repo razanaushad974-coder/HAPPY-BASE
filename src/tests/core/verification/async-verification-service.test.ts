@@ -136,6 +136,24 @@ async function main(): Promise<void> {
   if ((await verifier.forRequest(request.id)).some((item) => item.id === "malformed-verification-result")) {
     throw new Error("Malformed persisted verification result was exposed by request lookup.");
   }
+  await ownerStore.verification().create("verification-storage-key", {
+    id: "spoofed-verification-id",
+    requestId: request.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: ["criterion-1"],
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: [valid.id],
+    summary: "Storage identity mismatch must not be exposed.",
+    verifiedAt: "2026-12-30T10:00:00.000Z",
+  } as VerificationResult);
+  if (await verifier.get("verification-storage-key")) {
+    throw new Error("Verification lookup exposed a record with mismatched storage identity.");
+  }
+  if ((await verifier.forRequest(request.id)).some((item) => item.id === "spoofed-verification-id")) {
+    throw new Error("Verification request lookup exposed a record with mismatched storage identity.");
+  }
 
   const trustedEvaluator: TrustedCriterionEvaluator = {
     evaluate: ({ request: candidate, boundEvidenceIds, evidence: boundEvidence }) => {
