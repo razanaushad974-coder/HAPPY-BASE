@@ -49,7 +49,7 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
   const [message, setMessage] = useState("Approval inbox is available to authorized founders.");
   const [error, setError] = useState(false);
 
-  const refresh = useCallback(async (): Promise<boolean> => {
+  const refresh = useCallback(async (signal?: AbortSignal): Promise<boolean> => {
     if (!tenant) {
       setItems([]);
       setMessage("Verify a workspace to view its approval inbox.");
@@ -65,8 +65,10 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
       });
       const response = await fetch(`/api/workspace/missions?${query.toString()}`, {
         method: "GET", credentials: "same-origin", cache: "no-store",
+        ...(signal ? { signal } : {}),
       });
       const payload = await response.json() as { status?: string; inbox?: unknown };
+      if (signal?.aborted) return false;
       if (!response.ok) throw new Error(payload.status || "MISSION_APPROVAL_INBOX_FAILED");
       const normalized = records(payload.inbox).map(normalize);
       const valid = normalized.filter((item): item is Approval => item !== null);
@@ -77,12 +79,13 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
         : `${valid.length} approval requests loaded from the verified workspace.`);
       return true;
     } catch (cause) {
+      if (signal?.aborted) return false;
       setItems([]);
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not load approval inbox.");
       return false;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [tenant]);
 
@@ -90,6 +93,31 @@ export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisi
     const handle = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(handle);
   }, [refresh, refreshKey]);
+
+  // Poll the authenticated, tenant-scoped inbox so new requests appear without
+  // a manual refresh. Abort an in-flight read on tenant change or unmount.
+  useEffect(() => {
+    if (!tenant) return;
+    let active = true;
+    let inFlight = false;
+    let controller: AbortController | null = null;
+    const poll = async () => {
+      if (!active || inFlight || busyId !== null) return;
+      inFlight = true;
+      controller = new AbortController();
+      try {
+        await refresh(controller.signal);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 15_000);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(timer);
+    };
+  }, [tenant, refresh, busyId]);
 
   const decide = useCallback(async (item: Approval, decision: "APPROVED" | "REJECTED") => {
     if (!tenant) return;
