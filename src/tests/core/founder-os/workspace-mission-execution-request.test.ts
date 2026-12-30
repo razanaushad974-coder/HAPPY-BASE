@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 const board = readFileSync("src/app/workspace/workspace-mission-board.tsx", "utf8");
 const route = readFileSync("src/app/api/execution/requests/route.ts", "utf8");
+const requestStatusRoute = readFileSync("src/app/api/execution/requests/[requestId]/route.ts", "utf8");
 
 assert.ok(board.includes('fetch("/api/execution/requests"'));
 assert.ok(board.includes('"Idempotency-Key"'));
@@ -51,5 +52,12 @@ assert.ok(board.includes('if (!active || inFlight) return'));
 assert.ok(route.includes('dispatch: "NOT_DISPATCHED"'));
 assert.ok(route.includes("canonicalJson(persisted.input) !== canonicalJson(input)"));
 assert.ok(route.includes("persisted.action !== action"));
+assert.ok(requestStatusRoute.includes("export async function GET("));
+assert.ok(requestStatusRoute.includes("record.executorUserId !== data.user.id"));
+assert.ok(requestStatusRoute.includes("missionId: record.missionId"));
+assert.ok(requestStatusRoute.includes("taskId: record.taskId"));
+assert.ok(requestStatusRoute.includes("approvalStatus: record.approvalStatus"));
+assert.ok(requestStatusRoute.includes("executionStatus: record.status"));
+assert.ok(!requestStatusRoute.includes("input: record.executionRequest.input"));
 
 console.log("Workspace mission-to-execution-request contract: PASS");
