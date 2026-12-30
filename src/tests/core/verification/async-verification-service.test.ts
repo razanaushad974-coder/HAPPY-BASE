@@ -48,6 +48,14 @@ async function main(): Promise<void> {
   }
   if (!unregisteredDenied) throw new Error("Unregistered verification request was accepted.");
 
+  const malformedEvidenceIdsRejected = await verifier.verify(request.id, ["valid-id", "   "] as string[])
+    .then(() => false, () => true);
+  const nonStringEvidenceIdsRejected = await verifier.verify(request.id, ["valid-id", 42] as unknown as string[])
+    .then(() => false, () => true);
+  if (!malformedEvidenceIdsRejected || !nonStringEvidenceIdsRejected) {
+    throw new Error("Verification silently accepted malformed evidence identifiers.");
+  }
+
   let crossMissionDenied = false;
   try {
     await verifier.registerRequest({ ...request, id: "cross-mission", missionId: "other-mission" });
