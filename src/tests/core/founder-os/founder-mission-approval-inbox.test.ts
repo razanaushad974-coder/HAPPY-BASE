@@ -39,7 +39,8 @@ assert.match(dashboard, /This assessment never retries, dispatches, approves, or
 // Pending execution approvals refresh from the verified tenant inbox on a
 // bounded read-only interval. The poll is overlap-safe and cleaned up.
 assert.match(dashboard, /const refreshExecutionRequestInbox = useCallback/);
-assert.match(dashboard, /if \(!identity \|\| !executionRequestInbox \|\| executionRequestInbox\.length === 0\) return/);
+assert.match(dashboard, /if \(!identity\) return/);
+assert.match(dashboard, /executionRequestInboxRequestRef\.current \+= 1;[\s\S]*?window\.clearInterval\(timer\)/);
 assert.match(dashboard, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
 assert.match(dashboard, /window\.clearInterval\(timer\)/);
 assert.match(dashboard, /if \(!active \|\| inFlight\) return/);
