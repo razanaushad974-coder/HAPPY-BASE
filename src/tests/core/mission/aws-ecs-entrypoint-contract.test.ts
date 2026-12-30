@@ -11,6 +11,6 @@ assert.match(entrypoint, /createAwsEcsPostgresHappyWorker\(\{[\s\S]*?executionEn
 assert.doesNotMatch(entrypoint, /createAwsEcsPostgresHappyWorker\(\{[\s\S]*?provider:\s*undefined/);
 
 // The PostgreSQL pool must close after graceful abort and all post-startup failures.
-assert.match(entrypoint, /try\\s*\\{[\\s\\S]*?runAwsEcsPostgresHappyWorkerProcess\\([\\s\\S]*?finally\\s*\\{[\\s\\S]*?await runtime\\.close\\(\\)/);
+assert.match(entrypoint, /try\s*\{[\s\S]*?runAwsEcsPostgresHappyWorkerProcess\([\s\S]*?finally\s*\{[\s\S]*?await runtime\.close\(\)/);
 
 console.log("AWS ECS entrypoint execution-engine composition: PASS");
