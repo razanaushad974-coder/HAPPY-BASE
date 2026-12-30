@@ -371,6 +371,16 @@ Remaining blockers are an independently reviewed migration generator/0033 promot
 No production deployment, hosted Supabase write, AWS provisioning, worker activation, or PR merge was performed by this checkpoint.
 
 
+## 22. Revalidation of the 2026-12-18 candidate against current CI wiring — 2026-12-30
+
+A fresh source inspection of `.github/workflows/postgres-security-integration.yml` shows that the current PostgreSQL security workflow applies and replays `supabase/drafts/20261214_staging_file_mutation_grants_additive_candidate.sql`, then runs `scripts/security/postgres-file-grant-approval-issuance-integration.sh`. It does **not** apply `supabase/drafts/20261218_canonical_file_mutation_grant_lifecycle_candidate.sql`.
+
+Therefore, the earlier 2026-12-18 local-validation statement for the 20261218 candidate must not be interpreted as evidence that the current exact-head CI workflow replays that newer candidate. The 20261218 candidate has a source-contract test (`canonical-file-grant-lifecycle-sql-contract.test.ts`) and a separate PG17 digest golden-vector test, but this inspection does not establish that the complete newer candidate is applied to a disposable PostgreSQL 17 database by the current workflow.
+
+The runtime wiring is source-present: `SupabaseAuthenticatedNamedExecutorGrantLookupStore` calls `resolve_authenticated_file_mutation_approval_grant`, and `SupabaseTransactionalNamedExecutorGrantStore` calls `consume_file_mutation_approval_grant` through the executor's user-scoped RPC client. The composition also requires a persistent tenant workspace provisioner and deliberately returns NOT_YET_CONNECTED when none is supplied. This source wiring is not a live hosted RPC or storage-provider acceptance result.
+
+**Required next engineering gate:** build a dedicated disposable PostgreSQL 17 fixture from the exact canonical migration prerequisites, apply the 20261218 candidate itself, and test its full create/retry/approve/reject/revoke/lookup/approver-membership/consume/replay/concurrency and ACL behavior under distinct authenticated subjects. Only after that fixture passes should a migration-promotion proposal be considered. Do not copy the 20261218 candidate into `supabase/migrations` or apply it to hosted Supabase based on the older 20261214 workflow result.
+
 ## 21. Exact-head lifecycle and local Supabase validation — 2026-12-18
 
 Exact branch head: `d83fc48e3b0f20417988ba4f4b819503a7bb271e`.
