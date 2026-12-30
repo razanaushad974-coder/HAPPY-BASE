@@ -1184,7 +1184,7 @@ async function run(): Promise<void> {
     providerLookupFailureRun.result.status === "RECORDED" &&
     providerLookupFailureRun.result.outcome === "AMBIGUOUS" &&
     providerLookupFailureRun.reconciliation?.status === "RECONCILIATION_REQUIRED" &&
-    providerLookupFailureRun.reconciliation.reason === "PROVIDER_RECONCILIATION_FAILED",
+    providerLookupFailureRun.reconciliation.reason === "PROVIDER_STATUS_LOOKUP_FAILED",
   "provider reconciliation exceptions must be contained and leave the dispatch explicitly ambiguous");
 
   const emptyQueueResult = await runNextDurableDispatch({
