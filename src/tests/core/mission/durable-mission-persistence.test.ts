@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   if (!rootTaskId) throw new Error("Durable mission did not persist a root task.");
 
   // The storage key and immutable task identity must agree before any transition.
-  const originalRootTask = await persistence.get(scope, "TASK", rootTaskId);
+  const originalRootTask = await persistence.get<Record<string, unknown>>(scope, "TASK", rootTaskId);
   if (!originalRootTask) throw new Error("Durable root task record is missing.");
   await persistence.transaction(scope, async (tx) => {
     await tx.update(scope, "TASK", rootTaskId, originalRootTask.version, {
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   if (!mismatchedTaskIdentityDenied) {
     throw new Error("Durable mission accepted a task whose stored identity did not match its storage key.");
   }
-  const tamperedRootTask = await persistence.get(scope, "TASK", rootTaskId);
+  const tamperedRootTask = await persistence.get<Record<string, unknown>>(scope, "TASK", rootTaskId);
   if (!tamperedRootTask) throw new Error("Tampered root task record disappeared.");
   await persistence.transaction(scope, async (tx) => {
     await tx.update(scope, "TASK", rootTaskId, tamperedRootTask.version, originalRootTask.data);
