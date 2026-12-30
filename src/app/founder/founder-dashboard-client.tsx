@@ -221,7 +221,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
   // The verified tenant identity is the only polling scope; no approval is issued here.
   useEffect(() => {
     const identity = snapshot?.identity;
-    if (!identity || !executionRequestInbox || executionRequestInbox.length === 0) return;
+    if (!identity) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
@@ -236,6 +236,7 @@ export default function FounderDashboardClient({ userId }: { userId: string }) {
     const timer = window.setInterval(() => void poll(), 15_000);
     return () => {
       active = false;
+      executionRequestInboxRequestRef.current += 1;
       window.clearInterval(timer);
     };
   }, [snapshot?.identity?.organizationId, snapshot?.identity?.workspaceId, executionRequestInbox?.length, refreshExecutionRequestInbox]);
