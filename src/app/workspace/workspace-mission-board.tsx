@@ -79,6 +79,43 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
     }
   }
 
+  // Keep pending execution-request approval state current without requiring a manual refresh.
+  // Polling is read-only and stops as soon as the founder decision is no longer pending.
+  useEffect(() => {
+    if (!requestId || requestStatus?.approvalStatus !== "PENDING") return;
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}`, {
+          credentials: "same-origin", cache: "no-store",
+        });
+        const payload = await response.json() as {
+          status?: string;
+          request?: { capability: string; approvalStatus: string; executionStatus: string };
+        };
+        if (!active || !response.ok || payload.status !== "READY" || !payload.request) return;
+        setRequestStatus({
+          capability: payload.request.capability,
+          approvalStatus: payload.request.approvalStatus,
+          executionStatus: payload.request.executionStatus,
+        });
+        setMessage(`Approval: ${payload.request.approvalStatus} · Execution: ${payload.request.executionStatus}. No task has been dispatched.`);
+      } catch {
+        // A transient status-read failure must not change or imply a decision.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [requestId, requestStatus?.approvalStatus]);
+
   async function createFileGrant() {
     if (!requestId || requestStatus?.capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
         requestStatus.executionStatus !== "READY" || grantBusy) return;
