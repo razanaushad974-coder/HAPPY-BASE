@@ -177,7 +177,7 @@ async function run() {
   }
   assert(identityLossDenied,
     "loss of trusted workload identity after composition must deny broker operations");
-  assert(brokerCalls === 0,
+  assert(Number(brokerCalls) === 0,
     "identity loss must be detected before the raw database broker is reached");
 
   const composed = await composeTrustedWorkerRuntime({
