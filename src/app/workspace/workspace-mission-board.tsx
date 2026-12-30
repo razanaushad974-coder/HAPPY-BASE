@@ -45,6 +45,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   const [message, setMessage] = useState("Execution requests require a separate founder approval; creating one does not run the task.");
   const [error, setError] = useState(false);
   const [requestId, setRequestId] = useState("");
+  const [requestScope, setRequestScope] = useState("");
   const [requestStatus, setRequestStatus] = useState<{ capability: string; approvalStatus: string; executionStatus: string } | null>(null);
   const [grantMessage, setGrantMessage] = useState("");
   const [grantBusy, setGrantBusy] = useState(false);
@@ -52,15 +53,14 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const requestStoragePrefix = "happy:workspace-execution:" + tenant.organizationId + ":" + tenant.workspaceId + ":" + missionId + ":" + task.id;
+  const activeRequestId = requestScope === requestStoragePrefix ? requestId : "";
+  const activeRequestStatus = requestScope === requestStoragePrefix ? requestStatus : null;
 
   useEffect(() => {
     idempotencyRef.current = null;
-    setRequestId("");
-    setRequestStatus(null);
-    setGrantMessage("");
     try {
       const savedRequestId = window.sessionStorage.getItem(requestStoragePrefix + ":request");
-      if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) setRequestId(savedRequestId);
+      if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) { setRequestScope(requestStoragePrefix); setRequestId(savedRequestId); }
       const savedIntent = window.sessionStorage.getItem(requestStoragePrefix + ":intent");
       if (savedIntent) {
         const parsed = JSON.parse(savedIntent) as { fingerprint?: unknown; key?: unknown };
@@ -74,11 +74,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   }, [requestStoragePrefix]);
 
   useEffect(() => {
-    if (!requestId) return;
+    if (!activeRequestId) return;
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/execution/requests/" + encodeURIComponent(requestId), {
+        const response = await fetch("/api/execution/requests/" + encodeURIComponent(activeRequestId), {
           credentials: "same-origin", cache: "no-store", signal: controller.signal,
         });
         const payload = await response.json() as { status?: string; request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string } };
@@ -90,7 +90,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       }
     })();
     return () => controller.abort();
-  }, [requestId, missionId, task.id]);
+  }, [activeRequestId, missionId, task.id]);
 
   async function refreshRequestStatus() {
     if (!requestId) return;
@@ -120,7 +120,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   // Keep pending execution-request approval state current without requiring a manual refresh.
   // Polling is read-only and stops as soon as the founder decision is no longer pending.
   useEffect(() => {
-    if (!requestId || requestStatus?.approvalStatus !== "PENDING") return;
+    if (!activeRequestId || activeRequestStatus?.approvalStatus !== "PENDING") return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
@@ -152,11 +152,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       active = false;
       window.clearInterval(timer);
     };
-  }, [requestId, requestStatus?.approvalStatus, missionId, task.id]);
+  }, [activeRequestId, activeRequestStatus?.approvalStatus, missionId, task.id]);
 
   async function createFileGrant() {
-    if (!requestId || requestStatus?.capability !== "FILE" || requestStatus?.approvalStatus !== "APPROVED" ||
-        requestStatus.executionStatus !== "READY" || grantBusy) return;
+    if (!activeRequestId || activeRequestStatus?.capability !== "FILE" || activeRequestStatus?.approvalStatus !== "APPROVED" ||
+        activeRequestStatus.executionStatus !== "READY" || grantBusy) return;
     setGrantBusy(true);
     setGrantMessage("Creating the executor-bound FILE grant…");
     try {
@@ -214,6 +214,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       } catch {
         // The live component retains the verified request ID.
       }
+      setRequestScope(requestStoragePrefix);
       setRequestId(payload.requestId);
       setRequestStatus(payload.approvalStatus ? { capability: task.executionCapability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
       setGrantMessage("");
@@ -239,11 +240,11 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
           {busy ? "Saving request…" : "Create execution request"}
         </button>
         <p role="status" aria-live="polite" className={`text-[10px] leading-4 ${error ? "text-amber-200" : "text-slate-500"}`}>{message}</p>
-        {requestId ? (
+        {activeRequestId ? (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void refreshRequestStatus()} disabled={busy}
               className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-200 disabled:opacity-40">Refresh approval status</button>
-            {requestStatus?.capability === "FILE" && requestStatus?.approvalStatus === "APPROVED" && requestStatus.executionStatus === "READY" ? (
+            {activeRequestStatus?.capability === "FILE" && activeRequestStatus?.approvalStatus === "APPROVED" && activeRequestStatus.executionStatus === "READY" ? (
               <button type="button" onClick={() => void createFileGrant()} disabled={grantBusy}
                 className="rounded-lg border border-amber-200/20 bg-amber-300/[0.08] px-3 py-2 text-[10px] font-semibold text-amber-100 disabled:opacity-40">
                 {grantBusy ? "Creating grant…" : "Create approved FILE grant"}
