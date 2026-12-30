@@ -264,6 +264,49 @@ async function main(): Promise<void> {
       "Remote mutation executor was allowed to report changes to an unrelated workspace path.",
     );
 
+    // Failed operations may have made a partial change. Preserve the
+    // provider's truthful, operation-scoped partial result for recovery/audit.
+    const partialMoveAdapter = new FileExecutionAdapter({
+      async executeOperation(operation) {
+        return {
+          action: operation.action,
+          status: "FAILED",
+          path: operation.path,
+          destinationPath: operation.destinationPath,
+          changedFiles: [operation.path],
+          errors: ["destination write failed after source removal"],
+        };
+      },
+    }, { async authorize() { return true; } });
+    const partialMove = await partialMoveAdapter.execute({
+      id: "file-partial-move-failure-test",
+      taskId: "task-partial-move",
+      missionId: "mission-partial-move",
+      capability: "FILE",
+      action: "MOVE",
+      input: {
+        operation: "MOVE",
+        path: "remote/source.txt",
+        destinationPath: "remote/destination.txt",
+      },
+      targetReference: {
+        token: "remote-file",
+        entityType: "FILE",
+        entityId: "remote-file-1",
+        confidence: "HIGH",
+        source: "ACTIVE_CONTEXT",
+      },
+      requiresApproval: true,
+      approved: true,
+      risk: "HIGH",
+      createdAt: new Date().toISOString(),
+    });
+    assert(
+      partialMove.status === "FAILED" &&
+        (partialMove.output as { changedFiles?: string[] }).changedFiles?.[0] === "remote/source.txt",
+      "A failed MOVE must preserve its valid partial changedFiles for recovery and audit.",
+    );
+
     // Reject no-op and partial success acknowledgements from remote workers.
     for (const candidate of [
       {
