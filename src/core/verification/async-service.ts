@@ -75,8 +75,9 @@ export class AsyncVerificationService {
   ): Promise<VerificationResult> {
     const normalizedId = requestId.trim();
     if (!normalizedId) throw new Error("Verification request ID is required.");
-    if (!Array.isArray(observedEvidenceIds)) {
-      throw new Error("Observed evidence IDs must be an array.");
+    if (!Array.isArray(observedEvidenceIds) ||
+        observedEvidenceIds.some((id) => typeof id !== "string" || !id.trim())) {
+      throw new Error("Observed evidence IDs must be an array of non-empty strings.");
     }
 
     // Read the registered request, provenance records, and append the result
