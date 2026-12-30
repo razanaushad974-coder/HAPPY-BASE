@@ -366,6 +366,17 @@ async function main(): Promise<void> {
       }),
     },
     {
+      key: "missing-completion-timestamp",
+      result: (input) => ({
+        id: "result-missing-completion-time",
+        requestId: input.id,
+        capability: input.capability,
+        status: "COMPLETED",
+        evidenceIds: [],
+        startedAt: "2026-12-01T10:00:00.000Z",
+      }),
+    },
+    {
       key: "malformed-completion-timestamp",
       result: (input) => ({
         id: "result-invalid-completion-time",
