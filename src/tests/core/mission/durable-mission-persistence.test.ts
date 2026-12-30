@@ -116,7 +116,7 @@ async function main(): Promise<void> {
   const persistedRunningTask = await persistence.get<{ status: string }>(scope, "TASK", rootTaskId);
   const persistedRunningMission = await persistence.get<{ status: string }>(scope, "MISSION", snapshot.mission.id);
   if (running.mission.status !== "RUNNING" || persistedRunningTask?.data.status !== "RUNNING" ||
-      persistedRunningTask.version !== 2 || persistedRunningMission?.data.status !== "RUNNING") {
+      persistedRunningTask.version !== 4 || persistedRunningMission?.data.status !== "RUNNING") {
     throw new Error("Durable task transition did not atomically persist task and mission state.");
   }
 
