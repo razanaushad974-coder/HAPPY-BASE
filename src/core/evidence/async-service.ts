@@ -15,7 +15,7 @@ const EVIDENCE_SOURCES = new Set([
 ]);
 
 /** Rejects corrupt or identity-spoofed persisted evidence before it is exposed. */
-function isValidPersistedEvidence(value: unknown, storageId: string): value is Evidence {
+export function isValidPersistedEvidence(value: unknown, storageId: string): value is Evidence {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   if (
