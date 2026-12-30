@@ -63,6 +63,18 @@ async function main(): Promise<void> {
     crossMissionDenied = true;
   }
   if (!crossMissionDenied) throw new Error("Verification request with mismatched mission/task was accepted.");
+  const unsupportedMethodRejected = await verifier.registerRequest({
+    ...request, id: "unsupported-method", preferredMethods: ["UNTRUSTED" as never],
+  }).then(() => false, () => true);
+  const malformedCriterionRejected = await verifier.registerRequest({
+    ...request, id: "malformed-criterion", criteria: [null as never],
+  }).then(() => false, () => true);
+  const invalidEvidencePolicyRejected = await verifier.registerRequest({
+    ...request, id: "invalid-evidence-policy", requiresEvidence: "yes" as never,
+  }).then(() => false, () => true);
+  if (!unsupportedMethodRejected || !malformedCriterionRejected || !invalidEvidencePolicyRejected) {
+    throw new Error("Verification request accepted malformed runtime policy or criterion fields.");
+  }
 
   const valid = await evidence.capture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: request.taskId,
