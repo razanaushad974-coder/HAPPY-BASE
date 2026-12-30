@@ -17,6 +17,10 @@ assert.ok(board.includes("window.sessionStorage.removeItem(requestStoragePrefix 
 assert.ok(board.includes("return () => controller.abort()"));
 assert.ok(board.includes("payload.request.missionId !== missionId"));
 assert.ok(board.includes("payload.request.taskId !== task.id"));
+assert.ok(board.includes("const activeRequestId = requestScope === requestStoragePrefix ? requestId : \"\""));
+assert.ok(board.includes("const activeRequestStatus = requestScope === requestStoragePrefix ? requestStatus : null"));
+assert.ok(board.includes("window.setTimeout(() =>"));
+assert.ok(board.includes("return () => window.clearTimeout(handle)"));
 assert.ok(board.includes("request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string }"));
 assert.ok(board.includes("key: \"workspace-task:\" + crypto.randomUUID()"));
 assert.ok(board.includes('"Idempotency-Key": idempotencyRef.current.key'));
