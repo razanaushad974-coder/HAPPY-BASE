@@ -6,6 +6,11 @@ const dashboard = readFileSync(
   "utf8",
 );
 
+const workspaceApprovals = readFileSync(
+  "src/app/workspace/workspace-mission-approvals.tsx",
+  "utf8",
+);
+
 // The founder inbox is populated from the authenticated database read RPC;
 // decisions carry the observed mission version and an explicit reason.
 assert.match(dashboard, /FOUNDER APPROVAL INBOX/);
@@ -45,5 +50,15 @@ assert.match(dashboard, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
 assert.match(dashboard, /window\.clearInterval\(timer\)/);
 assert.match(dashboard, /if \(!active \|\| inFlight\) return/);
 assert.match(dashboard, /await refreshExecutionRequestInbox\(identity\.organizationId, identity\.workspaceId\)/);
+
+// Workspace mission approvals also refresh automatically, with overlap protection
+// and cancellation when the verified tenant changes or the component unmounts.
+assert.match(workspaceApprovals, /const refresh = useCallback\(async \(signal\?: AbortSignal\)/);
+assert.match(workspaceApprovals, /window\.setInterval\(\(\) => void poll\(\), 15_000\)/);
+assert.match(workspaceApprovals, /if \(!active \|\| inFlight \|\| busyId !== null\) return/);
+assert.match(workspaceApprovals, /controller = new AbortController\(\)/);
+assert.match(workspaceApprovals, /controller\?\.abort\(\)/);
+assert.match(workspaceApprovals, /window\.clearInterval\(timer\)/);
+assert.match(workspaceApprovals, /if \(signal\?\.aborted\) return false/);
 
 console.log("Founder mission approval inbox UI contract: PASS");
