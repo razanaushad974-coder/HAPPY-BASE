@@ -62,6 +62,8 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       try {
         const savedRequestId = window.sessionStorage.getItem(requestStoragePrefix + ":request");
         if (savedRequestId && /^[0-9a-f-]{36}$/i.test(savedRequestId)) {
+          // Never expose prior task approval state while this request ID is revalidated.
+          setRequestStatus(null);
           setRequestScope(requestStoragePrefix);
           setRequestId(savedRequestId);
         }
