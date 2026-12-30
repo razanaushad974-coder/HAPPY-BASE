@@ -10,6 +10,8 @@ import {
 } from "@/core/tenant/supabase-request-tenant-composition";
 import { createClient } from "@/lib/supabase/server";
 import { AsyncVerificationService } from "@/core/verification/async-service";
+import { MissionOrchestrator } from "@/core/mission/orchestrator";
+import type { VerificationRequest } from "@/core/verification/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -81,14 +83,41 @@ export async function POST(request: NextRequest) {
     };
     const adapter = new SupabaseTenantPersistenceAdapter(supabase as unknown as SupabaseTenantPersistenceClient);
     const state = createAsyncHappyStateStore(adapter, scope.organizationId, scope.workspaceId, scope.userId);
+    const verificationRequestId = body.verificationRequestId.trim();
     const result = await new AsyncVerificationService(state).verify(
-      body.verificationRequestId.trim(),
+      verificationRequestId,
       body.evidenceIds as string[],
     );
+    const completionAuthorized = result.status === "PASSED" && result.confidence === "HIGH";
+    let completion: "NOT_AUTHORIZED" | "COMPLETED" | "PENDING_TRANSITION" = "NOT_AUTHORIZED";
+    if (completionAuthorized) {
+      const registered = await state.verificationRequest<VerificationRequest>().get(verificationRequestId);
+      if (registered && registered.id === verificationRequestId &&
+          registered.data.id === verificationRequestId) {
+        try {
+          await new MissionOrchestrator().transitionTaskDurable({
+            scope,
+            persistence: adapter,
+            missionId: registered.data.missionId,
+            taskId: registered.data.taskId,
+            status: "COMPLETED",
+            verificationRequestId,
+          });
+          completion = "COMPLETED";
+        } catch {
+          // Verification remains durably recorded. Completion is not claimed
+          // unless the independent mission/task transaction actually commits.
+          completion = "PENDING_TRANSITION";
+        }
+      } else {
+        completion = "PENDING_TRANSITION";
+      }
+    }
     return response(200, {
       status: "VERIFICATION_RECORDED",
       verification: result,
-      completionAuthorized: result.status === "PASSED" && result.confidence === "HIGH",
+      completionAuthorized,
+      completion,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
