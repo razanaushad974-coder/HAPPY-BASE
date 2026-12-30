@@ -97,9 +97,18 @@ export class AsyncEvidenceService {
     if (input.isPrimary !== undefined && typeof input.isPrimary !== "boolean") {
       throw new Error("Evidence primary flag must be boolean.");
     }
-    if (input.metadata !== undefined &&
-        (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata))) {
-      throw new Error("Evidence metadata must be a plain object when supplied.");
+    if (input.metadata !== undefined) {
+      const metadataPrototype = input.metadata && typeof input.metadata === "object"
+        ? Object.getPrototypeOf(input.metadata)
+        : undefined;
+      if (
+        !input.metadata ||
+        typeof input.metadata !== "object" ||
+        Array.isArray(input.metadata) ||
+        (metadataPrototype !== Object.prototype && metadataPrototype !== null)
+      ) {
+        throw new Error("Evidence metadata must be a plain object when supplied.");
+      }
     }
 
     const verificationRequestId = input.verificationRequestId.trim();
