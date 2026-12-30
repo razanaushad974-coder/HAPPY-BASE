@@ -131,7 +131,11 @@ export class ExecutionEngineDispatchProvider
       (result.error !== undefined && typeof result.error !== "string") ||
       typeof result.startedAt !== "string" ||
       !Number.isFinite(Date.parse(result.startedAt)) ||
-      (result.completedAt !== undefined &&
+      (result.status === "COMPLETED" &&
+        (typeof result.completedAt !== "string" ||
+          !Number.isFinite(Date.parse(result.completedAt)) ||
+          Date.parse(result.completedAt) < Date.parse(result.startedAt))) ||
+      (result.status !== "COMPLETED" && result.completedAt !== undefined &&
         (typeof result.completedAt !== "string" ||
           !Number.isFinite(Date.parse(result.completedAt)) ||
           Date.parse(result.completedAt) < Date.parse(result.startedAt))) ||
@@ -245,8 +249,8 @@ export class ExecutionEngineDispatchProvider
         Array.isArray(result.evidenceIds) &&
         result.evidenceIds.every((id) => typeof id === "string" && !!id.trim()) &&
         new Set(result.evidenceIds).size === result.evidenceIds.length &&
-        (result.completedAt === null ||
-          (typeof result.completedAt === "string" && Number.isFinite(Date.parse(result.completedAt))));
+        typeof result.completedAt === "string" &&
+        Number.isFinite(Date.parse(result.completedAt));
     }
     return observation.kind === "DEFINITIVE_FAILURE" &&
       typeof observation.providerRequestId === "string" &&
