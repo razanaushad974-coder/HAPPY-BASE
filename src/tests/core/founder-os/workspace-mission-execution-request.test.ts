@@ -26,6 +26,8 @@ assert.ok(board.includes("window.setTimeout(() =>"));
 assert.ok(board.includes("return () => window.clearTimeout(handle)"));
 assert.ok(board.includes("request?: { missionId: string; taskId: string; capability: string; approvalStatus: string; executionStatus: string }"));
 assert.ok(board.includes("key: \"workspace-task:\" + crypto.randomUUID()"));
+assert.ok(board.includes("if (busy || activeRequestId) return"));
+assert.ok(board.includes("disabled={busy || Boolean(activeRequestId) || !task.executionCapability || !task.executionInput}"));
 assert.ok(board.includes('"Idempotency-Key": idempotencyRef.current.key'));
 assert.ok(board.includes("body: serializedBody"));
 assert.ok(board.includes("idempotencyRef.current = null"));
