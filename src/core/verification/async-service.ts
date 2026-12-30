@@ -221,8 +221,15 @@ export class AsyncVerificationService {
   }
 
   async get(id: string): Promise<VerificationResult | undefined> {
-    const record = await this.state.verification<VerificationResult>().get(id);
-    return record && isVerificationResult(record.data) ? record.data : undefined;
+    const normalizedId = id.trim();
+    if (!normalizedId) return undefined;
+    const record = await this.state.verification<VerificationResult>().get(normalizedId);
+    return record &&
+      record.id === normalizedId &&
+      isVerificationResult(record.data) &&
+      record.data.id === normalizedId
+      ? record.data
+      : undefined;
   }
 
   async forRequest(requestId: string): Promise<VerificationResult[]> {
@@ -230,8 +237,12 @@ export class AsyncVerificationService {
     if (!normalizedId) return [];
     const records = await this.state.verification<VerificationResult>().list();
     return records
-      .map((record) => record.data)
-      .filter((result) => isVerificationResult(result) && result.requestId === normalizedId);
+      .filter((record) =>
+        isVerificationResult(record.data) &&
+        record.id === record.data.id &&
+        record.data.requestId === normalizedId,
+      )
+      .map((record) => record.data);
   }
 
   private partialResult(
