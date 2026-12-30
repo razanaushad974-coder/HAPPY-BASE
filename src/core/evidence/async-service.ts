@@ -14,45 +14,6 @@ const EVIDENCE_SOURCES = new Set([
   "COMMAND", "TEST", "HUMAN", "SYSTEM",
 ]);
 
-/** Validate persisted state at every read boundary, not only on capture. */
-function isPersistedEvidence(value: unknown, storageId?: string): value is Evidence {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const evidence = value as Record<string, unknown>;
-  const metadata = evidence.metadata;
-  return typeof evidence.id === "string" && !!evidence.id.trim() &&
-    (storageId === undefined || evidence.id === storageId) &&
-    typeof evidence.verificationRequestId === "string" && !!evidence.verificationRequestId.trim() &&
-    typeof evidence.missionId === "string" && !!evidence.missionId.trim() &&
-    typeof evidence.taskId === "string" && !!evidence.taskId.trim() &&
-    (evidence.executionRequestId === undefined ||
-      (typeof evidence.executionRequestId === "string" && !!evidence.executionRequestId.trim())) &&
-    typeof evidence.type === "string" && EVIDENCE_TYPES.has(evidence.type) &&
-    typeof evidence.source === "string" && EVIDENCE_SOURCES.has(evidence.source) &&
-    typeof evidence.title === "string" && !!evidence.title.trim() &&
-    (evidence.content === undefined || typeof evidence.content === "string") &&
-    (evidence.uri === undefined || (typeof evidence.uri === "string" && !!evidence.uri.trim())) &&
-    !!((typeof evidence.content === "string" && evidence.content.trim()) ||
-      (typeof evidence.uri === "string" && evidence.uri.trim())) &&
-    (evidence.checksum === undefined ||
-      (typeof evidence.checksum === "string" && !!evidence.checksum.trim())) &&
-    (metadata === undefined ||
-      (!!metadata && typeof metadata === "object" && !Array.isArray(metadata) &&
-        Object.getPrototypeOf(metadata) === Object.prototype)) &&
-    typeof evidence.capturedAt === "string" &&
-    Number.isFinite(Date.parse(evidence.capturedAt)) &&
-    typeof evidence.isPrimary === "boolean";
-}
-
-const EVIDENCE_TYPES = new Set([
-  "TEXT", "JSON", "FILE", "SCREENSHOT", "VIDEO", "AUDIO",
-  "API_RESPONSE", "DATABASE_RESULT", "COMMAND_OUTPUT", "TEST_RESULT",
-  "LOG", "HUMAN_CONFIRMATION",
-]);
-const EVIDENCE_SOURCES = new Set([
-  "EXECUTION", "FILE", "API", "BROWSER", "DATABASE",
-  "COMMAND", "TEST", "HUMAN", "SYSTEM",
-]);
-
 /** Rejects corrupt or identity-spoofed persisted evidence before it is exposed. */
 function isValidPersistedEvidence(value: unknown, storageId: string): value is Evidence {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
