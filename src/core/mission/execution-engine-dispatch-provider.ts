@@ -129,8 +129,12 @@ export class ExecutionEngineDispatchProvider
       result.capability !== request.capability ||
       (result.status !== "COMPLETED" && !terminalFailureStatuses.has(result.status)) ||
       (result.error !== undefined && typeof result.error !== "string") ||
-      (result.status === "COMPLETED" && result.completedAt !== undefined &&
-        (typeof result.completedAt !== "string" || !Number.isFinite(Date.parse(result.completedAt)))) ||
+      typeof result.startedAt !== "string" ||
+      !Number.isFinite(Date.parse(result.startedAt)) ||
+      (result.completedAt !== undefined &&
+        (typeof result.completedAt !== "string" ||
+          !Number.isFinite(Date.parse(result.completedAt)) ||
+          Date.parse(result.completedAt) < Date.parse(result.startedAt))) ||
       !Array.isArray(result.evidenceIds) ||
       result.evidenceIds.some((id) => typeof id !== "string" || !id.trim()) ||
       new Set(result.evidenceIds).size !== result.evidenceIds.length
