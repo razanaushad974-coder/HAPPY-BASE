@@ -184,7 +184,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
   }
 
   async function requestApproval() {
-    if (busy) return;
+    if (busy || activeRequestId) return;
     if (!task.executionCapability || !task.executionInput) {
       setError(true);
       setMessage("TASK_EXECUTION_CONTRACT_MISSING: define immutable capability and input in the plan before requesting execution.");
@@ -242,7 +242,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
         <p className="mt-1 break-all font-mono">Input: {task.executionInput ? JSON.stringify(task.executionInput) : "NOT CONFIGURED"}</p>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void requestApproval()} disabled={busy || !task.executionCapability || !task.executionInput} className="rounded-lg border border-cyan-200/20 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-semibold text-cyan-100 disabled:opacity-40">
+        <button type="button" onClick={() => void requestApproval()} disabled={busy || Boolean(activeRequestId) || !task.executionCapability || !task.executionInput} className="rounded-lg border border-cyan-200/20 bg-cyan-300/[0.08] px-3 py-2 text-[10px] font-semibold text-cyan-100 disabled:opacity-40">
           {busy ? "Saving request…" : "Create execution request"}
         </button>
         <p role="status" aria-live="polite" className={`text-[10px] leading-4 ${error ? "text-amber-200" : "text-slate-500"}`}>{message}</p>
