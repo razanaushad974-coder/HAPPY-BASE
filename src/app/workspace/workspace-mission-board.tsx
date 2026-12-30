@@ -133,7 +133,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       if (!active || inFlight) return;
       inFlight = true;
       try {
-        const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}`, {
+        const response = await fetch(`/api/execution/requests/${encodeURIComponent(activeRequestId)}`, {
           credentials: "same-origin", cache: "no-store",
         });
         const payload = await response.json() as {
@@ -166,7 +166,7 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
     setGrantBusy(true);
     setGrantMessage("Creating the executor-bound FILE grant…");
     try {
-      const response = await fetch(`/api/execution/requests/${encodeURIComponent(requestId)}/file-grant`, {
+      const response = await fetch(`/api/execution/requests/${encodeURIComponent(activeRequestId)}/file-grant`, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
       });
@@ -220,7 +220,6 @@ function TaskExecutionRequest({ tenant, missionId, task }: {
       } catch {
         // The live component retains the verified request ID.
       }
-      setRequestScope(requestStoragePrefix);
       setRequestScope(requestStoragePrefix);
       setRequestId(payload.requestId);
       setRequestStatus(payload.approvalStatus ? { capability: task.executionCapability, approvalStatus: payload.approvalStatus, executionStatus: payload.status ?? "WAITING_APPROVAL" } : null);
