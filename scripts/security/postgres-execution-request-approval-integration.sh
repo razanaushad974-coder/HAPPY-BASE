@@ -43,7 +43,7 @@ CREATE POLICY happy_tenant_records_execution_create_select
   ON public.happy_tenant_records
   FOR SELECT TO happy_execution_request_create_rpc_owner
   USING (
-    user_id = auth.uid()
+    user_id = (select auth.uid())
     AND public.happy_has_active_tenant_scope(organization_id,workspace_id)
   );
 SQL
