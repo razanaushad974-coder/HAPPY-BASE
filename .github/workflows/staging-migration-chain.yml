@@ -147,7 +147,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+users.noreply.github.com"
+          # Local test setup mutates config.toml; never include runner-only settings.
+          git restore -- supabase/config.toml
           git add supabase/migrations/*.sql docs/security/supabase-staging-migration-chain.md docs/security/supabase-staging-migration-checksums.sha256
           if git diff --cached --quiet; then
             echo "All CLI-generated migrations are already committed."
