@@ -78,3 +78,22 @@ The password must remain in Secrets Manager; never paste it into chat, source co
 ## Rollback and incident handling
 
 If a standalone task starts but fails any identity, tenant-scope, approval, or persistence check, stop it, retain redacted logs/evidence, and revoke only the affected staging principal/grant if required by the incident procedure. Never log passwords, tokens, full connection strings, or secret payloads.
+
+
+## Live re-check addendum — 2027-01-01 15:50 UTC
+
+A second read-only AWS inspection was performed after the earlier runbook snapshot:
+
+- ECS service still reports desired/running/pending `0 / 0 / 0`.
+- The worker security group `sg-020d8b5b34c74159c` was inspected directly. Its egress is restricted to TCP 443 through interface endpoint security group `sg-075273e3223892206` and the S3 gateway prefix list. There is still no TCP 5432 egress path to the Supabase pooler. The endpoint security group's separate broad egress rule does not change the worker security group's outbound restriction.
+- Secrets Manager metadata (secret value not read) shows current version stage `AWSCURRENT` changed at `2027-01-01T13:04:37Z`. A redacted CloudWatch diagnostic event still records PostgreSQL `28P01` at `2027-01-01T13:21:00Z`, after that metadata change. Therefore the password-authentication failure remains current evidence; the secret's value was not inspected or disclosed.
+- IAM `SimulatePrincipalPolicy` returned `explicitDeny` for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, `ec2:AuthorizeSecurityGroupEgress`, and `secretsmanager:GetSecretValue` for the inspected task-execution role. Its attached managed policy inventory contains only `AmazonECSTaskExecutionRolePolicy`; no permissions boundary was reported. An AWS Organizations administrator must identify and amend the governing explicit deny and separately ensure the execution role has narrowly scoped access to the exact runtime secret.
+- The task-definition revision 5 remains missing `HAPPY_DB_POOLER_TENANT_ID`. No task-definition registration, secret read/rotation, security-group change, service scale-up, hosted DB write, PR merge, or production change was performed.
+
+### Exact next operator actions
+
+1. AWS Organizations administrator: remove/override only the applicable staging-scoped explicit denies for the five actions above, with resource scoping and change record. Do not grant broad account-wide permissions.
+2. AWS administrator: add a narrowly scoped execution-role `secretsmanager:GetSecretValue` permission for the exact `happy/staging/worker/runtime` secret, plus the required KMS decrypt permission only if the secret uses a customer-managed key.
+3. Approve a narrowly scoped outbound design for the Supabase pooler on TCP 5432. Do not use `0.0.0.0/0` egress or weaken the worker security group.
+4. Reconcile the current Secrets Manager password with the dedicated staging PostgreSQL LOGIN through a secure secret-management path, without exposing the value. Then register a new task-definition revision containing `HAPPY_DB_POOLER_TENANT_ID=kcbbfwtvkjepvtbmbrse`.
+5. Run one standalone staging task and verify TLS, `session_user=current_user=happy_worker_staging_ai`, trusted worker identity, and approved tenant scope before enabling the service.
