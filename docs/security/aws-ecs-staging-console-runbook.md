@@ -6,7 +6,7 @@
 
 - AWS region: `ap-southeast-2` (Sydney).
 - ECS cluster/service: `happy-staging-worker` / `happy-staging-worker`.
-- ECS service desired/running/pending count: `0 / 0 / 0`. The worker is stopped.
+- ECS service desired/running/pending count: `0 / 0 / 0` (verified 2027-01-01 12:36 UTC). The service is stopped.
 - Current task definition: revision `5`.
 - Image: immutable ECR digest `sha256:7131e05cc85791b0dbbefe26083a67b72823401f38e5b1e017486a492f6903de`.
 - ECR repository: `388439401318.dkr.ecr.ap-southeast-2.amazonaws.com/happy-staging-worker`.
@@ -20,9 +20,11 @@
 
 ## Hard activation gate — current blocker
 
-AWS IAM policy simulation returned explicit Deny for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, and `ec2:AuthorizeSecurityGroupEgress`. The organization policy document/name was not readable in this session. Do not retry these mutations, attempt a bypass, or broaden network access. An AWS Organizations administrator must authorize the required staging-scoped operations first.
+The staging service remains at desired/running/pending `0 / 0 / 0`. Previous IAM policy simulation returned explicit Deny for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, and `ec2:AuthorizeSecurityGroupEgress`. No mutation or bypass is attempted. An AWS Organizations administrator must authorize the required staging-scoped operations before any activation change.
 
-Until that authorization exists, keep desired count at zero and do not start a task. Production must remain untouched.
+Read-only network inspection on 2027-01-01 found the Secrets Manager, ECR API, ECR Docker, CloudWatch Logs, and STS interface endpoints in `available` state, with private DNS enabled and the worker-to-endpoint TCP 443 ingress rule present. The worker security group currently permits egress only to the endpoint security group on TCP 443 and to the S3 prefix list. It does **not** permit TCP 5432 to the Supabase pooler. This is a confirmed network-policy gap for PostgreSQL connectivity; do not open broad egress. Resolve it only through an approved, narrowly scoped egress design. The earlier Secrets Manager timeout is not conclusively explained by the current endpoint inventory.
+
+Until the AWS administrator clears the staging permission Deny and a reviewed database egress path is approved, keep desired count at zero. Production must remain untouched.
 
 ## Required task-definition correction
 
@@ -67,11 +69,11 @@ The password must remain in Secrets Manager; never paste it into chat, source co
 
 ## Repository and product acceptance boundaries
 
-- Exact-head GitHub checks passed for current commit `ebea17207d27ef960378a064aa1a10a1fea3b876`: HAPPY CI (run 2018), canonical migration/ledger replay (run 1358), AWS worker container validation (run 1269), and PostgreSQL security integration (run 1941). These are repository/disposable-environment checks, not live worker execution.
+- Exact-head GitHub checks passed for commit `f441f23a316a893acb65b4efab3882bbd4e78b70`: HAPPY CI (run `53153115797`), canonical migration/ledger replay (run `53153115758`), AWS worker container validation (run `53153115763`), and PostgreSQL security integration (run `53153115736`). These are repository/disposable-environment checks, not live worker execution.
 - Mission approval, task-level execution-request creation, and FILE-grant issuance are separate operations. The current API reports `NOT_DISPATCHED`; do not describe the full approval-to-worker chain as connected.
 - FILE lifecycle SQL remains a draft candidate. Durable tenant workspace storage and the server-owned path-scoped FILE READ authorizer are not configured; FILE execution remains fail-closed.
 - Browser/app control, voice/digital-human, and complete public Workspace OS acceptance are not established by worker CI.
-- PR #66 remains draft/open/unmerged. Do not merge or deploy production without explicit approval.
+- PR #66 remains open and unmerged (not draft). Do not merge or deploy production without explicit approval.
 
 ## Rollback and incident handling
 
