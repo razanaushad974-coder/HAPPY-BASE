@@ -13,6 +13,7 @@ const validEnvironment: Record<string, string> = {
   HAPPY_DB_PORT: "5432",
   HAPPY_DB_NAME: "postgres",
   HAPPY_DB_USER: "happy_worker_staging_ai",
+  HAPPY_DB_POOLER_TENANT_ID: "kcbbfwtvkjepvtbmbrse",
   HAPPY_DB_PASSWORD: "test-password-with-spaces ",
   HAPPY_DB_TLS_CA_CERTIFICATE: "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n",
   GEMINI_API_KEY: "test-gemini-api-key",
@@ -32,6 +33,7 @@ assert.equal(loaded.runtime.region, "ap-southeast-2");
 assert.equal(loaded.runtime.identity.environment, "staging");
 assert.deepEqual(loaded.runtime.identity.capabilities, ["CONTROL", "VERIFY", "AI", "PERSIST"]);
 assert.equal(loaded.runtime.database.user, "happy_worker_staging_ai");
+assert.equal(loaded.runtime.database.poolerTenantId, "kcbbfwtvkjepvtbmbrse");
 assert.equal(loaded.runtime.database.expectedLoginRole, "happy_worker_staging_ai");
 assert.equal(loaded.runtime.database.password, validEnvironment.HAPPY_DB_PASSWORD);
 assert.equal(loaded.leaseMilliseconds, 60_000);
@@ -41,6 +43,8 @@ assert.equal(loaded.maximumTenantScopesPerPoll, 200);
 assert.equal(rejected({ ...validEnvironment, HAPPY_WORKER_ENVIRONMENT: "production" }), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_DB_USER: "service_role" }), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_DB_USER: "happy_worker_dispatch" }), true);
+assert.equal(rejected({ ...validEnvironment, HAPPY_DB_POOLER_TENANT_ID: "invalid" }), true);
+assert.equal(rejected(Object.fromEntries(Object.entries(validEnvironment).filter(([key]) => key !== "HAPPY_DB_POOLER_TENANT_ID"))), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_DB_PORT: "6543" }), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_DB_HOST: "example.com" }), true);
 assert.equal(rejected({ ...validEnvironment, HAPPY_AWS_EXPECTED_ROLE_ID: "not-a-role-id" }), true);
