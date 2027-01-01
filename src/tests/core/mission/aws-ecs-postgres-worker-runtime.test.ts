@@ -19,6 +19,7 @@ const config = {
     port: 5432,
     database: "postgres",
     user: "happy_worker_staging_ai",
+    poolerTenantId: "kcbbfwtvkjepvtbmbrse",
     password: "runtime-secret",
     tlsCaCertificate: "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----",
     expectedLoginRole: "happy_worker_staging_ai",
