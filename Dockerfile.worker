@@ -18,9 +18,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=dependencies /usr/local/lib/node_modules /usr/local/lib/node_modules
-COPY --from=dependencies /usr/local/bin/tsx /usr/local/bin/tsx
 COPY package.json tsconfig.json ./
 COPY src ./src
 USER node
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["tsx", "src/core/mission/aws-ecs-entrypoint.ts"]
+ENTRYPOINT ["node", "/usr/local/lib/node_modules/tsx/dist/cli.mjs", "src/core/mission/aws-ecs-entrypoint.ts"]
