@@ -67,7 +67,7 @@ The password must remain in Secrets Manager; never paste it into chat, source co
 
 ## Repository and product acceptance boundaries
 
-- Exact-head GitHub checks previously passed for commit `0653d438e84f14355d9b280032e8d2cd449a98bf`: HAPPY CI, canonical migration/ledger replay, AWS worker container validation, and PostgreSQL security integration. These are repository/disposable-environment checks, not live worker execution.
+- Exact-head GitHub checks passed for current commit `ebea17207d27ef960378a064aa1a10a1fea3b876`: HAPPY CI (run 2018), canonical migration/ledger replay (run 1358), AWS worker container validation (run 1269), and PostgreSQL security integration (run 1941). These are repository/disposable-environment checks, not live worker execution.
 - Mission approval, task-level execution-request creation, and FILE-grant issuance are separate operations. The current API reports `NOT_DISPATCHED`; do not describe the full approval-to-worker chain as connected.
 - FILE lifecycle SQL remains a draft candidate. Durable tenant workspace storage and the server-owned path-scoped FILE READ authorizer are not configured; FILE execution remains fail-closed.
 - Browser/app control, voice/digital-human, and complete public Workspace OS acceptance are not established by worker CI.
