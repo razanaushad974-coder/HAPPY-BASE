@@ -40,6 +40,8 @@ assert.match(migration, /before insert on private\.execution_requests/i);
 assert.ok(migration.includes("owner to happy_execution_request_create_rpc_owner"));
 assert.ok(migration.includes("v_role.rolcanlogin or v_role.rolbypassrls or v_role.rolsuper"));
 assert.ok(migration.includes("happy_tenant_records_execution_create_select"));
+assert.ok(migration.includes("user_id = (select auth.uid())"));
+assert.ok(integration.includes("user_id = (select auth.uid())"));
 assert.ok(migration.includes("grant execute on function public.happy_has_active_tenant_scope(uuid,uuid)"));
 assert.ok(migration.includes("revoke create on schema public from happy_execution_request_create_rpc_owner"));
 assert.match(migration, /revoke all on function public\.happy_guard_execution_request_task_binding\(\)[\s\S]*from public, anon, authenticated, service_role/i);
