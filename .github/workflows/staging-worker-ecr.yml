@@ -16,6 +16,7 @@ on:
       - 'tsconfig.json'
       - 'src/**'
       - '.github/workflows/staging-worker-ecr.yml'
+      - '.github/workflows/happy-worker-container-validation.yml'
   workflow_dispatch:
 
 permissions:
