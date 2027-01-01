@@ -80,7 +80,7 @@ create policy happy_tenant_records_execution_create_select
   on public.happy_tenant_records
   for select to happy_execution_request_create_rpc_owner
   using (
-    user_id = auth.uid()
+    user_id = (select auth.uid())
     and public.happy_has_active_tenant_scope(organization_id,workspace_id)
   );
 grant create on schema public to happy_execution_request_create_rpc_owner;
