@@ -39,6 +39,10 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   // Do not print raw error messages, connection strings, tokens, or secrets.
   const category = error instanceof Error ? error.name : "UNKNOWN";
-  console.error("HAPPY_ECS_WORKER_FAILED_CLOSED", category);
+  const message = error instanceof Error ? error.message : "";
+  // Only emit stable uppercase error codes; never print arbitrary exception
+  // text that could contain credentials, connection strings, or secret data.
+  const safeCode = /^[A-Z0-9_:-]{1,160}$/.test(message) ? message : category;
+  console.error("HAPPY_ECS_WORKER_FAILED_CLOSED", category, safeCode);
   process.exitCode = 1;
 });
