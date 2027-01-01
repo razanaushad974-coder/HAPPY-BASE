@@ -26,6 +26,7 @@ on:
   push:
     branches:
       - agent/happy-completion-hardening-20261204
+      - integration/happy-unified-disjoint-port
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
