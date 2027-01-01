@@ -22,7 +22,7 @@
 
 The staging service remains at desired/running/pending `0 / 0 / 0`. Previous IAM policy simulation returned explicit Deny for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, and `ec2:AuthorizeSecurityGroupEgress`. No mutation or bypass is attempted. An AWS Organizations administrator must authorize the required staging-scoped operations before any activation change.
 
-Read-only network inspection on 2027-01-01 found the Secrets Manager, ECR API, ECR Docker, CloudWatch Logs, and STS interface endpoints in `available` state, with private DNS enabled and the worker-to-endpoint TCP 443 ingress rule present. The worker security group currently permits egress only to the endpoint security group on TCP 443 and to the S3 prefix list. It does **not** permit TCP 5432 to the Supabase pooler. This is a confirmed network-policy gap for PostgreSQL connectivity; do not open broad egress. Resolve it only through an approved, narrowly scoped egress design. The earlier Secrets Manager timeout is not conclusively explained by the current endpoint inventory.
+Read-only network inspection on 2027-01-01 found the Secrets Manager, ECR API, ECR Docker, CloudWatch Logs, and STS interface endpoints in `available` state, with private DNS enabled and the worker-to-endpoint TCP 443 ingress rule present. The worker security group currently permits egress only to the endpoint security group on TCP 443 and to the S3 prefix list; it has no TCP 5432 egress rule for the Supabase pooler. A separate DNS/TCP preflight stream recorded `TCP_OK supabase ... 5432`, but that does not prove the ECS task security group can reach the pooler. Keep this as an unresolved worker-network path gap; do not open broad egress. The current Secrets Manager endpoint inventory is healthy, but the earlier timeout is not conclusively explained.
 
 Until the AWS administrator clears the staging permission Deny and a reviewed database egress path is approved, keep desired count at zero. Production must remain untouched.
 
@@ -45,7 +45,7 @@ HAPPY_DB_POOLER_TENANT_ID=kcbbfwtvkjepvtbmbrse
 
 Keep `HAPPY_DB_USER` as the bare PostgreSQL role name. Do not append the project reference to this variable: the worker pool composes the Supavisor username as `<HAPPY_DB_USER>.<HAPPY_DB_POOLER_TENANT_ID>` itself.
 
-The password must remain in Secrets Manager; never paste it into chat, source control, task-definition plaintext, or logs. The current secret has non-placeholder values, but live PostgreSQL authentication has not been proven. CloudWatch contains a prior `28P01` password-authentication failure, so after the missing tenant identifier is corrected, verify the secret and database password are synchronized using a secure operator workflow. Do not rotate only one side.
+The password must remain in Secrets Manager; never paste it into chat, source control, task-definition plaintext, or logs. Latest redacted CloudWatch preflight evidence (2027-01-01) records two distinct failures: `ENOIDENTIFIER` because no tenant identifier was supplied, followed by PostgreSQL `28P01` password authentication failure for `happy_worker_staging_ai`. DNS/TCP preflight separately recorded `TCP_OK` for Supabase on port 5432. Therefore both the missing pooler tenant identifier and credential synchronization require correction/verification. Do not rotate only one side, and do not expose the secret value.
 
 ## Pre-start checks
 
