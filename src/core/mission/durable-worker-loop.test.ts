@@ -239,6 +239,22 @@ async function main() {
   if (processedResult.status === "STOPPED") assert.equal(processedResult.reason, "ABORTED");
   assert.equal(processed, 3, "successful dispatches should continue until idle or shutdown");
 
+  for (const recoveryStatus of ["RECOVERY_CONFIGURATION_INVALID", "RECOVERY_BUSY"] as const) {
+    const recoveryStatusResult = await runDurableWorkerLoop({
+      signal: new AbortController().signal,
+      maximumConsecutiveFailures: 1,
+      runOne: async () => ({ status: recoveryStatus, outboxId: "recovery-outbox" }),
+      sleep: async () => { throw new Error("recovery failure limit must stop before backoff"); },
+    });
+    assert.deepEqual(recoveryStatusResult, {
+      status: "STOPPED",
+      reason: "FAILURE_LIMIT_REACHED",
+      iterations: 1,
+      consecutiveFailures: 1,
+      lastFailure: recoveryStatus,
+    }, `${recoveryStatus} must be surfaced as its actual bounded recovery failure`);
+  }
+
   console.log("Durable worker loop tests: PASS");
 }
 
