@@ -83,13 +83,40 @@ async function main(): Promise<void> {
 
   const rootTaskId = snapshot.graph.roots[0];
   if (!rootTaskId) throw new Error("Durable mission did not persist a root task.");
+
+  // The storage key and immutable task identity must agree before any transition.
+  const originalRootTask = await persistence.get<Record<string, unknown>>(scope, "TASK", rootTaskId);
+  if (!originalRootTask) throw new Error("Durable root task record is missing.");
+  await persistence.transaction(scope, async (tx) => {
+    await tx.update(scope, "TASK", rootTaskId, originalRootTask.version, {
+      ...originalRootTask.data,
+      id: "tampered-task-identity",
+    });
+  });
+  let mismatchedTaskIdentityDenied = false;
+  try {
+    await orchestrator.transitionTaskDurable({
+      scope, persistence, missionId: snapshot.mission.id, taskId: rootTaskId, status: "RUNNING",
+    });
+  } catch {
+    mismatchedTaskIdentityDenied = true;
+  }
+  if (!mismatchedTaskIdentityDenied) {
+    throw new Error("Durable mission accepted a task whose stored identity did not match its storage key.");
+  }
+  const tamperedRootTask = await persistence.get<Record<string, unknown>>(scope, "TASK", rootTaskId);
+  if (!tamperedRootTask) throw new Error("Tampered root task record disappeared.");
+  await persistence.transaction(scope, async (tx) => {
+    await tx.update(scope, "TASK", rootTaskId, tamperedRootTask.version, originalRootTask.data);
+  });
+
   const running = await orchestrator.transitionTaskDurable({
     scope, persistence, missionId: snapshot.mission.id, taskId: rootTaskId, status: "RUNNING",
   });
   const persistedRunningTask = await persistence.get<{ status: string }>(scope, "TASK", rootTaskId);
   const persistedRunningMission = await persistence.get<{ status: string }>(scope, "MISSION", snapshot.mission.id);
   if (running.mission.status !== "RUNNING" || persistedRunningTask?.data.status !== "RUNNING" ||
-      persistedRunningTask.version !== 2 || persistedRunningMission?.data.status !== "RUNNING") {
+      persistedRunningTask.version !== 4 || persistedRunningMission?.data.status !== "RUNNING") {
     throw new Error("Durable task transition did not atomically persist task and mission state.");
   }
 
@@ -129,6 +156,7 @@ async function main(): Promise<void> {
   }
 
   const verificationRequestId = `verification-${rootTaskId}`;
+  const executionRequestId = `execution-${rootTaskId}`;
   const evidenceId = `evidence-${rootTaskId}`;
   if (rootTask.verificationRequired) {
     await persistence.transaction(scope, async (tx) => {
@@ -136,6 +164,7 @@ async function main(): Promise<void> {
         id: verificationRequestId,
         missionId: snapshot.mission.id,
         taskId: rootTaskId,
+        executionRequestId,
         description: "Verify the durable root task.",
         criteria: [{ id: "criterion-1", description: "Result verified", expected: "PASS", required: true }],
         preferredMethods: ["TEST"],
@@ -145,6 +174,7 @@ async function main(): Promise<void> {
       await tx.create(scope, "EVIDENCE", evidenceId, {
         id: evidenceId,
         verificationRequestId,
+        executionRequestId,
         missionId: snapshot.mission.id,
         taskId: rootTaskId,
         type: "TEST_RESULT",
@@ -181,6 +211,7 @@ async function main(): Promise<void> {
       throw new Error("Durable mission accepted PASSED status despite a failed required criterion.");
     }
 
+    // A PASSED result with a mismatched persisted result ID must not authorize completion.
     await persistence.transaction(scope, async (tx) => {
       await tx.update(scope, "VERIFICATION", verificationRequestId, 1, {
         id: `verification-result-${verificationRequestId}`,
@@ -191,8 +222,194 @@ async function main(): Promise<void> {
         failedCriteria: [],
         partialCriteria: [],
         evidenceIds: [evidenceId],
+        summary: "Forged result ID despite passed criteria.",
+        verifiedAt: new Date().toISOString(),
+      });
+    });
+    let mismatchedVerificationIdDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedVerificationIdDenied = true;
+    }
+    if (!mismatchedVerificationIdDenied) {
+      throw new Error("Durable mission accepted a verification result whose persisted ID did not match its request.");
+    }
+
+    // A result with otherwise valid criteria but an invalid timestamp is not
+    // acceptable as durable verification evidence.
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 2, {
+        id: verificationRequestId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "Malformed verification timestamp.",
+        verifiedAt: "not-a-timestamp",
+      });
+    });
+    let malformedVerificationTimestampDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      malformedVerificationTimestampDenied = true;
+    }
+    if (!malformedVerificationTimestampDenied) {
+      throw new Error("Durable mission accepted a verification result with an invalid timestamp.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "VERIFICATION", verificationRequestId, 3, {
+        id: verificationRequestId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
         summary: "All required criteria passed.",
         verifiedAt: new Date().toISOString(),
+      });
+      await tx.update(scope, "EVIDENCE", evidenceId, 1, {
+        id: `mismatched-${evidenceId}`,
+        verificationRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Mismatched evidence identity",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+    });
+
+    let mismatchedEvidenceIdDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedEvidenceIdDenied = true;
+    }
+    if (!mismatchedEvidenceIdDenied) {
+      throw new Error("Durable mission accepted evidence whose persisted ID did not match the referenced evidence ID.");
+    }
+
+    // Evidence from another execution request must not authorize this task's completion.
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 2, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId: "different-execution-request",
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Evidence bound to a different execution request",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+    });
+    let mismatchedExecutionEvidenceDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      mismatchedExecutionEvidenceDenied = true;
+    }
+    if (!mismatchedExecutionEvidenceDenied) {
+      throw new Error("Durable mission accepted evidence bound to a different execution request.");
+    }
+
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 3, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Durable task verification evidence",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      });
+      // AsyncVerificationService uses immutable result IDs distinct from request IDs.
+      // The durable completion gate must resolve the result by requestId.
+      const immutableResultId = "verification-result-immutable-" + verificationRequestId;
+      await tx.create(scope, "VERIFICATION", immutableResultId, {
+        id: immutableResultId,
+        requestId: verificationRequestId,
+        status: "PASSED",
+        confidence: "HIGH",
+        passedCriteria: ["criterion-1"],
+        failedCriteria: [],
+        partialCriteria: [],
+        evidenceIds: [evidenceId],
+        summary: "All required criteria passed with immutable result identity.",
+        verifiedAt: new Date(Date.now() + 1000).toISOString(),
+      });
+    });
+
+    // Corrupt persisted evidence must not authorize task completion even when
+    // the verification result itself is otherwise valid and HIGH confidence.
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 4, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Malformed persisted evidence",
+        content: 42,
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
+      } as never);
+    });
+    let malformedEvidenceDenied = false;
+    try {
+      await orchestrator.transitionTaskDurable({
+        scope, persistence, missionId: snapshot.mission.id,
+        taskId: rootTaskId, status: "COMPLETED", verificationRequestId,
+      });
+    } catch {
+      malformedEvidenceDenied = true;
+    }
+    if (!malformedEvidenceDenied) {
+      throw new Error("Durable mission accepted malformed persisted evidence as completion proof.");
+    }
+    await persistence.transaction(scope, async (tx) => {
+      await tx.update(scope, "EVIDENCE", evidenceId, 5, {
+        id: evidenceId,
+        verificationRequestId,
+        executionRequestId,
+        missionId: snapshot.mission.id,
+        taskId: rootTaskId,
+        type: "TEST_RESULT",
+        source: "TEST",
+        title: "Durable task verification evidence",
+        content: "PASS",
+        capturedAt: new Date().toISOString(),
+        isPrimary: true,
       });
     });
   }
@@ -208,6 +425,34 @@ async function main(): Promise<void> {
   const persistedCompletedTask = await persistence.get<{ status: string }>(scope, "TASK", rootTaskId);
   if (persistedCompletedTask?.data.status !== "COMPLETED") {
     throw new Error("Durable task completion was not persisted.");
+  }
+  const completionMemoryId = "mission_task_completion_" + rootTaskId;
+  const completionMemory = await persistence.get<{
+    id: string; type: string; scope: string; missionId: string; taskId: string;
+    confidence: string; source: string; value: string;
+  }>(scope, "MEMORY", completionMemoryId);
+  if (!completionMemory ||
+      completionMemory.data.id !== completionMemoryId ||
+      completionMemory.data.type !== "TASK" ||
+      completionMemory.data.scope !== "TASK" ||
+      completionMemory.data.missionId !== snapshot.mission.id ||
+      completionMemory.data.taskId !== rootTaskId ||
+      completionMemory.data.confidence !== (rootTask.verificationRequired ? "HIGH" : "MEDIUM") ||
+      !completionMemory.data.value.includes('"status":"COMPLETED"') ||
+      (rootTask.verificationRequired &&
+        (completionMemory.data.source !== "MISSION_ORCHESTRATOR_VERIFIED_COMPLETION" ||
+         !completionMemory.data.value.includes(verificationRequestId)))) {
+    throw new Error("Durable task completion did not atomically persist its tenant-scoped outcome memory.");
+  }
+  const memoryCountBeforeRepeat = (await persistence.list(scope, { entityType: "MEMORY" })).length;
+  await orchestrator.transitionTaskDurable({
+    scope, persistence, missionId: snapshot.mission.id,
+    taskId: rootTaskId, status: "COMPLETED",
+    ...(rootTask.verificationRequired ? { verificationRequestId } : {}),
+  });
+  const memoryCountAfterRepeat = (await persistence.list(scope, { entityType: "MEMORY" })).length;
+  if (memoryCountAfterRepeat !== memoryCountBeforeRepeat) {
+    throw new Error("Repeated completion transition created duplicate task outcome memory.");
   }
 
   let rollbackVerified = false;

@@ -39,6 +39,24 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
 }
 
+/** Stable comparison prevents an idempotency-key replay from acknowledging a different payload. */
+function canonicalJson(value: unknown): string | null {
+  try {
+    const normalize = (item: unknown): unknown => {
+      if (item === null || typeof item === "string" || typeof item === "boolean") return item;
+      if (typeof item === "number" && Number.isFinite(item)) return item;
+      if (Array.isArray(item)) return item.map(normalize);
+      if (isRecord(item)) {
+        return Object.fromEntries(Object.keys(item).sort().map((key) => [key, normalize(item[key])]));
+      }
+      throw new TypeError("Non-JSON execution envelope value");
+    };
+    return JSON.stringify(normalize(value));
+  } catch {
+    return null;
+  }
+}
+
 function validTargetReference(value: Record<string, unknown> | null): boolean {
   if (value === null) return true;
   return typeof value.token === "string" && value.token.length > 0 &&
@@ -175,6 +193,9 @@ export async function POST(request: NextRequest) {
         persisted.mission_id !== missionId ||
         persisted.capability !== capability ||
         persisted.action !== action ||
+        canonicalJson(persisted.input) === null ||
+        canonicalJson(persisted.input) !== canonicalJson(input) ||
+        canonicalJson(persistedRecord.executionRequest.targetReference ?? null) !== canonicalJson(targetReference ?? null) ||
         persisted.requires_approval !== true ||
         persisted.risk !== "HIGH" ||
         persisted.required_approval_role !== "FOUNDER" ||

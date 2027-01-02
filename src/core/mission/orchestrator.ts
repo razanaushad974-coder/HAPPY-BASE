@@ -19,15 +19,17 @@ export function rotateSchedulerCandidates<T>(
   candidates: readonly T[],
   ownerId: string,
   maximum = MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL,
+  rotationKey = ownerId,
 ): readonly T[] {
   if (typeof ownerId !== "string" || !ownerId.trim() ||
+      typeof rotationKey !== "string" || !rotationKey.trim() ||
       !Number.isSafeInteger(maximum) || maximum < 1 || maximum > MAX_SCHEDULER_TASKS_PER_TENANT_SCAN) {
     throw new TypeError("INVALID_SCHEDULER_CANDIDATE_ROTATION");
   }
   if (candidates.length === 0) return [];
   let hash = 2_166_136_261;
-  for (let index = 0; index < ownerId.length; index += 1) {
-    hash = Math.imul(hash ^ ownerId.charCodeAt(index), 16_777_619) >>> 0;
+  for (let index = 0; index < rotationKey.length; index += 1) {
+    hash = Math.imul(hash ^ rotationKey.charCodeAt(index), 16_777_619) >>> 0;
   }
   const start = hash % candidates.length;
   const count = Math.min(candidates.length, maximum);
@@ -37,6 +39,15 @@ export function rotateSchedulerCandidates<T>(
 export function schedulerScanReachedCapacity(missionCount: number, taskCount: number): boolean {
   return missionCount >= MAX_SCHEDULER_MISSIONS_PER_TENANT_SCAN ||
     taskCount >= MAX_SCHEDULER_TASKS_PER_TENANT_SCAN;
+}
+
+/**
+ * This worker currently executes AI tasks only. This is a scheduling hint,
+ * never an authorization decision: the database claim re-checks the persisted
+ * capability, approval, lease and tenant scope before any provider call.
+ */
+export function isEligibleAiSchedulerTask(task: MissionTask): boolean {
+  return task.executionCapability === "AI";
 }
 import { TaskGraphEngine } from "./task-graph";
 import {
@@ -61,6 +72,8 @@ import type { TenantScope } from "../state/types";
 
 import type { VerificationRequest, VerificationResult } from "../verification/types";
 import type { Evidence } from "../evidence/types";
+import { isValidPersistedEvidence } from "../evidence/async-service";
+import type { HappyMemory } from "../memory/types";
 import {
   requireCompleteScope,
   TenantPersistenceError,
@@ -175,6 +188,8 @@ function assertPersistedVerificationPassed(
     !Array.isArray(verification.failedCriteria) ||
     !Array.isArray(verification.partialCriteria) ||
     !Array.isArray(verification.evidenceIds) ||
+    typeof verification.verifiedAt !== "string" ||
+    !Number.isFinite(Date.parse(verification.verifiedAt)) ||
     new Set(passed).size !== passed.length ||
     new Set(failed).size !== failed.length ||
     new Set(partial).size !== partial.length ||
@@ -341,6 +356,10 @@ export class MissionOrchestrator {
 
     const scope = input.scope;
     requireCompleteScope(scope);
+    const completeScope: TenantScope & { userId: string } = {
+      ...scope,
+      userId: scope.userId as string,
+    };
     if (
       scope.organizationId !== input.tenantScope.organizationId ||
       scope.workspaceId !== input.tenantScope.workspaceId ||
@@ -372,7 +391,7 @@ export class MissionOrchestrator {
       tasksByMission.set(task.missionId, group);
     }
 
-    const candidates = missions
+    const readyCandidates = missions
       .filter((record) => record.data.status === "READY" || record.data.status === "RUNNING")
       .flatMap((record) => {
         const missionTasks = tasksByMission.get(record.data.id) ?? [];
@@ -390,14 +409,29 @@ export class MissionOrchestrator {
         left.task.id.localeCompare(right.task.id)
       );
 
-    if (candidates.length === 0) return { status: "NO_READY_TASK" };
+    if (readyCandidates.length === 0) return { status: "NO_READY_TASK" };
 
-    // The durable DB claim is authoritative for execution capability. This
-    // worker is pinned to AI, so a non-AI candidate is rejected transactionally
-    // by the capability predicate. Continue to another bounded candidate
-    // rather than letting the first non-AI task starve eligible AI work.
+    // Filter by the immutable persisted task contract before applying the
+    // bounded claim window. Otherwise a prefix of non-AI work can consume all
+    // 25 claim attempts on every poll and permanently starve later AI tasks.
+    // This is only a scheduling optimization: the durable DB claim remains
+    // authoritative and re-checks capability, approval, lease and tenant.
+    const candidates = readyCandidates.filter(({ task }) => isEligibleAiSchedulerTask(task));
+    if (candidates.length === 0) return { status: "NO_ELIGIBLE_AI_TASK" };
+
     let capabilityDenied = 0;
-    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId);
+    // Include a time bucket in the rotation key. A stable owner-only hash
+    // would select the same first 25 tasks forever when the queue is larger
+    // than the per-poll claim window, starving every candidate outside it.
+    let rotationTime: number;
+    try {
+      rotationTime = input.now?.() ?? Date.now();
+    } catch {
+      return { status: "NO_READY_TASK" };
+    }
+    if (!Number.isFinite(rotationTime) || rotationTime < 0) return { status: "NO_READY_TASK" };
+    const rotationKey = input.ownerId + ":" + Math.floor(rotationTime / 1_000).toString();
+    const claimCandidates = rotateSchedulerCandidates(candidates, input.ownerId, MAX_SCHEDULER_CANDIDATE_CLAIMS_PER_POLL, rotationKey);
     for (const candidate of claimCandidates) {
       const result = await this.runMissionTaskDispatch({
         tenantScope: input.tenantScope,
@@ -412,6 +446,51 @@ export class MissionOrchestrator {
       if (result.status === "CAPABILITY_DENIED") {
         capabilityDenied += 1;
         continue;
+      }
+
+      // Bridge an acknowledged worker outcome into the durable mission graph.
+      // Tasks that explicitly require verification remain VERIFYING until a
+      // separately persisted, task-bound PASSED verification and evidence set
+      // is supplied; provider acknowledgement alone is never verification.
+      if (result.status === "PROCESSED" &&
+          result.result.status === "RECORDED" &&
+          result.result.outcome === "ACKNOWLEDGED") {
+        const persistedTask = await input.persistence.get<MissionTask>(
+          completeScope, "TASK", candidate.task.id,
+        );
+        if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
+            persistedTask.data.status === "RUNNING") {
+          await this.transitionTaskDurable({
+            scope: input.scope,
+            persistence: input.persistence,
+            missionId: candidate.mission.id,
+            taskId: candidate.task.id,
+            status: "VERIFYING",
+          });
+          // Provider acknowledgement is sufficient only for tasks whose
+          // persisted contract explicitly says verification is not required.
+          // Verification-gated tasks stop at VERIFYING until a separately
+          // persisted, task-bound PASSED result and evidence authorize completion.
+          if (!candidate.task.verificationRequired) {
+            await this.transitionTaskDurable({
+              scope: input.scope,
+              persistence: input.persistence,
+              missionId: candidate.mission.id,
+              taskId: candidate.task.id,
+              status: "COMPLETED",
+            });
+          }
+        } else if (persistedTask && persistedTask.data.missionId === candidate.mission.id &&
+                   persistedTask.data.status === "VERIFYING" &&
+                   !candidate.task.verificationRequired) {
+          await this.transitionTaskDurable({
+            scope: input.scope,
+            persistence: input.persistence,
+            missionId: candidate.mission.id,
+            taskId: candidate.task.id,
+            status: "COMPLETED",
+          });
+        }
       }
       return result;
     }
@@ -445,15 +524,30 @@ export class MissionOrchestrator {
   ): Promise<MissionSnapshot> {
     const scope = input.scope;
     requireCompleteScope(scope);
-    return input.persistence.transaction(scope, async (transaction) => {
+    const completeScope: TenantScope & { userId: string } = {
+      ...scope,
+      userId: scope.userId as string,
+    };
+    return input.persistence.transaction(completeScope, async (transaction) => {
       const missionRecord = await transaction.get<Mission>(
-        scope, "MISSION", input.missionId,
+        completeScope, "MISSION", input.missionId,
       );
       if (!missionRecord) throw new TenantPersistenceError("RECORD_NOT_FOUND", "Mission record was not found.");
+      if (
+        missionRecord.id !== input.missionId ||
+        !missionRecord.data ||
+        typeof missionRecord.data !== "object" ||
+        missionRecord.data.id !== input.missionId ||
+        !Array.isArray(missionRecord.data.taskIds) ||
+        missionRecord.data.taskIds.some((id) => typeof id !== "string" || !id.trim()) ||
+        new Set(missionRecord.data.taskIds).size !== missionRecord.data.taskIds.length
+      ) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted mission identity or task graph index is malformed.");
+      }
 
       const taskRecords = await Promise.all(
         missionRecord.data.taskIds.map((id) =>
-          transaction.get<MissionTask>(scope, "TASK", id),
+          transaction.get<MissionTask>(completeScope, "TASK", id),
         ),
       );
       if (taskRecords.some((record) => !record)) {
@@ -461,6 +555,15 @@ export class MissionOrchestrator {
       }
 
       const records = taskRecords.filter((record): record is NonNullable<typeof record> => Boolean(record));
+      if (records.some((record) =>
+        record.entityType !== "TASK" ||
+        record.id !== record.data?.id ||
+        record.data?.missionId !== input.missionId ||
+        !Array.isArray(record.data?.dependencyIds) ||
+        record.data.dependencyIds.some((id) => typeof id !== "string" || !id.trim())
+      )) {
+        throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted task identity or mission binding is malformed.");
+      }
       const tasks = records.map((record) => record.data);
       const targetTask = tasks.find((task) => task.id === input.taskId);
       if (!targetTask) {
@@ -473,29 +576,42 @@ export class MissionOrchestrator {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "A persisted PASSED verification is required before completing this task.");
         }
         const verificationRequest = await transaction.get<VerificationRequest>(
-          scope, "VERIFICATION_REQUEST", verificationRequestId,
+          completeScope, "VERIFICATION_REQUEST", verificationRequestId,
         );
-        const verification = await transaction.get<VerificationResult>(
-          scope, "VERIFICATION", verificationRequestId,
+        const verificationRecords = await transaction.list<VerificationResult>(
+          completeScope, { entityType: "VERIFICATION", limit: 500 },
         );
-        if (!verificationRequest || !verification ||
+        // AsyncVerificationService stores immutable result IDs, not request IDs.
+        // Resolve by the bound request ID and select the newest persisted result;
+        // never assume the verification record's storage key equals its request ID.
+        const verification = verificationRecords
+          .filter((record) =>
+            record.id === record.data.id &&
+            record.data.requestId === verificationRequestId)
+          .sort((left, right) =>
+            Date.parse(right.data.verifiedAt) - Date.parse(left.data.verifiedAt))[0];
+        if (!verificationRequest ||
             verificationRequest.data.id !== verificationRequestId ||
             verificationRequest.data.missionId !== input.missionId ||
             verificationRequest.data.taskId !== input.taskId ||
-            verification.data.requestId !== verificationRequestId) {
+            !verification) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Persisted verification is not bound to this mission task.");
         }
         assertPersistedVerificationPassed(verificationRequest.data, verification.data);
         const evidence = await Promise.all(
           verification.data.evidenceIds.map((evidenceId) =>
-            transaction.get<Evidence>(scope, "EVIDENCE", evidenceId),
+            transaction.get<Evidence>(completeScope, "EVIDENCE", evidenceId),
           ),
         );
-        if (evidence.some((record) =>
+        if (evidence.some((record, index) =>
           !record ||
+          !isValidPersistedEvidence(record.data, record.id) ||
+          record.id !== verification.data.evidenceIds[index] ||
           record.data.verificationRequestId !== verificationRequestId ||
           record.data.missionId !== input.missionId ||
-          record.data.taskId !== input.taskId
+          record.data.taskId !== input.taskId ||
+          (record.data.executionRequestId || undefined) !==
+            (verificationRequest.data.executionRequestId || undefined)
         )) {
           throw new TenantPersistenceError("INVALID_RECORD_DATA", "Verification evidence is missing or belongs to a different mission task.");
         }
@@ -512,13 +628,44 @@ export class MissionOrchestrator {
 
       if (JSON.stringify(previousTask.data) !== JSON.stringify(nextTask)) {
         await transaction.update(
-          scope, "TASK", input.taskId, previousTask.version, nextTask,
+          completeScope, "TASK", input.taskId, previousTask.version, nextTask,
         );
       }
       if (JSON.stringify(missionRecord.data) !== JSON.stringify(transition.mission)) {
         await transaction.update(
-          scope, "MISSION", input.missionId, missionRecord.version, transition.mission,
+          completeScope, "MISSION", input.missionId, missionRecord.version, transition.mission,
         );
+      }
+
+      // Persist a deterministic, tenant-scoped completion memory in the same
+      // transaction as the task/mission transition. Only the first transition
+      // into COMPLETED writes it; retries cannot create duplicate memories.
+      if (input.status === "COMPLETED" && previousTask.data.status !== "COMPLETED") {
+        const memoryId = "mission_task_completion_" + input.taskId;
+        const memory: HappyMemory = {
+          id: memoryId,
+          type: "TASK",
+          scope: "TASK",
+          userId: completeScope.userId,
+          workspaceId: scope.workspaceId,
+          missionId: input.missionId,
+          taskId: input.taskId,
+          key: "mission.task.completion",
+          value: JSON.stringify({
+            missionGoal: missionRecord.data.goal,
+            taskTitle: previousTask.data.title,
+            status: "COMPLETED",
+            verification: targetTask.verificationRequired ? "PASSED" : "NOT_REQUIRED",
+            verificationRequestId: targetTask.verificationRequired ? input.verificationRequestId : undefined,
+          }),
+          confidence: targetTask.verificationRequired ? "HIGH" : "MEDIUM",
+          source: targetTask.verificationRequired
+            ? "MISSION_ORCHESTRATOR_VERIFIED_COMPLETION"
+            : "MISSION_ORCHESTRATOR_COMPLETION",
+          createdAt: nextTask.updatedAt,
+          updatedAt: nextTask.updatedAt,
+        };
+        await transaction.create(completeScope, "MEMORY", memoryId, memory);
       }
       return {
         mission: transition.mission,
@@ -580,6 +727,8 @@ export class MissionOrchestrator {
         title: step.title,
         description: step.description,
         targetReference: step.targetReference,
+        executionCapability: step.executionCapability,
+        executionInput: step.executionInput,
         status: "PENDING",
         dependencyIds: hasDeclaredDependencies
           ? step.dependencies.map((dependencyId) => {

@@ -25,6 +25,26 @@ export class ExecutionEngine {
   async execute(
     request: ExecutionRequest,
   ): Promise<ExecutionResult> {
+    // Approval is evaluated before adapter discovery. This keeps every
+    // sensitive/unapproved request in the same fail-closed state, even when
+    // its capability is not connected, and avoids exposing adapter inventory
+    // before the caller has satisfied the approval gate.
+    if (
+      requiresExecutionApproval(request) &&
+      !request.approved
+    ) {
+      return {
+        id: crypto.randomUUID(),
+        requestId: request.id,
+        capability: request.capability,
+        status: "WAITING_APPROVAL",
+        error: "Explicit approval is required.",
+        evidenceIds: [],
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+      };
+    }
+
     const adapter = this.registry.get(
       request.capability,
     );
@@ -37,26 +57,6 @@ export class ExecutionEngine {
         status: "NOT_YET_CONNECTED",
         error:
           `No execution adapter registered for ${request.capability}.`,
-        evidenceIds: [],
-        startedAt: new Date().toISOString(),
-        completedAt: new Date().toISOString(),
-      };
-    }
-
-    // Defense in depth: callers cannot downgrade a non-LOW risk or
-    // intrinsically sensitive action by setting requiresApproval=false.
-    // The orchestration boundary must still verify persisted approval;
-    // request.approved is only the result propagated from that trusted check.
-    if (
-      requiresExecutionApproval(request) &&
-      !request.approved
-    ) {
-      return {
-        id: crypto.randomUUID(),
-        requestId: request.id,
-        capability: request.capability,
-        status: "WAITING_APPROVAL",
-        error: "Explicit approval is required.",
         evidenceIds: [],
         startedAt: new Date().toISOString(),
         completedAt: new Date().toISOString(),

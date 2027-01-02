@@ -42,20 +42,20 @@ function normalize(item: Record<string, unknown>): Approval | null {
   };
 }
 
-export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant | null }) {
+export default function WorkspaceMissionApprovals({ tenant, refreshKey, onDecisionRecorded }: { tenant: Tenant | null; refreshKey: number; onDecisionRecorded: () => void }) {
   const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("Approval inbox is available to authorized founders.");
   const [error, setError] = useState(false);
 
-  const refresh = useCallback(async (): Promise<boolean> => {
+  const refresh = useCallback(async (signal?: AbortSignal, silent = false): Promise<boolean> => {
     if (!tenant) {
       setItems([]);
       setMessage("Verify a workspace to view its approval inbox.");
       return false;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(false);
     try {
       const query = new URLSearchParams({
@@ -65,8 +65,10 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
       });
       const response = await fetch(`/api/workspace/missions?${query.toString()}`, {
         method: "GET", credentials: "same-origin", cache: "no-store",
+        ...(signal ? { signal } : {}),
       });
       const payload = await response.json() as { status?: string; inbox?: unknown };
+      if (signal?.aborted) return false;
       if (!response.ok) throw new Error(payload.status || "MISSION_APPROVAL_INBOX_FAILED");
       const normalized = records(payload.inbox).map(normalize);
       const valid = normalized.filter((item): item is Approval => item !== null);
@@ -77,19 +79,45 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
         : `${valid.length} approval requests loaded from the verified workspace.`);
       return true;
     } catch (cause) {
+      if (signal?.aborted) return false;
       setItems([]);
       setError(true);
       setMessage(cause instanceof Error ? cause.message : "Could not load approval inbox.");
       return false;
     } finally {
-      setLoading(false);
+      if (!silent && !signal?.aborted) setLoading(false);
     }
   }, [tenant]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(handle);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
+
+  // Poll the authenticated, tenant-scoped inbox so new requests appear without
+  // a manual refresh. Abort an in-flight read on tenant change or unmount.
+  useEffect(() => {
+    if (!tenant) return;
+    let active = true;
+    let inFlight = false;
+    let controller: AbortController | null = null;
+    const poll = async () => {
+      if (!active || inFlight || busyId !== null) return;
+      inFlight = true;
+      controller = new AbortController();
+      try {
+        await refresh(controller.signal, true);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 15_000);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(timer);
+    };
+  }, [tenant, refresh, busyId]);
 
   const decide = useCallback(async (item: Approval, decision: "APPROVED" | "REJECTED") => {
     if (!tenant) return;
@@ -114,7 +142,8 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
       });
       const payload = await response.json() as { status?: string };
       if (!response.ok) throw new Error(payload.status || "MISSION_APPROVAL_DECISION_FAILED");
-      setMessage(`Mission ${decision.toLowerCase()} successfully recorded. Refreshing inbox…`);
+      setMessage(`Mission ${decision.toLowerCase()} successfully recorded. Refreshing mission board and inbox…`);
+      onDecisionRecorded();
       const refreshed = await refresh();
       if (!refreshed) {
         setMessage(`Mission ${decision.toLowerCase()} was recorded, but the inbox could not refresh. Use Refresh approvals to confirm the latest state.`);
@@ -125,7 +154,7 @@ export default function WorkspaceMissionApprovals({ tenant }: { tenant: Tenant |
     } finally {
       setBusyId(null);
     }
-  }, [tenant, refresh]);
+  }, [tenant, refresh, onDecisionRecorded]);
 
   return (
     <section className="mt-6 rounded-2xl border border-amber-200/15 bg-amber-200/[0.025] p-5 sm:p-6" aria-labelledby="mission-approvals-heading">

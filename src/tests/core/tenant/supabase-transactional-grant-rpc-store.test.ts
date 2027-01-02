@@ -44,7 +44,7 @@ async function main(): Promise<void> {
     operation: "MODIFY",
     sourcePath: "docs/plan.md",
     destinationPath: null,
-    inputDigest: "a".repeat(64),
+    operationDigest: "a".repeat(64),
   };
 
   const accepted = await store.consumeApprovedGrant(
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
     p_operation: "MODIFY",
     p_source_path: "docs/plan.md",
     p_destination_path: null,
-    p_input_digest: "a".repeat(64),
+    p_operation_digest: "a".repeat(64),
   })) {
     assert(calls[0].args[key] === value, `Missing or incorrect RPC argument: ${key}`);
   }

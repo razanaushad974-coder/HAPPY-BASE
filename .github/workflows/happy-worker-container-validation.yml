@@ -17,6 +17,7 @@ on:
     branches:
       - main
       - "agent/**"
+      - "integration/happy-unified-disjoint-port"
     paths:
       - "Dockerfile.worker"
       - "Dockerfile.worker.dockerignore"
@@ -51,4 +52,5 @@ jobs:
           user="$(docker inspect --format '{{.Config.User}}' happy-worker:ci)"
           entrypoint="$(docker inspect --format '{{json .Config.Entrypoint}}' happy-worker:ci)"
           [[ "$user" == "node" ]]
-          [[ "$entrypoint" == '["tsx","src/core/mission/aws-ecs-entrypoint.ts"]' ]]
+          [[ "$entrypoint" == '["node","/usr/local/lib/node_modules/tsx/dist/cli.mjs","src/core/mission/aws-ecs-entrypoint.ts"]' ]]
+          docker run --rm --entrypoint node happy-worker:ci /usr/local/lib/node_modules/tsx/dist/cli.mjs --version

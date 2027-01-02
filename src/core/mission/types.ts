@@ -62,6 +62,10 @@ export interface Mission {
   updatedAt: string;
 }
 
+export type ExecutionCapability =
+  | "CODE" | "FILE" | "API" | "BROWSER" | "SHELL"
+  | "DATABASE" | "AI" | "DEPLOYMENT" | "PUBLISH" | "AUTOMATION";
+
 export interface MissionTask {
   id: string;
   missionId: string;
@@ -69,6 +73,9 @@ export interface MissionTask {
   title: string;
   description: string;
   targetReference?: ResolvedReference;
+  /** Immutable executor contract authored during planning; absent means not executable. */
+  executionCapability?: ExecutionCapability;
+  executionInput?: Record<string, unknown>;
   status: TaskStatus;
   dependencyIds: string[];
   dependentTaskIds: string[];

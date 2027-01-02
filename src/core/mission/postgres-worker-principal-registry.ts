@@ -1,6 +1,12 @@
 import type { PgQueryable } from "../persistence/adapters/postgres-tenant-adapter";
 import type { WorkerDatabaseSessionProvider } from "./postgres-worker-database-broker";
 import type { WorkerPrincipalRegistration, WorkerPrincipalRegistry } from "./worker-database-broker";
+import type { WorkerCapability } from "./trusted-worker-identity";
+
+const WORKER_CAPABILITIES = new Set<WorkerCapability>([
+  "CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI",
+  "DEPLOYMENT", "PUBLISH", "AUTOMATION", "DEPLOY", "CONTROL", "VERIFY", "PERSIST",
+]);
 
 interface CurrentWorkerPrincipalRow {
   worker_principal_id: string;
@@ -44,13 +50,15 @@ export class PostgresWorkerPrincipalRegistry implements WorkerPrincipalRegistry 
         if (
           !row ||
           typeof row.worker_principal_id !== "string" || !row.worker_principal_id.trim() ||
-          typeof row.issuer !== "string" ||
-          typeof row.subject !== "string" ||
-          typeof row.audience !== "string" ||
-          typeof row.environment !== "string" ||
+          typeof row.issuer !== "string" || !row.issuer.trim() ||
+          typeof row.subject !== "string" || !row.subject.trim() ||
+          typeof row.audience !== "string" || !row.audience.trim() ||
+          typeof row.environment !== "string" || !row.environment.trim() ||
           !Array.isArray(row.capabilities) ||
           row.capabilities.length === 0 ||
-          row.capabilities.some((capability) => typeof capability !== "string") ||
+          row.capabilities.some((capability) =>
+            typeof capability !== "string" || !WORKER_CAPABILITIES.has(capability as WorkerCapability)
+          ) ||
           new Set(row.capabilities).size !== row.capabilities.length ||
           row.issuer !== input.issuer ||
           row.subject !== input.subject ||

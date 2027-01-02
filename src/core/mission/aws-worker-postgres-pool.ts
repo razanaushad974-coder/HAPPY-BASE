@@ -8,6 +8,8 @@ export interface AwsWorkerPostgresPoolConfig {
   readonly port: number;
   readonly database: string;
   readonly user: string;
+  /** Supavisor shared-pooler tenant identifier (Supabase project ref). */
+  readonly poolerTenantId: string;
   /** Secret value injected by the deployment secret manager at runtime. */
   readonly password: string;
   /** PEM certificate authority for the PostgreSQL server certificate chain. */
@@ -58,6 +60,7 @@ function validateConfig(config: AwsWorkerPostgresPoolConfig): void {
     !Number.isSafeInteger(config.port) || config.port < 1 || config.port > 65_535 ||
     typeof config.database !== "string" || !config.database.trim() ||
     typeof config.user !== "string" || !/^happy_worker_[a-z0-9_]{1,48}$/.test(config.user) ||
+    typeof config.poolerTenantId !== "string" || !/^[a-z0-9]{20}$/.test(config.poolerTenantId) ||
     config.user === "happy_worker_dispatch" ||
     config.user !== config.expectedLoginRole ||
     typeof config.password !== "string" || config.password.length < 1 ||
@@ -93,7 +96,9 @@ export async function createVerifiedAwsWorkerPostgresPool(
     host: config.host,
     port: config.port,
     database: config.database,
-    user: config.user,
+    // Supavisor extracts the tenant ID from the username suffix. The actual
+    // PostgreSQL session_user remains the dedicated LOGIN role without suffix.
+    user: `${config.user}.${config.poolerTenantId}`,
     password: config.password,
     ssl: { rejectUnauthorized: true, ca: config.tlsCaCertificate },
     connectionTimeoutMillis: config.connectionTimeoutMillis ?? 5_000,

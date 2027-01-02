@@ -80,6 +80,9 @@ function simpleHash(value: string): string {
   return (hash >>> 0).toString(16);
 }
 
+const MAX_WORKSPACE_FILE_BYTES = 1_048_576;
+const MAX_WORKSPACE_PATH_LENGTH = 4_096;
+
 export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
   /**
    * The caller must supply an explicitly provisioned workspace root.
@@ -95,6 +98,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
   }
 
   private resolveSafePath(relativePath: string): string {
+    if (typeof relativePath !== "string" || relativePath.length > MAX_WORKSPACE_PATH_LENGTH) {
+      throw new Error("Workspace path exceeds the configured path length limit.");
+    }
     if (!relativePath || isAbsolute(relativePath)) {
       throw new Error(
         `Only relative workspace paths are allowed: ${relativePath}`,
@@ -106,6 +112,8 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
     const relativeCandidate = relative(realRoot, candidate);
 
     if (
+      relativeCandidate === "" ||
+      relativeCandidate === "." ||
       relativeCandidate === ".." ||
       relativeCandidate.startsWith(`..${sep}`) ||
       isAbsolute(relativeCandidate)
@@ -158,7 +166,7 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
     const changedFiles: string[] = [];
     const errors: string[] = [];
 
-    if (!Array.isArray(changes) || changes.length === 0) {
+    if (!Array.isArray(changes) || changes.length === 0 || changes.length > 100) {
       return {
         status: "BLOCKED",
         changedFiles,
@@ -182,6 +190,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
         if (typeof change.content !== "string") {
           throw new Error(`${change.action} requires file content: ${change.path}`);
         }
+        if (Buffer.byteLength(change.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+          throw new Error(`Workspace change exceeds the configured file size limit: ${change.path}`);
+        }
 
         const target = this.resolveSafePath(change.path);
         if (seenPaths.has(target)) {
@@ -199,6 +210,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
 
         let previousContent: string | undefined;
         if (existed) {
+          if (lstatSync(target).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error(`Workspace snapshot exceeds the configured file size limit: ${change.path}`);
+          }
           previousContent = readFileSync(target, "utf8");
           if (
             change.expectedPreviousContentHash &&
@@ -282,8 +296,15 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             );
           }
 
+          if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("Workspace file exceeds the configured read size limit.");
+          }
+
           const content =
             readFileSync(source, "utf8");
+          if (Buffer.byteLength(content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("Workspace file exceeds the configured read size limit.");
+          }
 
           return {
             action: request.action,
@@ -306,6 +327,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             throw new Error(
               "CREATE requires file content.",
             );
+          }
+          if (Buffer.byteLength(request.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("CREATE content exceeds the configured file size limit.");
           }
 
           mkdirSync(
@@ -342,8 +366,14 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
               "MODIFY requires file content.",
             );
           }
+          if (Buffer.byteLength(request.content, "utf8") > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("MODIFY content exceeds the configured file size limit.");
+          }
 
           if (request.expectedPreviousContentHash) {
+            if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+              throw new Error("Workspace file exceeds the configured hash-check size limit.");
+            }
             const current =
               readFileSync(source, "utf8");
 
@@ -382,6 +412,9 @@ export class WorkspaceCodeExecutor implements WorkspaceFileExecutor {
             throw new Error(
               `Cannot COPY missing source: ${request.path}`,
             );
+          }
+          if (lstatSync(source).size > MAX_WORKSPACE_FILE_BYTES) {
+            throw new Error("COPY source exceeds the configured file size limit.");
           }
 
           if (!request.destinationPath) {

@@ -1,3 +1,32 @@
+# Current staging revalidation — 2026-12-30
+
+This section supersedes earlier hosted-connectivity and migration-ledger claims below for this read-only revalidation.
+
+## Supabase staging
+
+- Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) is `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.002`.
+- The hosted migration API returned **39 entries**, ending with migrations `0032` through `0036` (atomic mission graph, authenticated mission approvals, execution request/task binding, founder inbox, immutable task contract). These are confirmed in the hosted migration ledger; source filename timestamps still do not map one-to-one to server-generated ledger versions.
+- Inspected tenant, execution, outbox, lease, evidence, and worker tables have RLS enabled. All inspected row counts are currently zero, including organization/workspace memberships, execution requests, task leases, dispatch outbox, worker principal registry, worker tenant grants, and invocation ledger.
+- Security lint warnings remain: leaked-password protection is disabled; authenticated-callable SECURITY DEFINER functions require per-function authorization review; an RLS init-plan performance warning is present. No blanket ACL change was made.
+- This was a read-only audit. No tenant, membership, worker identity, tenant grant, secret, or execution row was created. No DDL/grant change was made during this revalidation.
+
+## Exact-head source checks
+
+PR #66 head `8f7786d3dafbe22ab57aee6cfe2a1c32f129f13b` remains open/unmerged. The following exact-head runs completed successfully:
+
+- HAPPY CI: [52734084699](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084699).
+- AWS worker container validation: [52734084547](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084547).
+- PostgreSQL security integration: [52734084555](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084555).
+- Canonical PostgreSQL 17 migration/ledger replay: [52734084587](https://github.com/razanaushad974-coder/HAPPY-BASE/actions/runs/52734084587).
+
+These are CI/disposable-database results only; they do not prove a live founder-to-worker execution.
+
+## Activation status
+
+**BLOCKED — live worker activation and full end-to-end acceptance are not established.** A real founder-authenticated tenant and memberships, dedicated worker LOGIN and verified `session_user`/`current_user`, worker principal and tenant grants, trusted AWS workload identity, least-privilege secrets/network, live provider dispatch, and persisted evidence/verification acceptance remain outstanding. AWS Organizations SCP restrictions remain an external provisioning blocker. Production remains untouched.
+
+---
+
 # Current revalidation — 2026-12-23 (supersedes earlier snapshots for current readiness)
 
 This section records the latest checks available on 2026-12-23. Older dated sections below remain historical evidence and must not be treated as a fresh current-state check.
@@ -342,3 +371,63 @@ A read-only inspection of the 12 authenticated-callable SECURITY DEFINER RPC def
 An additive source migration candidate, `20261210110000_0030_protect_system_records_from_generic_mutation.sql`, now applies the same five-type reserved-record denylist to generic update and delete, preserves the authenticated-only RPC ACL, and keeps trusted dedicated workflows as the write path. The SQL contract test was expanded and added to `npm run test:security`.
 
 **Candidate only:** migration 0030 has not been applied to hosted staging. The new CI run has not yet been observed; do not treat this change as validated until CI passes and the migration is reviewed/replayed in a disposable PostgreSQL 17 environment. Do not apply it to hosted staging until that validation and migration-history reconciliation are complete. Production remains untouched.
+
+
+# Fresh hosted staging revalidation — 2026-12-30 (read-only)
+
+This section records direct Supabase control-plane, catalog, and SQL reads performed after the PR #66 local integration workflow. It supersedes earlier hosted-state claims for these inspected resources.
+
+## Hosted Supabase facts
+
+- Project `happy-worker-staging` (`kcbbfwtvkjepvtbmbrse`) is `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.002`, region `ap-northeast-1`.
+- Hosted migration ledger returns **39 entries**, ending at source migration `0036` (task-bound execution request contract). This is a hosted catalog read, distinct from the successful disposable PostgreSQL 17 replay in CI.
+- The queried canonical tenant, membership, execution, dispatch, lease, worker principal/grant, and invocation tables report **0 rows**. No founder tenant or worker tenant grant is currently provisioned in this project.
+- `storage.buckets` returns **0 buckets** and `pg_policies` for schema `storage` returns **0 policies**. Therefore no Supabase Storage bucket or tenant storage RLS policy is configured in this project at this time.
+- The queried worker roles `happy_worker_dispatch`, `happy_worker_registry_owner`, `happy_worker_scheduler_rpc_owner`, `happy_worker_staging_ai`, and `happy_worker_tenant_persistence_rpc_owner` all report `rolcanlogin=false`. In particular, no dedicated staging worker LOGIN session is currently enabled by this inspection.
+- Supabase security checks report leaked-password protection disabled and 16 authenticated-callable SECURITY DEFINER functions requiring per-function authorization review. These are warnings, not evidence of an exploit; do not blanket-revoke or change ACLs without reviewing each function's intended authenticated contract.
+
+## Exact-head CI evidence
+
+At PR #66 head `fcd6f1c3d6135c5024c87ddcd820e5d38087d131`:
+
+- HAPPY CI run `52785467252`: SUCCESS.
+- PostgreSQL security integration run `52785467190`: SUCCESS.
+- AWS worker container validation run `52785467234`: SUCCESS (container validation only; no publication or deployment implied).
+- Canonical Supabase migration replay run `52785467201`: SUCCESS on disposable local Supabase PostgreSQL 17, including clean replay, dedicated worker LOGIN/RPC checks, canonical FILE grant lifecycle, real local JWT mission graph/approval, Model B recovery, and real Auth JWT tenant isolation. Migration history/evidence artifact uploaded. The generated-ledger commit step was skipped because the run was triggered by a pull_request event.
+
+These tests do **not** provision hosted storage, create a founder tenant, enable a hosted worker LOGIN, prove hosted TLS `session_user`/`current_user`, or establish live worker dispatch.
+
+## Activation decision
+
+**BLOCKED — hosted worker and FILE storage are not activated.** Required next actions are reviewed staging-only provisioning of the canonical founder tenant/memberships, a private tenant-scoped storage bucket and narrowly scoped RLS policies, a dedicated worker LOGIN plus real TLS session-principal proof, operator-managed worker principal/tenant grants, trusted AWS task-role identity and restricted network/secrets, and hosted end-to-end execution/verification acceptance. AWS Organizations SCP restrictions remain an external provisioning gate. No hosted data, schema, grants, roles, storage buckets, secrets, AWS resources, or production resources were changed by this read-only revalidation.
+
+
+# Exact-head CI revalidation — 2026-12-30 (source head 88152fbd5c3e8b1a5bea47207f90122f171c547d)
+
+This entry supersedes the earlier 2026-12-30 CI subsection above for the current PR #66 source head. The source head is documentation-only relative to the prior code validation head; the workflow runs below were triggered for this exact head.
+
+| Workflow | Run | Result | Scope |
+|---|---:|---|---|
+| HAPPY CI push | 52787607887 | SUCCESS | lint, TypeScript, security/contract tests, production build |
+| HAPPY CI pull request | 52787613814 | SUCCESS | lint, TypeScript, security/contract tests, production build |
+| PostgreSQL security integration | 52787613788 | SUCCESS | isolated authorization/concurrency, FILE grant lifecycle, execution invocation ledger integration |
+| Canonical Supabase migration and ledger replay | 52787613730 | SUCCESS | clean disposable local Supabase/PostgreSQL 17 replay, worker/RPC checks, FILE grant lifecycle, mission graph/approval, Model B recovery, Auth JWT tenant isolation |
+| AWS worker container validation | 52787613714 | SUCCESS | worker image build, non-root runtime and entrypoint checks; no publish/deployment |
+
+The canonical replay's final generated-migration commit step was skipped because this was a pull-request event. All database replay and integration work ran against a disposable local Supabase instance, not the hosted staging project.
+
+Hosted staging facts above remain unchanged and separately verified: 39 migration-ledger entries ending at 0036; zero Storage buckets; zero Storage schema policies; five inspected worker roles all LOGIN-disabled; no canonical founder tenant or worker tenant grant. No hosted migration, SQL/grant/role/storage mutation, AWS provisioning, secret change, worker deployment, PR merge, or production deployment was performed.
+
+PR #66 remains Draft/open/unmerged. Exact-head CI is green, but hosted FILE storage, trusted worker activation, live dispatch, and full authenticated end-to-end acceptance remain incomplete.
+
+## Additional live catalog reconciliation — 2026-12-30 (read-only)
+
+A follow-up read-only SQL inspection of the same hosted project established the following facts about the three ledger names that did not map directly to the 36 ordered source filenames:
+
+- The hosted catalog contains the five private.happy_worker_*_tenant_record CRUD functions (create/get/list/update/delete), all SECURITY DEFINER, owned by happy_worker_tenant_persistence_rpc_owner, with fixed search_path=pg_catalog. This is consistent with the intent of the historical worker tenant-persistence migration recorded in the ledger as happy_worker_tenant_persistence_rpc and with the repository's older persistence candidate. It is not a byte-for-byte source checksum or proof of the exact applied SQL artifact.
+- The hosted catalog contains private.happy_worker_execution_capability_allowed, owned by happy_worker_registry_owner, SECURITY DEFINER, with fixed search_path=pg_catalog. Its observed capability allowlist is CODE, FILE, API, BROWSER, SHELL, DATABASE, AI, DEPLOYMENT, PUBLISH, and AUTOMATION. This is consistent with the ledger entry happy_worker_execution_capability_allowlist and the corresponding historical candidate, but is not a source checksum.
+- The third ledger entry, happy_tenant_records_rls_initplan, remains without a matching ordered source file or exact historical source artifact. Its historical policy rewrite cannot be reconstructed from the ledger name alone.
+- All five inspected worker roles remain LOGIN-disabled. The happy_worker_staging_ai role has EXECUTE on the five worker tenant-record CRUD RPCs, while those functions are not executable by authenticated or anon. The capability predicate is not executable by the worker LOGIN role or API roles; it remains an internal helper. These ACL observations do not prove a real worker database session.
+- The three inspected core tables (public.happy_tenant_records, private.happy_worker_principal_registry, and private.happy_worker_tenant_grants) have RLS enabled. No Storage buckets exist (count: 0).
+
+**Reconciliation decision:** two unmatched ledger entries now have live-catalog evidence consistent with their historical candidate intent, but their exact applied source remains unverified. The RLS-initplan ledger entry remains unresolved. Do not mark migration reconciliation complete, recreate or reapply any of these migrations, or run supabase db push based on these observations. No SQL, DDL, ACL, role, tenant, storage, or migration mutation was performed.

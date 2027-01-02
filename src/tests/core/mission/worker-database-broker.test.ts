@@ -69,6 +69,26 @@ async function run() {
   });
   assert(allowed.status === "AUTHORIZED", "enabled matching worker with CONTROL must be authorized");
 
+  for (const operation of [
+    "claim_dispatch_attempt",
+    "mark_dispatch_provider_start_intent",
+    "heartbeat_dispatch_attempt",
+    "record_dispatch_attempt_outcome",
+  ] as const) {
+    const attemptAllowed = await authorizeWorkerBrokerOperation({
+      identity, operation, registry: registry(), now: () => now * 1000,
+    });
+    assert(attemptAllowed.status === "AUTHORIZED",
+      `CONTROL worker must be authorized for ${operation}`);
+    const verifyOnly = await authorizeWorkerBrokerOperation({
+      identity, operation,
+      registry: registry({ capabilities: ["VERIFY"] }),
+      now: () => now * 1000,
+    });
+    assert(verifyOnly.status === "DENIED",
+      `VERIFY-only worker must not invoke ${operation}`);
+  }
+
   const mutableRegistration = {
     principalId: "worker-principal-snapshot",
     issuer: claims.issuer,

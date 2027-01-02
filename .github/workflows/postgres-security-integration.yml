@@ -6,6 +6,7 @@ on:
       - main
       - security/file-mutation-authorizer
       - happy/server-verified-pipeline-approval
+      - integration/authenticated-mission-approvals
     paths:
       - "scripts/security/postgres-grant-integration.sh"
       - "scripts/security/postgres-file-grant-transaction-integration.sh"
@@ -14,6 +15,8 @@ on:
       - "scripts/security/postgres-worker-principal-registry-integration.sh"
       - "scripts/security/postgres-execution-invocation-ledger-integration.sh"
       - "supabase/drafts/**"
+      - "supabase/migrations/**"
+      - "src/tests/core/tenant/execution-request-task-binding-sql-contract.test.ts"
       - ".github/workflows/postgres-security-integration.yml"
       - "src/core/approval/**"
       - "src/core/tenant/**"

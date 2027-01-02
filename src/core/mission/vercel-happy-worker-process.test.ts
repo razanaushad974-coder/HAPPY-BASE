@@ -65,6 +65,58 @@ async function main() {
     "a continuously busy tenant must not starve the next authorized tenant",
   );
 
+  const recoveryController = new AbortController();
+  const recoveryOrder: string[] = [];
+  const recovered = await runVercelHappyWorkerProcess({
+    signal: recoveryController.signal,
+    worker: {
+      async runOneRecoveredDispatch() {
+        recoveryOrder.push("recovery");
+        recoveryController.abort();
+        return {
+          status: "PROCESSED",
+          outboxId: "recovered-outbox",
+          result: { status: "RECORDED", outcome: "ACKNOWLEDGED" },
+        };
+      },
+      async runOnePendingDispatch() {
+        recoveryOrder.push("pending");
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { throw new Error("recovered dispatch should continue without idle delay"); },
+  });
+  assert.equal(recovered.status, "STOPPED");
+  assert.deepEqual(recoveryOrder, ["recovery"],
+    "worker must run recovered dispatch before pending dispatch and stop after recovered work");
+
+  const reconciliationController = new AbortController();
+  const reconciliationOrder: string[] = [];
+  const reconciliation = await runVercelHappyWorkerProcess({
+    signal: reconciliationController.signal,
+    idleDelayMilliseconds: 10,
+    worker: {
+      async runOneRecoveredDispatch() {
+        reconciliationOrder.push("recovery");
+        return { status: "RECONCILIATION_REQUIRED", outboxId: "started-outbox" };
+      },
+      async runOnePendingDispatch() {
+        reconciliationOrder.push("pending");
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async (milliseconds) => {
+      assert.equal(milliseconds, 10);
+      reconciliationController.abort();
+    },
+  });
+  assert.equal(reconciliation.status, "STOPPED");
+  if (reconciliation.status === "STOPPED") assert.equal(reconciliation.reason, "ABORTED");
+  assert.deepEqual(reconciliationOrder, ["recovery", "pending"],
+    "reconciliation-only outbox must not block unrelated pending queue checks");
+
   const readyController = new AbortController();
   const readyCalls: string[] = [];
   const readyTask = await runVercelHappyWorkerProcess({
@@ -154,6 +206,70 @@ async function main() {
     worker: { async runOnePendingDispatch() { return { status: "NO_PENDING_DISPATCH" }; } },
     tenantScopes: { async listAuthorizedTenantScopes() { return []; } },
   }), /maximumTenantScopesPerPoll/);
+
+  const candidateLimitController = new AbortController();
+  let candidateLimitPendingCalls = 0;
+  let candidateLimitReadyCalls = 0;
+  let candidateLimitSleeps = 0;
+  const candidateLimit = await runVercelHappyWorkerProcess({
+    signal: candidateLimitController.signal,
+    worker: {
+      async runOnePendingDispatch() {
+        candidateLimitPendingCalls += 1;
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+      async runOneReadyTask() {
+        candidateLimitReadyCalls += 1;
+        return {
+          status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+          candidatesAttempted: 25,
+          candidatesAvailable: 87,
+        };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA, scopeB]; } },
+    sleep: async () => { candidateLimitSleeps += 1; },
+  });
+  assert.equal(candidateLimit.status, "STOPPED");
+  if (candidateLimit.status === "STOPPED") {
+    assert.equal(candidateLimit.reason, "SCHEDULER_CANDIDATE_LIMIT_REACHED");
+    assert.equal(candidateLimit.candidatesAttempted, 25);
+    assert.equal(candidateLimit.candidatesAvailable, 87);
+  }
+  assert.equal(candidateLimitPendingCalls, 1,
+    "candidate cap must stop before scanning another tenant's pending queue");
+  assert.equal(candidateLimitReadyCalls, 1,
+    "candidate cap must be surfaced after one bounded ready-task scan");
+  assert.equal(candidateLimitSleeps, 0,
+    "candidate cap is operator-visible stop, not an idle retry");
+
+  const discoveryFailureController = new AbortController();
+  let pendingAfterDiscoveryFailure = 0;
+  let discoveryFailureSleeps = 0;
+  const discoveryFailure = await runVercelHappyWorkerProcess({
+    signal: discoveryFailureController.signal,
+    maximumConsecutiveFailures: 1,
+    worker: {
+      async runOneRecoveredDispatch() {
+        return { status: "RECOVERY_DISCOVERY_FAILED" };
+      },
+      async runOnePendingDispatch() {
+        pendingAfterDiscoveryFailure += 1;
+        return { status: "NO_PENDING_DISPATCH" };
+      },
+    },
+    tenantScopes: { async listAuthorizedTenantScopes() { return [scopeA]; } },
+    sleep: async () => { discoveryFailureSleeps += 1; },
+  });
+  assert.equal(discoveryFailure.status, "STOPPED");
+  if (discoveryFailure.status === "STOPPED") {
+    assert.equal(discoveryFailure.reason, "FAILURE_LIMIT_REACHED");
+    assert.equal(discoveryFailure.lastFailure, "RECOVERY_DISCOVERY_FAILED");
+  }
+  assert.equal(pendingAfterDiscoveryFailure, 0,
+    "failed recovery discovery must not allow the worker to start unrelated pending work");
+  assert.equal(discoveryFailureSleeps, 0,
+    "failure limit must stop immediately without retrying the failed recovery poll");
 
   console.log("Vercel HAPPY worker process tests: PASS");
 }

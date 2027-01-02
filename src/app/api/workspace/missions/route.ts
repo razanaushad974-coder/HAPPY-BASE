@@ -188,8 +188,45 @@ const ALLOWED_ACTIONS = new Set<PlanStepAction>([
   "DB_UPDATE", "DB_DELETE", "DB_TRANSACTION",
 ]);
 const ALLOWED_RISKS = new Set<PlanRisk>(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
+const ALLOWED_EXECUTION_CAPABILITIES = new Set(["CODE", "FILE", "API", "BROWSER", "SHELL", "DATABASE", "AI", "DEPLOYMENT", "PUBLISH", "AUTOMATION"]);
 function isNonEmptyString(value: unknown, maximum = 4_000): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
+}
+
+function isBoundedStringArray(value: unknown, maximumItems = 100, maximumLength = 4_000): value is string[] {
+  return Array.isArray(value) &&
+    value.length <= maximumItems &&
+    value.every((item) => isNonEmptyString(item, maximumLength));
+}
+
+function isResolvedReference(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const reference = value as Record<string, unknown>;
+  return isNonEmptyString(reference.token, 256) &&
+    ["PROJECT", "MISSION", "TASK", "FILE", "DATABASE"].includes(String(reference.entityType)) &&
+    isNonEmptyString(reference.entityId, 256) &&
+    ["HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(String(reference.confidence)) &&
+    ["ACTIVE_CONTEXT", "PERSISTED_MEMORY"].includes(String(reference.source));
+}
+
+function hasPlanDependencyCycle(steps: readonly PlanStep[]): boolean {
+  const dependencies = new Map(steps.map((step) => [step.id, step.dependencies]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+
+  const visit = (stepId: string): boolean => {
+    if (visiting.has(stepId)) return true;
+    if (visited.has(stepId)) return false;
+    visiting.add(stepId);
+    for (const dependencyId of dependencies.get(stepId) ?? []) {
+      if (visit(dependencyId)) return true;
+    }
+    visiting.delete(stepId);
+    visited.add(stepId);
+    return false;
+  };
+
+  return steps.some((step) => visit(step.id));
 }
 
 function parseExecutionPlan(value: unknown): ExecutionPlan | null {
@@ -202,12 +239,14 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       !ALLOWED_RISKS.has(plan.risk as PlanRisk) ||
       !Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 100 ||
       !Array.isArray(plan.resolvedReferences) || plan.resolvedReferences.length > 100 ||
-      !Array.isArray(plan.assumptions) || plan.assumptions.length > 100 ||
-      !Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length > 100 ||
-      !Array.isArray(plan.requiredCapabilities) || plan.requiredCapabilities.length > 100 ||
-      !Array.isArray(plan.expectedOutputs) || plan.expectedOutputs.length > 100 ||
-      !Array.isArray(plan.failureConditions) || plan.failureConditions.length > 100 ||
-      !Array.isArray(plan.verificationRequirements) || plan.verificationRequirements.length > 100 ||
+      !plan.resolvedReferences.every(isResolvedReference) ||
+      !isBoundedStringArray(plan.assumptions) ||
+      !isBoundedStringArray(plan.unresolvedQuestions) ||
+      plan.unresolvedQuestions.length !== 0 ||
+      !isBoundedStringArray(plan.requiredCapabilities, 100, 256) ||
+      !isBoundedStringArray(plan.expectedOutputs) ||
+      !isBoundedStringArray(plan.failureConditions) ||
+      !isBoundedStringArray(plan.verificationRequirements) ||
       !isNonEmptyString(plan.createdAt, 64) || !Number.isFinite(Date.parse(plan.createdAt))) {
     return null;
   }
@@ -226,8 +265,13 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
         typeof step.requiresApproval !== "boolean" ||
         !ALLOWED_RISKS.has(step.risk as PlanRisk) ||
         typeof step.verificationRequired !== "boolean" ||
-        (step.targetReference !== undefined &&
-          (!step.targetReference || typeof step.targetReference !== "object" || Array.isArray(step.targetReference)))) {
+        new Set(step.dependencies as string[]).size !== step.dependencies.length ||
+        (step.targetReference !== undefined && !isResolvedReference(step.targetReference)) ||
+        (step.executionCapability !== undefined &&
+          !ALLOWED_EXECUTION_CAPABILITIES.has(String(step.executionCapability))) ||
+        (step.executionInput !== undefined &&
+          (!step.executionInput || typeof step.executionInput !== "object" || Array.isArray(step.executionInput))) ||
+        (step.executionInput !== undefined && step.executionCapability === undefined)) {
       return null;
     }
     steps.push({
@@ -241,6 +285,12 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
       risk: step.risk as PlanRisk,
       verificationRequired: step.verificationRequired,
       ...(step.targetReference ? { targetReference: step.targetReference as PlanStep["targetReference"] } : {}),
+      ...(step.executionCapability !== undefined
+        ? { executionCapability: step.executionCapability as PlanStep["executionCapability"] }
+        : {}),
+      ...(step.executionInput !== undefined
+        ? { executionInput: step.executionInput as Record<string, unknown> }
+        : {}),
     });
   }
 
@@ -260,6 +310,17 @@ function parseExecutionPlan(value: unknown): ExecutionPlan | null {
     verificationRequirements: plan.verificationRequirements as string[],
     createdAt: plan.createdAt,
   };
+
+  if (new Set(steps.map((step) => step.id)).size !== steps.length) return null;
+  if (new Set(steps.map((step) => step.order)).size !== steps.length) return null;
+  const stepIds = new Set(steps.map((step) => step.id));
+  if (steps.some((step) =>
+    step.dependencies.some((dependencyId) => dependencyId === step.id || !stepIds.has(dependencyId))
+  )) return null;
+  if (hasPlanDependencyCycle(steps)) return null;
+  if (new Set(parsed.resolvedReferences.map((reference) => reference.token)).size !== parsed.resolvedReferences.length) {
+    return null;
+  }
 
   const validation = new PlanningEngine().validate(parsed);
   if (!validation.valid) return null;
@@ -336,7 +397,7 @@ export async function POST(request: NextRequest) {
       mission: snapshot.mission,
       graph: snapshot.graph,
       approvalRequired: requiresApproval,
-      approvalWorkflow: requiresApproval ? "NOT_YET_CONNECTED_FAIL_CLOSED" : "NOT_REQUIRED",
+      approvalWorkflow: requiresApproval ? "FOUNDER_DECISION_REQUIRED" : "NOT_REQUIRED",
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

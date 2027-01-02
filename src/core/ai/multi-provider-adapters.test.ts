@@ -78,6 +78,25 @@ async function run(): Promise<void> {
   assert.equal(registry.get("ANTHROPIC").status, "CONNECTED");
   assert.equal(registry.get("LOCAL").status, "NOT_YET_CONNECTED");
 
+  const previousPrimary = process.env.PRIMARY_AI_PROVIDER;
+  try {
+    process.env.PRIMARY_AI_PROVIDER = "ANTHROPIC";
+    assert.equal(
+      new AIGateway({ providerRegistry: registry }).defaultProvider(),
+      "ANTHROPIC",
+      "Configured PRIMARY_AI_PROVIDER must take precedence over registry order.",
+    );
+    process.env.PRIMARY_AI_PROVIDER = "UNSUPPORTED";
+    assert.equal(
+      new AIGateway({ providerRegistry: registry }).defaultProvider(),
+      "GROQ",
+      "Unsupported primary provider must safely fall back to the first connected provider.",
+    );
+  } finally {
+    if (previousPrimary === undefined) delete process.env.PRIMARY_AI_PROVIDER;
+    else process.env.PRIMARY_AI_PROVIDER = previousPrimary;
+  }
+
   const missing = new CompatibleChatAdapter({ provider: "OPENAI", apiKey: " " });
   const missingResult = await missing.complete({ provider: "OPENAI", mode: "UNDERSTAND", messages: [{ role: "user", content: "Hello" }] }, "test-missing");
   assert.equal(missingResult.status, "NOT_YET_CONNECTED");

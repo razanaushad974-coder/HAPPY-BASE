@@ -124,14 +124,29 @@ export function createExecutionPayloadDigest(request: ExecutionRequest): string 
 }
 
 /** Stable tenant- and attempt-bound key; the raw principal/scope is not exposed in the key. */
-export function createExecutionIdempotencyKey(lease: MissionTaskLease, request: ExecutionRequest): string {
-  validateLease(lease);
+export function createExecutionIdempotencyKeyForBinding(
+  scope: TenantScope & { userId: string },
+  missionId: string,
+  taskId: string,
+  attempt: number,
+  request: ExecutionRequest,
+): string {
+  assertCompleteScope(scope);
+  if (!missionId.trim() || !taskId.trim() || !Number.isSafeInteger(attempt) || attempt < 1 ||
+      request.missionId !== missionId || request.taskId !== taskId) {
+    throw new MissionLeaseContractError("DISPATCH_BINDING_MISMATCH", "Idempotency binding does not match the approved request.");
+  }
   const binding = [
-    lease.scope.organizationId, lease.scope.workspaceId, lease.scope.userId,
-    lease.missionId, lease.taskId, String(lease.attempt),
+    scope.organizationId, scope.workspaceId, scope.userId,
+    missionId, taskId, String(attempt),
     request.id, request.capability, request.action,
   ].join("\u001f");
   return "happy-dispatch:v1:" + createHash("sha256").update(binding).digest("hex");
+}
+
+export function createExecutionIdempotencyKey(lease: MissionTaskLease, request: ExecutionRequest): string {
+  validateLease(lease);
+  return createExecutionIdempotencyKeyForBinding(lease.scope, lease.missionId, lease.taskId, lease.attempt, request);
 }
 
 /** Checks exact dispatch binding before an outbox insert; it does not deduplicate side effects. */

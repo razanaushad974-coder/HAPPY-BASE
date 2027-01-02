@@ -28,9 +28,19 @@ function canonicalJson(value: unknown): string {
   ).join(",")}}`;
 }
 
+/** Recomputes the immutable approved-request digest before any recovered side effect. */
+export function hasValidExecutionPayloadDigest(request: ExecutionRequest, payloadDigest: string): boolean {
+  if (typeof payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(payloadDigest)) return false;
+  try {
+    return createExecutionPayloadDigest(request) === payloadDigest;
+  } catch {
+    return false;
+  }
+}
+
 export type ProviderDispatchObservation =
   | { kind: "ACKNOWLEDGED"; provider: string; providerRequestId: string; response: unknown }
-  | { kind: "DEFINITIVE_FAILURE"; provider: string; code: string; message: string };
+  | { kind: "DEFINITIVE_FAILURE"; provider: string; providerRequestId: string; code: string; message: string };
 
 export interface IdempotentDispatchProvider {
   readonly providerId: string;
@@ -211,7 +221,7 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
     !("input" in payload)
   ) return null;
 
-  return Object.freeze({
+  const request = Object.freeze({
     id: payload.id,
     missionId: payload.missionId,
     taskId: payload.taskId,
@@ -224,6 +234,15 @@ function decodePersistedExecutionRequest(outbox: WorkerDispatchOutbox): Executio
     risk: risk as ExecutionRisk,
     createdAt: payload.createdAt,
   }) as ExecutionRequest;
+
+  // The outbox digest is the integrity binding for the immutable approved
+  // envelope. Never dispatch a payload whose bytes no longer match it.
+  try {
+    if (createExecutionPayloadDigest(request) !== outbox.payloadDigest) return null;
+  } catch {
+    return null;
+  }
+  return request;
 }
 
 /**
@@ -562,21 +581,34 @@ export async function runNextDurableDispatch(input: {
         persistedObservedAt = evidence.observedAt;
       },
     };
-    const observedAtMs = (input.now ?? Date.now)();
+    let observedAtMs: number;
+    try {
+      observedAtMs = (input.now ?? Date.now)();
+    } catch {
+      observedAtMs = Number.NaN;
+    }
     if (!Number.isFinite(observedAtMs) || observedAtMs < 0) {
       reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "RECONCILIATION_CLOCK_UNAVAILABLE" };
     } else {
-      reconciliation = await reconcileProviderDispatch(
-        {
-          outboxId: outbox.outboxId,
-          idempotencyKey: outbox.idempotencyKey,
-          providerId: input.reconciliationProvider.providerId,
-          originalOutcome: result.outcome,
-        },
-        input.reconciliationProvider,
-        evidenceStore,
-        new Date(observedAtMs).toISOString(),
-      );
+      try {
+        reconciliation = await reconcileProviderDispatch(
+          {
+            outboxId: outbox.outboxId,
+            idempotencyKey: outbox.idempotencyKey,
+            providerId: input.reconciliationProvider.providerId,
+            originalOutcome: result.outcome,
+          },
+          input.reconciliationProvider,
+          evidenceStore,
+          new Date(observedAtMs).toISOString(),
+        );
+      } catch {
+        // Reconciliation is read-only with respect to the provider, but its
+        // status lookup or evidence append can still fail. Preserve the
+        // already-recorded ambiguous dispatch and return an explicit blocked
+        // reconciliation result instead of rejecting the worker iteration.
+        reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PROVIDER_RECONCILIATION_FAILED" };
+      }
       if (reconciliation.status === "RECORDED") {
         if (!input.broker.listReconciliationEvidence || !persistedEvidenceId) {
           reconciliation = { status: "RECONCILIATION_REQUIRED", reason: "PERSISTED_RECONCILIATION_EVIDENCE_READBACK_UNAVAILABLE" };
@@ -771,6 +803,8 @@ export async function dispatchClaimedOutboxItem(
       typeof (observation as { provider?: unknown }).provider === "string" &&
       !!(observation as { provider: string }).provider.trim() &&
       (observation as { provider: string }).provider === provider.providerId &&
+      typeof (observation as { providerRequestId?: unknown }).providerRequestId === "string" &&
+      !!(observation as { providerRequestId: string }).providerRequestId.trim() &&
       typeof (observation as { code?: unknown }).code === "string" &&
       !!(observation as { code: string }).code.trim() &&
       typeof (observation as { message?: unknown }).message === "string" &&
@@ -779,7 +813,7 @@ export async function dispatchClaimedOutboxItem(
       const failure = observation as Extract<ProviderDispatchObservation, { kind: "DEFINITIVE_FAILURE" }>;
       outcome = {
         status: "FAILED",
-        outcome: { provider: failure.provider, code: failure.code, message: failure.message },
+        outcome: { provider: failure.provider, providerRequestId: failure.providerRequestId, code: failure.code, message: failure.message },
       };
     } else {
       // An unknown or malformed response cannot prove either success or failure.
@@ -829,10 +863,12 @@ export async function dispatchClaimedOutboxItem(
 
 
 export type DurableRecoveryPollResult =
+  | { readonly status: "RECOVERY_CONFIGURATION_INVALID" }
   | { readonly status: "NO_RECOVERABLE_DISPATCH" }
   | { readonly status: "RECOVERY_DISCOVERY_FAILED" }
   | { readonly status: "RECONCILIATION_REQUIRED"; readonly outboxId: string }
   | { readonly status: "RECOVERY_CLAIM_FAILED"; readonly outboxId: string }
+  | { readonly status: "RECOVERY_BUSY"; readonly outboxId: string }
   | { readonly status: "PROCESSED"; readonly outboxId: string; readonly result: DispatchWorkerResult };
 
 /**
@@ -879,7 +915,7 @@ export async function runNextRecoveredDispatch(input: {
       typeof input.broker.markRecoveredProviderStartIntent !== "function" ||
       typeof input.broker.heartbeatRecoveredDispatchAttempt !== "function" ||
       typeof input.broker.recordRecoveredDispatchOutcome !== "function") {
-    return { status: "NO_RECOVERABLE_DISPATCH" };
+    return { status: "RECOVERY_CONFIGURATION_INVALID" };
   }
 
   let candidates: Awaited<ReturnType<NonNullable<WorkerDatabaseBroker["listRecoverableDispatches"]>>>;
@@ -909,7 +945,7 @@ export async function runNextRecoveredDispatch(input: {
       typeof candidate.executionRequestId !== "string" || !candidate.executionRequestId.trim() ||
       typeof candidate.leaseId !== "string" || !candidate.leaseId.trim() ||
       typeof candidate.idempotencyKey !== "string" || !candidate.idempotencyKey.trim() ||
-      typeof candidate.payloadDigest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(candidate.payloadDigest) ||
+      !hasValidExecutionPayloadDigest(candidate.request, candidate.payloadDigest) ||
       !Number.isSafeInteger(candidate.fencingToken) || candidate.fencingToken < 1 ||
       !Number.isSafeInteger(candidate.attemptEpoch) || candidate.attemptEpoch < 1 ||
       typeof candidate.attemptExpiresAt !== "string" ||
@@ -955,7 +991,9 @@ export async function runNextRecoveredDispatch(input: {
   if (recovered.status !== "RECOVERED") {
     return recovered.status === "RECONCILIATION_REQUIRED"
       ? { status: "RECONCILIATION_REQUIRED", outboxId: candidate.outboxId }
-      : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
+      : recovered.status === "BUSY"
+        ? { status: "RECOVERY_BUSY", outboxId: candidate.outboxId }
+        : { status: "RECOVERY_CLAIM_FAILED", outboxId: candidate.outboxId };
   }
   const { fence, capability } = recovered;
   if (

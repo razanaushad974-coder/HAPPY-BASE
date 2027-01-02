@@ -1,14 +1,31 @@
 import type { AsyncHappyStateStore } from "../state/async-happy-state-store";
 import type { Evidence } from "../evidence/types";
+import { isValidPersistedEvidence } from "../evidence/async-service";
 import type { Mission, MissionTask } from "../mission/types";
 import type { ExecutionRequest } from "../execution/types";
 import type { CriterionEvaluation, TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "./types";
 
 function isVerificationResult(value: unknown): value is VerificationResult {
-  return Boolean(
-    value && typeof value === "object" &&
-    "requestId" in value && "status" in value && "evidenceIds" in value,
-  );
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const result = value as Record<string, unknown>;
+  const stringArray = (candidate: unknown): candidate is string[] =>
+    Array.isArray(candidate) &&
+    candidate.every((item) => typeof item === "string" && item.trim().length > 0) &&
+    new Set(candidate).size === candidate.length;
+  return typeof result.id === "string" && result.id.trim().length > 0 &&
+    typeof result.requestId === "string" && result.requestId.trim().length > 0 &&
+    ["PENDING", "VERIFYING", "PASSED", "FAILED", "PARTIAL", "BLOCKED", "NOT_YET_CONNECTED"]
+      .includes(String(result.status)) &&
+    ["HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(String(result.confidence)) &&
+    stringArray(result.passedCriteria) &&
+    stringArray(result.failedCriteria) &&
+    stringArray(result.partialCriteria) &&
+    stringArray(result.evidenceIds) &&
+    typeof result.summary === "string" && result.summary.trim().length > 0 &&
+    (result.failureReason === undefined ||
+      (typeof result.failureReason === "string" && result.failureReason.trim().length > 0)) &&
+    typeof result.verifiedAt === "string" &&
+    Number.isFinite(Date.parse(result.verifiedAt));
 }
 
 /**
@@ -75,8 +92,9 @@ export class AsyncVerificationService {
   ): Promise<VerificationResult> {
     const normalizedId = requestId.trim();
     if (!normalizedId) throw new Error("Verification request ID is required.");
-    if (!Array.isArray(observedEvidenceIds)) {
-      throw new Error("Observed evidence IDs must be an array.");
+    if (!Array.isArray(observedEvidenceIds) ||
+        observedEvidenceIds.some((id) => typeof id !== "string" || !id.trim())) {
+      throw new Error("Observed evidence IDs must be an array of non-empty strings.");
     }
 
     // Read the registered request, provenance records, and append the result
@@ -104,7 +122,8 @@ export class AsyncVerificationService {
         uniqueEvidenceIds.map((id) => transactionState.evidence<Evidence>().get(id)),
       );
       const matchedEvidence = evidenceRows.flatMap((item) =>
-        item && item.id === item.data.id && this.matchesRequest(item.data, request) ? [item] : [],
+        item && isValidPersistedEvidence(item.data, item.id) &&
+        this.matchesRequest(item.data, request) ? [item] : [],
       );
       const evidenceIds = matchedEvidence.map((item) => item.id);
       const requiredCriteria = request.criteria.filter((criterion) => criterion.required);
@@ -204,8 +223,15 @@ export class AsyncVerificationService {
   }
 
   async get(id: string): Promise<VerificationResult | undefined> {
-    const record = await this.state.verification<VerificationResult>().get(id);
-    return record && isVerificationResult(record.data) ? record.data : undefined;
+    const normalizedId = id.trim();
+    if (!normalizedId) return undefined;
+    const record = await this.state.verification<VerificationResult>().get(normalizedId);
+    return record &&
+      record.id === normalizedId &&
+      isVerificationResult(record.data) &&
+      record.data.id === normalizedId
+      ? record.data
+      : undefined;
   }
 
   async forRequest(requestId: string): Promise<VerificationResult[]> {
@@ -213,8 +239,12 @@ export class AsyncVerificationService {
     if (!normalizedId) return [];
     const records = await this.state.verification<VerificationResult>().list();
     return records
-      .map((record) => record.data)
-      .filter((result) => isVerificationResult(result) && result.requestId === normalizedId);
+      .filter((record) =>
+        isVerificationResult(record.data) &&
+        record.id === record.data.id &&
+        record.data.requestId === normalizedId,
+      )
+      .map((record) => record.data);
   }
 
   private partialResult(
@@ -239,16 +269,31 @@ export class AsyncVerificationService {
     if (!request.id?.trim() || !request.missionId?.trim() || !request.taskId?.trim()) {
       throw new Error("Verification, mission, and task IDs are required.");
     }
-    if (!request.description?.trim() || !Array.isArray(request.criteria) ||
-        !Array.isArray(request.preferredMethods)) {
-      throw new Error("Verification description, criteria, and methods are required.");
+    if (typeof request.description !== "string" || !request.description.trim() ||
+        !Array.isArray(request.criteria) || !Array.isArray(request.preferredMethods) ||
+        typeof request.requiresEvidence !== "boolean" ||
+        typeof request.createdAt !== "string" || !Number.isFinite(Date.parse(request.createdAt))) {
+      throw new Error("Verification description, criteria, methods, evidence policy, and creation timestamp are required.");
     }
-    const criteria = request.criteria.map((criterion) => ({
-      ...criterion,
-      id: criterion.id?.trim(),
-      description: criterion.description?.trim(),
-      expected: criterion.expected?.trim(),
-    }));
+    const allowedMethods = new Set([
+      "ASSERTION", "FILE", "API", "BROWSER", "DATABASE", "COMMAND",
+      "SCREENSHOT", "LOG", "TEST", "HUMAN_APPROVAL", "MULTI_SOURCE",
+    ]);
+    if (request.preferredMethods.some((method) =>
+      typeof method !== "string" || !allowedMethods.has(method))) {
+      throw new Error("Verification methods contain an unsupported value.");
+    }
+    const criteria = request.criteria.map((criterion) => {
+      if (!criterion || typeof criterion !== "object" || Array.isArray(criterion)) {
+        throw new Error("Every verification criterion must be an object.");
+      }
+      return {
+        ...criterion,
+        id: typeof criterion.id === "string" ? criterion.id.trim() : "",
+        description: typeof criterion.description === "string" ? criterion.description.trim() : "",
+        expected: typeof criterion.expected === "string" ? criterion.expected.trim() : "",
+      };
+    });
     if (criteria.some((criterion) =>
       !criterion.id || !criterion.description || !criterion.expected ||
       typeof criterion.required !== "boolean")) {
@@ -262,7 +307,9 @@ export class AsyncVerificationService {
       id: request.id.trim(),
       missionId: request.missionId.trim(),
       taskId: request.taskId.trim(),
-      executionRequestId: request.executionRequestId?.trim() || undefined,
+      executionRequestId: typeof request.executionRequestId === "string"
+        ? request.executionRequestId.trim() || undefined
+        : undefined,
       description: request.description.trim(),
       criteria,
       preferredMethods: [...new Set(request.preferredMethods)],

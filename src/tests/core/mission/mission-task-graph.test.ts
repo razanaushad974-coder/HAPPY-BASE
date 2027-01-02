@@ -165,6 +165,25 @@ if (readyPlan.status !== "READY") {
 
 const readySnapshot = missions.create(readyPlan);
 
+// Explicit immutable execution contracts must survive plan -> mission task persistence.
+const contractPlan = {
+  ...readyPlan,
+  steps: readyPlan.steps.map((step, index) =>
+    index === 0
+      ? { ...step, executionCapability: "FILE" as const, executionInput: { operation: "read", path: "docs/README.md" } }
+      : step,
+  ),
+};
+const contractSnapshot = missions.create(contractPlan);
+const contractTask = contractSnapshot.graph.tasks.find((task) => task.order === 1);
+if (
+  contractTask?.executionCapability !== "FILE" ||
+  JSON.stringify(contractTask.executionInput) !== JSON.stringify({ operation: "read", path: "docs/README.md" })
+) {
+  throw new Error("MissionEngine did not persist the immutable task execution contract.");
+}
+
+
 // MissionEngine is a second boundary: callers must not bypass PlanningEngine
 // validation by constructing malformed plans directly.
 const duplicateStepIdPlan = {
@@ -330,8 +349,14 @@ for (const blockedMissionStatus of [
   }
 }
 
+if (graphEngine.validate([]).valid) {
+  throw new Error("TaskGraphEngine accepted an empty mission task graph.");
+}
+
 const malformedRuntimeTaskRecords: unknown[] = [
   null,
+  { ...firstTask, dependencyIds: ["valid-dependency", 42] },
+  { ...firstTask, dependencyIds: [""] },
   { ...firstTask, id: " ", missionId: " " },
   { ...firstTask, dependencyIds: null },
   { ...firstTask, retryCount: -1 },

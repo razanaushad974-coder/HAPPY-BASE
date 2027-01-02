@@ -50,6 +50,7 @@ export type PlanStepAction =
   | "DB_TRANSACTION";
 
 import type { ResolvedReference } from "../context/types";
+import type { ExecutionCapability } from "../mission/types";
 
 export interface ReasoningRequest {
   id: string;
@@ -73,6 +74,9 @@ export interface PlanStep {
   title: string;
   description: string;
   targetReference?: ResolvedReference;
+  /** Explicit immutable executor contract; never inferred from step prose. */
+  executionCapability?: ExecutionCapability;
+  executionInput?: Record<string, unknown>;
   dependencies: string[];
   requiresApproval: boolean;
   risk: PlanRisk;

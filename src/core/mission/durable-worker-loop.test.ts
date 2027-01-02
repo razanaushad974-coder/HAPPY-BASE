@@ -3,6 +3,16 @@ import assert from "node:assert/strict";
 import { runDurableWorkerLoop } from "./durable-worker-loop";
 
 async function main() {
+  let nullOptionsError: unknown;
+  try {
+    await runDurableWorkerLoop(null as unknown as Parameters<typeof runDurableWorkerLoop>[0]);
+  } catch (error) {
+    nullOptionsError = error;
+  }
+  assert.ok(nullOptionsError instanceof TypeError);
+  assert.equal((nullOptionsError as Error).message, "DURABLE_WORKER_LOOP_CONFIGURATION_INVALID",
+    "null runtime configuration must fail with the documented validation error");
+
   const idleController = new AbortController();
   let idlePolls = 0;
   let idleSleeps = 0;
@@ -165,6 +175,64 @@ async function main() {
   });
   assert.equal(capacitySleeps, 0, "truncated scheduler scans must stop immediately for operator action");
 
+  const candidateLimitController = new AbortController();
+  let candidateLimitSleeps = 0;
+  const candidateLimit = await runDurableWorkerLoop({
+    signal: candidateLimitController.signal,
+    runOne: async () => ({
+      status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+      candidatesAttempted: 250,
+      candidatesAvailable: 251,
+    }),
+    sleep: async () => { candidateLimitSleeps += 1; },
+  });
+  assert.deepEqual(candidateLimit, {
+    status: "STOPPED",
+    reason: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 0,
+    candidatesAttempted: 250,
+    candidatesAvailable: 251,
+  }, "candidate truncation must stop with exact scheduler capacity evidence");
+  assert.equal(candidateLimitSleeps, 0,
+    "truncated candidate scans must stop immediately instead of idling or silently skipping candidates");
+
+  const malformedCapacity = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({
+      status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+      candidatesAttempted: -1,
+      candidatesAvailable: Number.NaN,
+    }),
+    sleep: async () => { throw new Error("invalid capacity evidence must stop at the failure limit"); },
+  });
+  assert.deepEqual(malformedCapacity, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "malformed scheduler capacity evidence must fail closed rather than be trusted");
+
+  const malformedScanCapacity = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({
+      status: "SCHEDULER_SCAN_LIMIT_REACHED",
+      missionsScanned: 0,
+      tasksScanned: -4,
+    }),
+    sleep: async () => { throw new Error("invalid scan evidence must stop at the failure limit"); },
+  });
+  assert.deepEqual(malformedScanCapacity, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "negative or empty scan-capacity evidence must not be surfaced as trusted scheduler telemetry");
+
   const processedController = new AbortController();
   let processed = 0;
   const processedResult = await runDurableWorkerLoop({
@@ -180,6 +248,22 @@ async function main() {
   assert.equal(processedResult.status, "STOPPED");
   if (processedResult.status === "STOPPED") assert.equal(processedResult.reason, "ABORTED");
   assert.equal(processed, 3, "successful dispatches should continue until idle or shutdown");
+
+  for (const recoveryStatus of ["RECOVERY_CONFIGURATION_INVALID", "RECOVERY_BUSY"] as const) {
+    const recoveryStatusResult = await runDurableWorkerLoop({
+      signal: new AbortController().signal,
+      maximumConsecutiveFailures: 1,
+      runOne: async () => ({ status: recoveryStatus, outboxId: "recovery-outbox" }),
+      sleep: async () => { throw new Error("recovery failure limit must stop before backoff"); },
+    });
+    assert.deepEqual(recoveryStatusResult, {
+      status: "STOPPED",
+      reason: "FAILURE_LIMIT_REACHED",
+      iterations: 1,
+      consecutiveFailures: 1,
+      lastFailure: recoveryStatus,
+    }, `${recoveryStatus} must be surfaced as its actual bounded recovery failure`);
+  }
 
   console.log("Durable worker loop tests: PASS");
 }

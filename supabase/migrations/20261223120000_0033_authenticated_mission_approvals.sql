@@ -63,6 +63,26 @@ grant select (organization_id, user_id, status, role) on private.organization_me
 grant select (organization_id, workspace_id, user_id, status, role) on private.workspace_memberships
   to happy_mission_approval_rpc_owner_v2;
 
+-- The atomic decision RPC takes row-level FOR SHARE/UPDATE locks while
+-- checking organization, workspace, and both membership rows. PostgreSQL
+-- requires UPDATE privilege for these locking reads. Grant it only on the
+-- status column; RLS WITH CHECK(false) makes every attempted update fail.
+grant update (status) on private.organizations, private.workspaces,
+  private.organization_memberships, private.workspace_memberships
+  to happy_mission_approval_rpc_owner_v2;
+drop policy if exists happy_mission_approval_rpc_owner_v2_lock on private.organizations;
+create policy happy_mission_approval_rpc_owner_v2_lock on private.organizations
+  for update to happy_mission_approval_rpc_owner_v2 using (true) with check (false);
+drop policy if exists happy_mission_approval_rpc_owner_v2_lock on private.workspaces;
+create policy happy_mission_approval_rpc_owner_v2_lock on private.workspaces
+  for update to happy_mission_approval_rpc_owner_v2 using (true) with check (false);
+drop policy if exists happy_mission_approval_rpc_owner_v2_lock on private.organization_memberships;
+create policy happy_mission_approval_rpc_owner_v2_lock on private.organization_memberships
+  for update to happy_mission_approval_rpc_owner_v2 using (true) with check (false);
+drop policy if exists happy_mission_approval_rpc_owner_v2_lock on private.workspace_memberships;
+create policy happy_mission_approval_rpc_owner_v2_lock on private.workspace_memberships
+  for update to happy_mission_approval_rpc_owner_v2 using (true) with check (false);
+
 -- The dedicated owner may inspect tenant records and update only their JSON
 -- payload/version/timestamp. The RLS policy limits every row to the active
 -- JWT tenant; user_id and tenant identity columns are never writable.

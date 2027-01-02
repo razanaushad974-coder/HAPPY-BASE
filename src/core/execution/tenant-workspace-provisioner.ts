@@ -26,9 +26,19 @@ export interface TenantWorkspaceProvisioner {
   /**
    * Called only after request identity and exact organization/workspace
    * membership have been verified. The provider must not accept a path or
-   * tenant identity from request payload.
+   * tenant identity from request payload. Provisioning must be failure-atomic:
+   * if it throws or cannot return a valid lease, it must roll back any partial
+   * temporary mounts itself or guarantee a bounded lease TTL. The durable
+   * tenant volume and user data must never be removed as rollback.
    */
   provision(context: CanonicalTenantContext): Promise<TenantWorkspaceProvisioningResult>;
+  /**
+   * Idempotently release only the temporary mount/lease created by provision.
+   * Must never delete the tenant's durable volume or user data. Implementations
+   * must tolerate duplicate release calls and scope release to this exact
+   * verified tenant context.
+   */
+  release(context: CanonicalTenantContext): Promise<void>;
 }
 
 /**
@@ -41,6 +51,10 @@ export class NotConnectedTenantWorkspaceProvisioner implements TenantWorkspacePr
       status: "NOT_YET_CONNECTED",
       reason: "A durable tenant-isolated workspace storage provider is not configured.",
     };
+  }
+
+  async release(): Promise<void> {
+    // No resources are allocated by the disconnected default provider.
   }
 }
 
@@ -71,9 +85,20 @@ export async function resolveTenantWorkspaceExecutor(
     };
   }
 
+  const releaseTemporaryLease = async (): Promise<void> => {
+    try {
+      await provisioner.release(context);
+    } catch {
+      // Provider TTL remains the fallback; durable tenant data is never removed.
+    }
+  };
+
   try {
     const result = await provisioner.provision(context);
     if (result.status !== "PROVISIONED") {
+      // A provider may have created a temporary mount before discovering that
+      // it cannot supply a usable executor. Release that lease defensively.
+      await releaseTemporaryLease();
       return {
         status: "NOT_YET_CONNECTED",
         reason: result.reason || "Tenant workspace storage is not connected.",
@@ -81,6 +106,7 @@ export async function resolveTenantWorkspaceExecutor(
     }
 
     if (
+      !result.binding ||
       result.binding.userId !== userId ||
       result.binding.organizationId !== organizationId ||
       result.binding.workspaceId !== workspaceId ||
@@ -88,6 +114,9 @@ export async function resolveTenantWorkspaceExecutor(
       !result.executor ||
       typeof result.executor.executeOperation !== "function"
     ) {
+      // provision() may have mounted a resource before returning an invalid
+      // binding. Release that temporary lease; never delete durable tenant data.
+      await releaseTemporaryLease();
       return {
         status: "NOT_YET_CONNECTED",
         reason: "Workspace provider returned an invalid or cross-tenant binding.",
@@ -96,6 +125,9 @@ export async function resolveTenantWorkspaceExecutor(
 
     return { status: "AVAILABLE", executor: result.executor };
   } catch {
+    // Even a throwing provider may have partially mounted a temporary lease.
+    // Release is idempotent and must never remove the durable tenant volume.
+    await releaseTemporaryLease();
     return {
       status: "NOT_YET_CONNECTED",
       reason: "Tenant workspace provisioning failed closed.",

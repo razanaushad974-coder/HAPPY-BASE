@@ -1,5 +1,6 @@
 import { TenantMembershipUnavailableError } from "../../../core/tenant/canonical-tenant-context";
 import {
+  SupabaseAuthenticatedFileMutationGrantLifecycleStore,
   SupabaseAuthenticatedNamedExecutorGrantLookupStore,
   SupabaseCanonicalTenantMembershipStore,
   SupabaseNamedExecutorGrantStore,
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
     operation: "MODIFY",
     sourcePath: "docs/plan.md",
     destinationPath: null,
-    inputDigest: "a".repeat(64),
+    operationDigest: "a".repeat(64),
   };
 
   const store = new SupabaseNamedExecutorGrantStore(client);
@@ -193,7 +194,7 @@ async function main(): Promise<void> {
     consumeCall.args.p_operation === "MODIFY" &&
     consumeCall.args.p_source_path === "docs/plan.md" &&
     consumeCall.args.p_destination_path === null &&
-    consumeCall.args.p_input_digest === "a".repeat(64),
+    consumeCall.args.p_operation_digest === "a".repeat(64),
     "Consume RPC did not receive the complete immutable grant binding.");
   assert(!("p_executor_user_id" in consumeCall.args) &&
     !("p_requester_user_id" in consumeCall.args) &&
@@ -250,7 +251,7 @@ async function main(): Promise<void> {
     operation: "MODIFY",
     source_path: "docs/plan.md",
     destination_path: null,
-    input_digest: "a".repeat(64),
+    operation_digest: "a".repeat(64),
     required_role: "ADMIN",
     status: "APPROVED",
     expires_at: "2026-12-01T00:00:00.000Z",
@@ -277,7 +278,7 @@ async function main(): Promise<void> {
       operation: "MODIFY",
       sourcePath: "docs/plan.md",
       destinationPath: null,
-      inputDigest: "a".repeat(64),
+      operationDigest: "a".repeat(64),
     },
   );
   assert(approvedGrant?.grantId === "grant-1" &&
@@ -298,7 +299,7 @@ async function main(): Promise<void> {
     lookupCall.args.p_operation === "MODIFY" &&
     lookupCall.args.p_source_path === "docs/plan.md" &&
     lookupCall.args.p_destination_path === null &&
-    lookupCall.args.p_input_digest === "a".repeat(64),
+    lookupCall.args.p_operation_digest === "a".repeat(64),
     "Grant lookup RPC did not receive the full immutable binding.");
   assert(!("p_executor_user_id" in lookupCall.args) &&
     !("p_approver_user_id" in lookupCall.args),
@@ -323,7 +324,7 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Grant lookup must reject a row bound to a different executor.");
 
@@ -338,7 +339,7 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Ambiguous multiple grant matches must fail closed.");
 
@@ -353,9 +354,109 @@ async function main(): Promise<void> {
       organizationId: "org-1", workspaceId: "workspace-1",
       targetEntityType: "FILE", targetEntityId: "file-1",
       operation: "MODIFY", sourcePath: "docs/plan.md",
-      destinationPath: null, inputDigest: "a".repeat(64),
+      destinationPath: null, operationDigest: "a".repeat(64),
     },
   ) === null, "Grant lookup RPC errors must fail closed.");
+
+  const lifecycleCalls: Array<{ functionName: string; args: Record<string, unknown> }> = [];
+  const lifecycleStore = new SupabaseAuthenticatedFileMutationGrantLifecycleStore({
+    async rpc(functionName, args) {
+      lifecycleCalls.push({ functionName, args: args as unknown as Record<string, unknown> });
+      if (functionName === "create_authenticated_file_mutation_approval_grant") {
+        return {
+          data: [{
+            grant_id: "grant-lifecycle-1",
+            request_id: "request-1",
+            status: "PENDING",
+            expires_at: "2026-12-01T00:15:00.000Z",
+            operation_digest: "b".repeat(64),
+          }],
+          error: null,
+        };
+      }
+      if (functionName === "decide_authenticated_file_mutation_approval_grant") {
+        return { data: true, error: null };
+      }
+      if (functionName === "list_authenticated_pending_file_mutation_approval_grants") {
+        return {
+          data: [{
+            grant_id: "grant-pending-1",
+            request_id: "request-pending-1",
+            task_id: "task-1",
+            mission_id: "mission-1",
+            requester_user_id: "requester-1",
+            executor_user_id: "executor-1",
+            target_entity_id: "file-1",
+            operation: "MODIFY",
+            source_path: "docs/readme.md",
+            destination_path: null,
+            operation_digest: "c".repeat(64),
+            expires_at: "2026-12-01T00:15:00.000Z",
+            created_at: "2026-12-01T00:00:00.000Z",
+          }],
+          error: null,
+        };
+      }
+      return { data: false, error: null };
+    },
+  });
+  const createdGrant = await lifecycleStore.createOrGetGrant("request-1", 900);
+  assert(createdGrant?.grantId === "grant-lifecycle-1" &&
+    createdGrant.status === "PENDING" &&
+    createdGrant.operationDigest === "b".repeat(64),
+    "FILE grant lifecycle adapter did not validate/map the persisted grant.");
+  const createCall = lifecycleCalls[0];
+  assert(createCall?.functionName === "create_authenticated_file_mutation_approval_grant" &&
+    createCall.args.p_request_id === "request-1" &&
+    createCall.args.p_ttl_seconds === 900 &&
+    !("p_executor_user_id" in createCall.args) &&
+    !("p_requester_user_id" in createCall.args) &&
+    !("p_approver_user_id" in createCall.args),
+    "FILE grant creation must derive all principals from auth.uid()/persisted request.");
+  assert(await lifecycleStore.decideGrant("grant-lifecycle-1", "APPROVED", "Reviewed"),
+    "Authenticated FILE grant decision should return true only for a true RPC result.");
+  const decisionCall = lifecycleCalls[1];
+  assert(decisionCall?.functionName === "decide_authenticated_file_mutation_approval_grant" &&
+    decisionCall.args.p_grant_id === "grant-lifecycle-1" &&
+    decisionCall.args.p_decision === "APPROVED" &&
+    decisionCall.args.p_reason === "Reviewed" &&
+    !("p_approver_user_id" in decisionCall.args),
+    "FILE grant decision must not accept caller-supplied approver identity.");
+  const pendingGrants = await lifecycleStore.listPendingGrants("org-1", "workspace-1", 25);
+  assert(pendingGrants?.length === 1 &&
+    pendingGrants[0]?.grantId === "grant-pending-1" &&
+    pendingGrants[0]?.operation === "MODIFY" &&
+    pendingGrants[0]?.destinationPath === null,
+    "Founder FILE grant inbox adapter did not validate/map pending metadata.");
+  const listCall = lifecycleCalls[2];
+  assert(listCall?.functionName === "list_authenticated_pending_file_mutation_approval_grants" &&
+    listCall.args.p_organization_id === "org-1" &&
+    listCall.args.p_workspace_id === "workspace-1" &&
+    listCall.args.p_limit === 25,
+    "Pending FILE grant inbox must bind only selected tenant scope and bounded limit.");
+  assert(!(await lifecycleStore.revokeGrant("grant-lifecycle-1", "No longer needed")),
+    "A false FILE grant revoke RPC result must fail closed.");
+  const revokeCall = lifecycleCalls[3];
+  assert(revokeCall?.functionName === "revoke_authenticated_file_mutation_approval_grant" &&
+    revokeCall.args.p_grant_id === "grant-lifecycle-1" &&
+    revokeCall.args.p_reason === "No longer needed",
+    "FILE grant revocation RPC binding mismatch.");
+  assert(await lifecycleStore.createOrGetGrant("request-1", 59) === null,
+    "Out-of-range grant TTL must be rejected before RPC.");
+  assert(lifecycleCalls.length === 4,
+    "Invalid grant creation input must not call the database.");
+
+  const failedLifecycleStore = new SupabaseAuthenticatedFileMutationGrantLifecycleStore({
+    async rpc() { return { data: null, error: { message: "permission denied" } }; },
+  });
+  assert(await failedLifecycleStore.createOrGetGrant("request-1") === null,
+    "FILE grant creation RPC errors must fail closed.");
+  assert(!(await failedLifecycleStore.decideGrant("grant-1", "APPROVED", "Reason")),
+    "FILE grant decision RPC errors must fail closed.");
+  assert(!(await failedLifecycleStore.revokeGrant("grant-1", "Reason")),
+    "FILE grant revocation RPC errors must fail closed.");
+  assert(await failedLifecycleStore.listPendingGrants("org-1", "workspace-1") === null,
+    "FILE grant inbox RPC errors must fail closed.");
 
   console.log("Supabase private tenant/grant adapter contract: PASS");
 }

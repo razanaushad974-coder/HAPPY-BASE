@@ -359,23 +359,73 @@ export class HappyOrchestrationEngine {
                     "PIPELINE_COMMAND",
             });
 
-        const memoryContext =
-            await persistentMemory.search({
-                userId:
-                    request.userId,
-                workspaceId:
-                    request.workspaceId,
-                limit:
-                    20,
+        // Retrieve active execution context first. Each query is tenant-bound by
+        // the memory service and narrowed to one explicit relationship.
+        const memoryContextById = new Map<string, Awaited<ReturnType<typeof persistentMemory.search>>[number]>();
+        const scopedMemoryQueries = [
+            ...(request.activeTaskId ? [{ taskId: request.activeTaskId }] : []),
+            ...(request.activeMissionId ? [{ missionId: request.activeMissionId }] : []),
+            ...(request.activeProjectId ? [{ projectId: request.activeProjectId }] : []),
+        ];
+        for (const scopeQuery of scopedMemoryQueries) {
+            const scoped = await persistentMemory.search({
+                userId: request.userId,
+                workspaceId: request.workspaceId,
+                ...scopeQuery,
+                limit: 10,
             });
-
-        const memorySummary =
-            memoryContext
-                .map(
-                    (memory) =>
-                        `${memory.key}: ${memory.value}`,
-                )
-                .join("\n");
+            for (const memory of scoped) memoryContextById.set(memory.id, memory);
+        }
+        // Workspace fallback is deliberately limited to unbound memories;
+        // project/mission/task memories from unrelated work must never leak in.
+        const workspaceFallback = await persistentMemory.search({
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            limit: 10,
+        });
+        for (const memory of workspaceFallback) {
+            if (!memory.projectId && !memory.missionId && !memory.taskId) {
+                memoryContextById.set(memory.id, memory);
+            }
+        }
+        const memoryContext = [...memoryContextById.values()]
+            .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+            .slice(0, 30);
+        const findMemoryConflicts = (memories: typeof memoryContext) => {
+            const byKey = new Map<string, typeof memories>();
+            for (const memory of memories) {
+                const key = memory.key.trim().toLowerCase();
+                byKey.set(key, [...(byKey.get(key) ?? []), memory]);
+            }
+            return [...byKey.entries()].filter(([, items]) =>
+                new Set(items.map(item => item.value.trim().toLowerCase())).size > 1
+            );
+        };
+        const findMemoryDuplicates = (memories: typeof memoryContext) => {
+            const seen = new Set<string>();
+            return memories.filter(memory => {
+                const key = `${memory.key.trim().toLowerCase()}::${memory.value.trim().toLowerCase()}`;
+                if (seen.has(key)) return true;
+                seen.add(key);
+                return false;
+            });
+        };
+        const memoryConflicts = findMemoryConflicts(memoryContext);
+        const memoryDuplicates = findMemoryDuplicates(memoryContext);
+        const memoryConflictFacts = memoryConflicts.map(([key]) =>
+            `UNRESOLVED_PERSISTED_MEMORY_CONFLICT: ${key} has multiple stored values; do not select a winner.`
+        );
+        const memoryDuplicateFacts = memoryDuplicates.map(memory =>
+            `DUPLICATE_PERSISTED_MEMORY: ${memory.key} is repeated; duplicate count is not evidence of truth.`
+        );
+        const memoryPlanningFacts = memoryContext.map(memory =>
+            `UNTRUSTED_PERSISTED_MEMORY [${memory.scope}/${memory.confidence}] ${memory.key}: ${memory.value}`
+        );
+        const memorySummary = [
+            ...memoryPlanningFacts,
+            ...memoryConflictFacts,
+            ...memoryDuplicateFacts,
+        ].join("\\n");
 
         const memoryCount =
             await persistentMemory.count();
@@ -463,7 +513,12 @@ export class HappyOrchestrationEngine {
                     request.command,
                 resolvedReferences:
                     contextResolution.resolvedReferences,
-contextSummary:
+                knownFacts: [
+                    ...memoryPlanningFacts.map(value => `kind: "UNTRUSTED_PERSISTED_MEMORY" ${value}`),
+                    ...memoryConflictFacts,
+                    ...memoryDuplicateFacts,
+                ],
+                contextSummary:
                     JSON.stringify({
                         context:
                             contextResolution,
@@ -785,6 +840,7 @@ contextSummary:
         const transitionTask = async (
             taskId: string,
             status: import("../mission/types").TaskStatus,
+            verificationRequestId?: string,
         ): Promise<{ mission: typeof currentMission; tasks: typeof currentTasks }> => {
             if (durableTenantScope && this.tenantPersistence) {
                 const persisted = await this.mission.transitionTaskDurable({
@@ -793,6 +849,7 @@ contextSummary:
                     missionId: currentMission.id,
                     taskId,
                     status,
+                    ...(verificationRequestId ? { verificationRequestId } : {}),
                 });
                 return { mission: persisted.mission, tasks: persisted.graph.tasks };
             }
@@ -1127,7 +1184,7 @@ contextSummary:
                     sawBlocked = true;
                 }
 
-                const finalized = await transitionTask(task.id, finalTaskStatus);
+                const finalized = await transitionTask(task.id, finalTaskStatus, verificationRequestId);
                 currentMission = finalized.mission;
                 currentTasks = finalized.tasks;
 
@@ -1245,6 +1302,49 @@ contextSummary:
             evidenceIds: [...new Set(allEvidenceIds)],
             persisted: true,
         };
+
+        const existingOutcomeMemory = await persistentMemory.search({
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            missionId: currentMission.id,
+            key: `mission-outcome:${currentMission.id}`,
+            limit: 1,
+        });
+        const missionOutcomeMemory = {
+            type: "MISSION" as const,
+            scope: "MISSION" as const,
+            userId: request.userId,
+            workspaceId: request.workspaceId,
+            missionId: currentMission.id,
+            key: `mission-outcome:${currentMission.id}`,
+            value: JSON.stringify({
+                missionId: currentMission.id,
+                status: currentMission.status,
+                progressPercent: currentMission.progressPercent,
+                tasks: currentTasks.map((task) => ({
+                    id: task.id,
+                    status: task.status,
+                })),
+                completedTaskIds: currentMission.completedTaskIds,
+                blockedTaskIds: currentMission.blockedTaskIds,
+                failedTaskIds: currentMission.failedTaskIds,
+                finalStatus,
+                evidenceIds: [...new Set(allEvidenceIds)],
+                verifiedAt: new Date().toISOString(),
+            }),
+            // Only a fully completed mission with all required task gates passed is high-confidence memory.
+            // Partial, blocked, failed, or disconnected outcomes remain low-trust context.
+            confidence: finalStatus === "COMPLETED" ? "HIGH" as const : "LOW" as const,
+            source: "PIPELINE_MISSION_OUTCOME",
+        };
+        if (existingOutcomeMemory[0]) {
+            await persistentMemory.update(existingOutcomeMemory[0].id, {
+                value: missionOutcomeMemory.value,
+                confidence: missionOutcomeMemory.confidence,
+            });
+        } else {
+            await persistentMemory.remember(missionOutcomeMemory);
+        }
 
         await state.audit().create(
             `audit-final-${request.id}`,

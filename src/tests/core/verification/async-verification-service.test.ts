@@ -3,7 +3,7 @@ import type { Evidence } from "../../../core/evidence/types";
 import { InMemoryTenantPersistenceAdapter } from "../../../core/persistence/adapters/in-memory-tenant-adapter";
 import { createAsyncHappyStateStore } from "../../../core/state/async-factory";
 import { AsyncVerificationService } from "../../../core/verification/async-service";
-import type { TrustedCriterionEvaluator, VerificationRequest } from "../../../core/verification/types";
+import type { TrustedCriterionEvaluator, VerificationRequest, VerificationResult } from "../../../core/verification/types";
 
 async function main(): Promise<void> {
   const adapter = new InMemoryTenantPersistenceAdapter();
@@ -48,6 +48,14 @@ async function main(): Promise<void> {
   }
   if (!unregisteredDenied) throw new Error("Unregistered verification request was accepted.");
 
+  const malformedEvidenceIdsRejected = await verifier.verify(request.id, ["valid-id", "   "] as string[])
+    .then(() => false, () => true);
+  const nonStringEvidenceIdsRejected = await verifier.verify(request.id, ["valid-id", 42] as unknown as string[])
+    .then(() => false, () => true);
+  if (!malformedEvidenceIdsRejected || !nonStringEvidenceIdsRejected) {
+    throw new Error("Verification silently accepted malformed evidence identifiers.");
+  }
+
   let crossMissionDenied = false;
   try {
     await verifier.registerRequest({ ...request, id: "cross-mission", missionId: "other-mission" });
@@ -55,27 +63,50 @@ async function main(): Promise<void> {
     crossMissionDenied = true;
   }
   if (!crossMissionDenied) throw new Error("Verification request with mismatched mission/task was accepted.");
+  const unsupportedMethodRejected = await verifier.registerRequest({
+    ...request, id: "unsupported-method", preferredMethods: ["UNTRUSTED" as never],
+  }).then(() => false, () => true);
+  const malformedCriterionRejected = await verifier.registerRequest({
+    ...request, id: "malformed-criterion", criteria: [null as never],
+  }).then(() => false, () => true);
+  const invalidEvidencePolicyRejected = await verifier.registerRequest({
+    ...request, id: "invalid-evidence-policy", requiresEvidence: "yes" as never,
+  }).then(() => false, () => true);
+  if (!unsupportedMethodRejected || !malformedCriterionRejected || !invalidEvidencePolicyRejected) {
+    throw new Error("Verification request accepted malformed runtime policy or criterion fields.");
+  }
 
   const valid = await evidence.capture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: request.taskId,
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Matching evidence", content: "Synthetic test evidence only.",
   });
-  const wrongTask = await evidence.capture({
+  async function rejectedCapture(input: Parameters<AsyncEvidenceService["capture"]>[0]): Promise<boolean> {
+    try {
+      await evidence.capture(input);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+  const wrongTaskRejected = await rejectedCapture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: "another-task",
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Wrong task evidence", content: "Must not be attached.",
   });
-  const wrongExecution = await evidence.capture({
+  const wrongExecutionRejected = await rejectedCapture({
     verificationRequestId: request.id, missionId: request.missionId, taskId: request.taskId,
     executionRequestId: "another-execution", type: "TEST_RESULT", source: "TEST",
     title: "Wrong execution evidence", content: "Must not be attached.",
   });
-  const wrongRequest = await evidence.capture({
+  const wrongRequestRejected = await rejectedCapture({
     verificationRequestId: "another-verification", missionId: request.missionId, taskId: request.taskId,
     executionRequestId: request.executionRequestId, type: "TEST_RESULT", source: "TEST",
     title: "Wrong verification evidence", content: "Must not be attached.",
   });
+  if (!wrongTaskRejected || !wrongExecutionRejected || !wrongRequestRejected) {
+    throw new Error("Evidence with mismatched request, task or execution binding was accepted.");
+  }
 
   const validRecord = await ownerStore.evidence<Evidence>().get(valid.id);
   if (!validRecord) throw new Error("Valid evidence fixture was not persisted.");
@@ -83,8 +114,14 @@ async function main(): Promise<void> {
     "evidence-storage-key",
     { ...validRecord.data, id: "spoofed-evidence-id" },
   );
+  const malformedPersistedEvidence = await ownerStore.evidence<Evidence>().create(
+    "malformed-persisted-evidence",
+    { ...validRecord.data, id: "malformed-persisted-evidence", content: 42 } as never,
+  );
 
-  const result = await verifier.verify(request.id, [valid.id, wrongTask.id, wrongExecution.id, wrongRequest.id, mismatchedStorageId.id, valid.id]);
+  const result = await verifier.verify(request.id, [
+    valid.id, mismatchedStorageId.id, malformedPersistedEvidence.id, valid.id,
+  ]);
   if (result.status !== "PARTIAL" || result.failureReason !== "SEMANTIC_VERIFIER_NOT_CONNECTED") {
     throw new Error("Evidence presence was incorrectly treated as semantic success.");
   }
@@ -98,6 +135,43 @@ async function main(): Promise<void> {
   }
   if ((await verifier.forRequest(" verify-1 ")).length !== 1) throw new Error("Request result lookup failed.");
   if (await otherVerifier.get(result.id)) throw new Error("Verification result leaked across tenant users.");
+
+  await ownerStore.verification().create("malformed-verification-result", {
+    id: "malformed-verification-result",
+    requestId: request.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: "not-an-array",
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: [valid.id],
+    summary: "Corrupt persisted result must not be exposed.",
+    verifiedAt: "2026-12-30T10:00:00.000Z",
+  } as unknown as VerificationResult);
+  if (await verifier.get("malformed-verification-result")) {
+    throw new Error("Malformed persisted verification result was exposed by direct lookup.");
+  }
+  if ((await verifier.forRequest(request.id)).some((item) => item.id === "malformed-verification-result")) {
+    throw new Error("Malformed persisted verification result was exposed by request lookup.");
+  }
+  await ownerStore.verification().create("verification-storage-key", {
+    id: "spoofed-verification-id",
+    requestId: request.id,
+    status: "PASSED",
+    confidence: "HIGH",
+    passedCriteria: ["criterion-1"],
+    failedCriteria: [],
+    partialCriteria: [],
+    evidenceIds: [valid.id],
+    summary: "Storage identity mismatch must not be exposed.",
+    verifiedAt: "2026-12-30T10:00:00.000Z",
+  } as VerificationResult);
+  if (await verifier.get("verification-storage-key")) {
+    throw new Error("Verification lookup exposed a record with mismatched storage identity.");
+  }
+  if ((await verifier.forRequest(request.id)).some((item) => item.id === "spoofed-verification-id")) {
+    throw new Error("Verification request lookup exposed a record with mismatched storage identity.");
+  }
 
   const trustedEvaluator: TrustedCriterionEvaluator = {
     evaluate: ({ request: candidate, boundEvidenceIds, evidence: boundEvidence }) => {
@@ -157,7 +231,7 @@ async function main(): Promise<void> {
 
   const missingRequest: VerificationRequest = { ...request, id: "verify-missing" };
   await verifier.registerRequest(missingRequest);
-  const missing = await verifier.verify(missingRequest.id, [wrongTask.id]);
+  const missing = await verifier.verify(missingRequest.id, []);
   if (missing.status !== "FAILED" || missing.failureReason !== "REQUIRED_EVIDENCE_MISSING_OR_MISMATCHED") {
     throw new Error("Missing or mismatched required evidence did not fail closed.");
   }

@@ -140,7 +140,7 @@ function main(): void {
   // GENERIC REFERENCES MUST REMAIN SAFE
   // ==============================================
 
-  const generic =
+  const taskSelectedGeneric =
     resolveContext(
       {
         ...baseContext,
@@ -151,14 +151,39 @@ function main(): void {
     );
 
   assert(
-    generic.unresolvedReferences.includes(
-      "ambiguous_entity",
+    taskSelectedGeneric.resolvedReferences.some(
+      (reference) =>
+        reference.entityType === "TASK" &&
+        reference.entityId === "task-001",
     ),
-    "Generic ambiguous reference was unexpectedly auto-resolved.",
+    "Generic reference did not resolve to the explicitly selected active task.",
   );
 
   assert(
-    generic.requiresClarification === true,
+    taskSelectedGeneric.requiresClarification === false,
+    "A uniquely selected active task incorrectly required clarification.",
+  );
+
+  const genuinelyAmbiguousGeneric =
+    resolveContext(
+      {
+        ...baseContext,
+        activeTaskId: undefined,
+        recentCommand:
+          "isko deploy karo",
+      },
+      "isko deploy karo",
+    );
+
+  assert(
+    genuinelyAmbiguousGeneric.unresolvedReferences.includes(
+      "ambiguous_entity",
+    ),
+    "Generic reference across unrelated active project and mission was unexpectedly auto-resolved.",
+  );
+
+  assert(
+    genuinelyAmbiguousGeneric.requiresClarification === true,
     "Generic ambiguous reference did not require clarification.",
   );
 
@@ -175,7 +200,9 @@ function main(): void {
       true,
     explicitReferencesDoNotTriggerAmbiguity:
       true,
-    genericAmbiguityStillBlocked:
+    selectedTaskGenericReferenceResolves:
+      true,
+    unrelatedProjectMissionAmbiguityStillBlocked:
       true,
   });
 }

@@ -54,6 +54,36 @@ async function main(): Promise<void> {
 
   assert(executions === 0, "Adapter executed despite missing required approval.");
 
+  // Approval must win over adapter discovery: an unconnected capability
+  // must not reveal its connection state while a sensitive request is pending.
+  const unconnectedUnapproved = await engine.execute({
+    ...base,
+    id: "unconnected-unapproved",
+    capability: "FILE",
+    action: "DELETE",
+    risk: "HIGH",
+    requiresApproval: true,
+    approved: false,
+  });
+  assert(
+    unconnectedUnapproved.status === "WAITING_APPROVAL",
+    "Unapproved sensitive requests must remain approval-gated even when the adapter is absent.",
+  );
+
+  const unconnectedApproved = await engine.execute({
+    ...base,
+    id: "unconnected-approved",
+    capability: "FILE",
+    action: "READ",
+    risk: "LOW",
+    requiresApproval: false,
+    approved: false,
+  });
+  assert(
+    unconnectedApproved.status === "NOT_YET_CONNECTED",
+    "An approved low-risk request should report the missing adapter.",
+  );
+
   const readOnly = await engine.execute({
     ...base,
     id: "read-only",
