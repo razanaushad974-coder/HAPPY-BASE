@@ -112,3 +112,25 @@ A further read-only revalidation was completed against the staging account after
 ### Operator handoff
 
 An AWS Organizations administrator must inspect the account's inherited and directly attached SCPs using an organization-authorized identity, then approve only the staging-scoped actions required by this runbook. Separately, the task execution role needs narrowly scoped access to the exact runtime secret and any required KMS key. After these controls are resolved, follow the standalone-task sequence above; do not scale the service until database identity, tenant scope, and a complete harmless execution/reconciliation test pass.
+
+
+## Live re-check addendum — 2027-01-02 latest source and AWS evidence
+
+A further read-only verification was completed against PR #66 head `326f2a56a554b65dde2c0c94050f49ec4ff71861`.
+
+### Source and image
+
+- The following exact-head workflows completed successfully: HAPPY CI (run `53284730040`), PostgreSQL security integration (run `53284730097`), canonical Supabase migration/ledger replay (run `53284730086`), and AWS worker container validation (run `53284730132`). The staging image publication workflow also completed successfully (run `53284727835`).
+- The immutable image published for this head is `388439401318.dkr.ecr.ap-southeast-2.amazonaws.com/happy-staging-worker@sha256:a13503a36702471bf2817f01e6778baf008dadb9e3befd0f9ab4a6c6812a4e61`.
+- The currently configured ECS service task definition is still revision `5`; it has not been advanced to this image digest.
+
+### Current AWS activation state
+
+- ECS service desired/running/pending counts remain `0 / 0 / 0`.
+- A fresh security-group read confirms worker SG `sg-020d8b5b34c74159c` allows outbound TCP 443 only to endpoint SG `sg-075273e3223892206` and the S3 gateway prefix list. No TCP 5432 egress rule to the Supabase pooler is present.
+- A fresh IAM policy simulation for `HAPPYStagingTaskExecutionRole` returns `explicitDeny` for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, `ec2:AuthorizeSecurityGroupEgress`, and `secretsmanager:GetSecretValue`. The simulation reports `AllowedByOrganizations=false`; the exact governing organization policy has not been identified with the available identity.
+- No task-definition registration, task launch, service scale-up, secret read/rotation, IAM/SCP change, security-group change, hosted database write, PR merge, or production change was performed during this verification.
+
+### Required next action
+
+An AWS Organizations administrator must resolve the staging-scoped explicit denies and approve a narrowly scoped network route to the confirmed Supabase pooler endpoint. Then reconcile the secret-backed database password with the dedicated staging LOGIN through the secure secret-management path, register a new task-definition revision with `HAPPY_DB_POOLER_TENANT_ID=kcbbfwtvkjepvtbmbrse`, and perform the standalone-task identity/tenant-scope/execution checks above. Keep ECS desired count at zero until all checks pass.
