@@ -97,3 +97,18 @@ A second read-only AWS inspection was performed after the earlier runbook snapsh
 3. Approve a narrowly scoped outbound design for the Supabase pooler on TCP 5432. Do not use `0.0.0.0/0` egress or weaken the worker security group.
 4. Reconcile the current Secrets Manager password with the dedicated staging PostgreSQL LOGIN through a secure secret-management path, without exposing the value. Then register a new task-definition revision containing `HAPPY_DB_POOLER_TENANT_ID=kcbbfwtvkjepvtbmbrse`.
 5. Run one standalone staging task and verify TLS, `session_user=current_user=happy_worker_staging_ai`, trusted worker identity, and approved tenant scope before enabling the service.
+
+## Live re-check addendum — 2027-01-02
+
+A further read-only revalidation was completed against the staging account after the latest PR #66 source validation:
+
+- PR #66 exact source head: `2868ef8826dcd4f31cb0667f43eb5dea786874c7`; four required automated workflows passed. Two Vercel preview deployments were reported READY. These results validate source/build artifacts, not hosted worker activation.
+- ECS service `happy-staging-worker` remains at desired/running/pending `0 / 0 / 0`; no worker task is running.
+- IAM policy simulation for `HAPPYStagingTaskExecutionRole` returned `explicitDeny` for `ecs:RegisterTaskDefinition`, `ecs:RunTask`, `ecs:UpdateService`, `ec2:AuthorizeSecurityGroupEgress`, and `secretsmanager:GetSecretValue`.
+- A read-only attempt to identify the governing AWS Organizations policy via `organizations:ListParents` was itself denied with `AccessDeniedException`. The exact governing policy could not be independently identified from the current credential. Do not infer or claim a specific SCP identifier from this check.
+- The task-definition revision 5 still lacks `HAPPY_DB_POOLER_TENANT_ID`; worker security-group egress still has no approved TCP 5432 route to the Supabase pooler; redacted staging diagnostics still include PostgreSQL `28P01` authentication failure.
+- No AWS resource, IAM/SCP, security-group, task-definition, secret, hosted database, PR merge, or production resource was modified.
+
+### Operator handoff
+
+An AWS Organizations administrator must inspect the account's inherited and directly attached SCPs using an organization-authorized identity, then approve only the staging-scoped actions required by this runbook. Separately, the task execution role needs narrowly scoped access to the exact runtime secret and any required KMS key. After these controls are resolved, follow the standalone-task sequence above; do not scale the service until database identity, tenant scope, and a complete harmless execution/reconciliation test pass.
