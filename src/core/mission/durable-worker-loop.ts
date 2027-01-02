@@ -202,7 +202,9 @@ export async function runDurableWorkerLoop(
       result.status === "LEASE_RENEWAL_FAILED" ||
       result.status === "OUTCOME_PERSISTENCE_FAILED" ||
       result.status === "RECOVERY_DISCOVERY_FAILED" ||
-      result.status === "RECOVERY_CLAIM_FAILED"
+      result.status === "RECOVERY_CLAIM_FAILED" ||
+      result.status === "RECOVERY_CONFIGURATION_INVALID" ||
+      result.status === "RECOVERY_BUSY"
     ) {
       consecutiveFailures += 1;
       lastFailure = result.status;
