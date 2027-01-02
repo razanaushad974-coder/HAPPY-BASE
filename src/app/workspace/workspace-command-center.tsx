@@ -84,15 +84,20 @@ export default function WorkspaceCommandCenter({
   const [executionInputDrafts, setExecutionInputDrafts] = useState<Record<string, string>>({});
   const [executionInputErrors, setExecutionInputErrors] = useState<Record<string, string>>({});
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => () => {
     const recognition = recognitionRef.current;
-    if (!recognition) return;
-    recognition.onresult = null;
-    recognition.onerror = null;
-    recognition.onend = null;
-    recognition.stop();
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      recognition.stop();
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
   }, []);
 
   const activeContextKey = `${activeMissionId ?? ""}:${activeTaskId ?? ""}`;
@@ -219,6 +224,37 @@ export default function WorkspaceCommandCenter({
       setError(true);
       setMessage("Could not start voice input. Check microphone permission or type your command.");
     }
+  }
+
+  function readPlanAloud() {
+    if (!planResult || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setError(true);
+      setMessage("Spoken plan review is not supported by this browser.");
+      return;
+    }
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const summary = [
+      planResult.plan.goal,
+      ...planResult.plan.steps.map((step, index) => "Step " + (index + 1) + ": " + step.title + ". " + step.description),
+      ...(planResult.plan.expectedOutputs.length ? ["Expected outputs: " + planResult.plan.expectedOutputs.join(". ")] : []),
+    ].join(". ");
+    const utterance = new SpeechSynthesisUtterance(summary);
+    utterance.lang = navigator.language || "hi-IN";
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => {
+      setSpeaking(false);
+      setError(true);
+      setMessage("Spoken plan review stopped. You can continue reviewing the written plan.");
+    };
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setSpeaking(true);
+    setError(false);
+    setMessage("Reading the plan aloud. You can stop playback at any time.");
   }
 
   async function understand(event: FormEvent<HTMLFormElement>) {
@@ -351,7 +387,12 @@ export default function WorkspaceCommandCenter({
               <p className="text-[10px] font-bold tracking-[0.16em] text-cyan-200">PLAN PREVIEW</p>
               <h3 className="mt-2 text-sm font-semibold text-white">{planResult.plan.goal}</h3>
             </div>
-            <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-slate-300">{planResult.plan.status} · {planResult.plan.risk} RISK</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-slate-300">{planResult.plan.status} · {planResult.plan.risk} RISK</span>
+              <button type="button" onClick={readPlanAloud} className="rounded-lg border border-white/10 px-3 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.06]">
+                {speaking ? "Stop spoken review" : "🔊 Read plan aloud"}
+              </button>
+            </div>
           </div>
           <ol className="mt-4 space-y-3">
             {planResult.plan.steps.map((step) => (
