@@ -3,6 +3,16 @@ import assert from "node:assert/strict";
 import { runDurableWorkerLoop } from "./durable-worker-loop";
 
 async function main() {
+  let nullOptionsError: unknown;
+  try {
+    await runDurableWorkerLoop(null as unknown as Parameters<typeof runDurableWorkerLoop>[0]);
+  } catch (error) {
+    nullOptionsError = error;
+  }
+  assert.ok(nullOptionsError instanceof TypeError);
+  assert.equal((nullOptionsError as Error).message, "DURABLE_WORKER_LOOP_CONFIGURATION_INVALID",
+    "null runtime configuration must fail with the documented validation error");
+
   const idleController = new AbortController();
   let idlePolls = 0;
   let idleSleeps = 0;
