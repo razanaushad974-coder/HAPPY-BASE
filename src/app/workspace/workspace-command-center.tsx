@@ -2,6 +2,23 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+type SpeechRecognitionResultLike = { isFinal: boolean; 0: { transcript: string } };
+type SpeechRecognitionEventLike = { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> };
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+};
+
 type VerifiedTenant = {
   organizationId: string;
   workspaceId: string;
@@ -66,6 +83,17 @@ export default function WorkspaceCommandCenter({
   const [error, setError] = useState(false);
   const [executionInputDrafts, setExecutionInputDrafts] = useState<Record<string, string>>({});
   const [executionInputErrors, setExecutionInputErrors] = useState<Record<string, string>>({});
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  useEffect(() => () => {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    recognition.stop();
+  }, []);
 
   const activeContextKey = `${activeMissionId ?? ""}:${activeTaskId ?? ""}`;
   const requestVersionRef = useRef(0);
@@ -140,6 +168,56 @@ export default function WorkspaceCommandCenter({
       setExecutionInputErrors((current) => { const next = { ...current }; delete next[stepId]; return next; });
     } catch {
       setExecutionInputErrors((current) => ({ ...current, [stepId]: "Enter a valid JSON object before saving the mission." }));
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const speechWindow = window as SpeechRecognitionWindow;
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setError(true);
+      setMessage("Voice input is not supported by this browser. You can type your command instead.");
+      return;
+    }
+    try {
+      const recognition = new Recognition();
+      recognition.lang = navigator.language || "hi-IN";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .slice(event.resultIndex)
+          .filter((result) => result.isFinal)
+          .map((result) => result[0].transcript.trim())
+          .filter(Boolean)
+          .join(" ");
+        if (transcript) {
+          setCommand((current) => current.trim() ? `${current.trim()} ${transcript}` : transcript);
+          setError(false);
+          setMessage("Voice command captured. Review the text, then choose Understand & plan.");
+        }
+      };
+      recognition.onerror = (event) => {
+        setListening(false);
+        setError(true);
+        setMessage(event.error === "not-allowed"
+          ? "Microphone access was blocked. Allow microphone access in your browser or type your command."
+          : `Voice input stopped: ${event.error}. You can type your command instead.`);
+      };
+      recognition.onend = () => setListening(false);
+      recognitionRef.current = recognition;
+      setError(false);
+      setMessage("Listening… Speak your command. HAPPY will not submit it until you choose Understand & plan.");
+      setListening(true);
+      recognition.start();
+    } catch {
+      setListening(false);
+      setError(true);
+      setMessage("Could not start voice input. Check microphone permission or type your command.");
     }
   }
 
@@ -243,6 +321,12 @@ export default function WorkspaceCommandCenter({
       <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
         Give HAPPY a command in Hindi, English, or Hinglish. It will use only this verified workspace&apos;s durable memory, prepare a plan, and wait for your review before creating a mission.
       </p>
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={toggleVoiceInput} disabled={!tenant || loading} aria-pressed={listening} className={`h-10 rounded-xl border px-4 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${listening ? "border-rose-300/30 bg-rose-300/10 text-rose-100" : "border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]"}`}>
+          {listening ? "Stop listening" : "🎙 Speak to HAPPY"}
+        </button>
+        <span className="text-[11px] text-slate-500">Browser voice input · review before sending</span>
+      </div>
       <form onSubmit={understand} className="mt-5 flex flex-col gap-3 sm:flex-row">
         <textarea
           aria-label="HAPPY command"
