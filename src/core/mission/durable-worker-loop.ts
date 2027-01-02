@@ -105,11 +105,13 @@ function hasValidCapacityEvidence(result: DurableWorkerIteration): boolean {
 export async function runDurableWorkerLoop(
   options: DurableWorkerLoopOptions,
 ): Promise<DurableWorkerLoopResult> {
-  const idleDelay = options.idleDelayMilliseconds ?? 2_000;
-  const initialBackoff = options.initialFailureBackoffMilliseconds ?? 500;
-  const maximumBackoff = options.maximumFailureBackoffMilliseconds ?? 30_000;
-  const maximumFailures = options.maximumConsecutiveFailures ?? 8;
-  const sleep = options.sleep ?? defaultSleep;
+  // Validate the runtime boundary before dereferencing options. JavaScript callers
+  // and untyped adapters can still pass null despite the TypeScript signature.
+  const idleDelay = options?.idleDelayMilliseconds ?? 2_000;
+  const initialBackoff = options?.initialFailureBackoffMilliseconds ?? 500;
+  const maximumBackoff = options?.maximumFailureBackoffMilliseconds ?? 30_000;
+  const maximumFailures = options?.maximumConsecutiveFailures ?? 8;
+  const sleep = options?.sleep ?? defaultSleep;
 
   if (
     !options || typeof options.runOne !== "function" ||
