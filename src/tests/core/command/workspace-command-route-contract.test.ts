@@ -75,7 +75,7 @@ assert.match(ui, /window\.speechSynthesis\.cancel\(\)/);
 assert.match(ui, /Stop spoken review/);
 assert.match(ui, /Read plan aloud/);
 assert.match(ui, /utterance\.lang = navigator\.language \|\| "hi-IN"/);
-assert.match(ui, /window\.speechSynthesis\.cancel\(\);\n  \}, \[\]\);/);
+assert.match(ui, /if \(typeof window !== "undefined" && "speechSynthesis" in window\) \{\n      window\.speechSynthesis\.cancel\(\);\n    \}\n  \}, \[\]\);/);
 assert.match(ui, /planResult\.plan\.expectedOutputs\.join\("\. "\)/);
 assert.match(ui, /PLAN PREVIEW/);
 assert.match(ui, /Review complete — create mission/);
