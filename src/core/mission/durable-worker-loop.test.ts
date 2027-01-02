@@ -187,6 +187,42 @@ async function main() {
   assert.equal(candidateLimitSleeps, 0,
     "truncated candidate scans must stop immediately instead of idling or silently skipping candidates");
 
+  const malformedCapacity = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({
+      status: "SCHEDULER_CANDIDATE_LIMIT_REACHED",
+      candidatesAttempted: -1,
+      candidatesAvailable: Number.NaN,
+    }),
+    sleep: async () => { throw new Error("invalid capacity evidence must stop at the failure limit"); },
+  });
+  assert.deepEqual(malformedCapacity, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "malformed scheduler capacity evidence must fail closed rather than be trusted");
+
+  const malformedScanCapacity = await runDurableWorkerLoop({
+    signal: new AbortController().signal,
+    maximumConsecutiveFailures: 1,
+    runOne: async () => ({
+      status: "SCHEDULER_SCAN_LIMIT_REACHED",
+      missionsScanned: 0,
+      tasksScanned: -4,
+    }),
+    sleep: async () => { throw new Error("invalid scan evidence must stop at the failure limit"); },
+  });
+  assert.deepEqual(malformedScanCapacity, {
+    status: "STOPPED",
+    reason: "FAILURE_LIMIT_REACHED",
+    iterations: 1,
+    consecutiveFailures: 1,
+    lastFailure: "WORKER_ITERATION_RESULT_INVALID",
+  }, "negative or empty scan-capacity evidence must not be surfaced as trusted scheduler telemetry");
+
   const processedController = new AbortController();
   let processed = 0;
   const processedResult = await runDurableWorkerLoop({
