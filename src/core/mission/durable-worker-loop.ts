@@ -81,6 +81,19 @@ function positiveInteger(value: number, minimum: number, maximum: number): boole
   return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
+function hasValidCapacityEvidence(result: DurableWorkerIteration): boolean {
+  if (result.status === "SCHEDULER_CANDIDATE_LIMIT_REACHED") {
+    return positiveInteger(result.candidatesAttempted, 1, Number.MAX_SAFE_INTEGER) &&
+      positiveInteger(result.candidatesAvailable, result.candidatesAttempted, Number.MAX_SAFE_INTEGER);
+  }
+  if (result.status === "SCHEDULER_SCAN_LIMIT_REACHED") {
+    return positiveInteger(result.missionsScanned, 0, Number.MAX_SAFE_INTEGER) &&
+      positiveInteger(result.tasksScanned, 0, Number.MAX_SAFE_INTEGER) &&
+      (result.missionsScanned > 0 || result.tasksScanned > 0);
+  }
+  return true;
+}
+
 /**
  * Host-agnostic durable worker loop for a dedicated worker process.
  *
@@ -134,7 +147,8 @@ export async function runDurableWorkerLoop(
     // Treat an invalid runtime payload as a bounded worker failure. The
     // TypeScript contract cannot protect this process from malformed adapter
     // implementations or untyped JavaScript integrations at runtime.
-    if (!result || typeof result !== "object" || typeof (result as { readonly status?: unknown }).status !== "string") {
+    if (!result || typeof result !== "object" || typeof (result as { readonly status?: unknown }).status !== "string" ||
+        !hasValidCapacityEvidence(result)) {
       consecutiveFailures += 1;
       lastFailure = "WORKER_ITERATION_RESULT_INVALID";
       if (consecutiveFailures >= maximumFailures) {
