@@ -68,6 +68,15 @@ assert.match(fileGrantCreate, /dispatch: "NOT_DISPATCHED"/);
 
 assert.match(ui, /fetch\("\/api\/workspace\/commands"/);
 assert.match(ui, /Understand & plan/);
+assert.match(ui, /function readPlanAloud\(\)/);
+assert.match(ui, /new SpeechSynthesisUtterance\(summary\)/);
+assert.match(ui, /window\.speechSynthesis\.speak\(utterance\)/);
+assert.match(ui, /window\.speechSynthesis\.cancel\(\)/);
+assert.match(ui, /Stop spoken review/);
+assert.match(ui, /Read plan aloud/);
+assert.match(ui, /utterance\.lang = navigator\.language \|\| "hi-IN"/);
+assert.match(ui, /window\.speechSynthesis\.cancel\(\);\n  \}, \[\]\);/);
+assert.match(ui, /planResult\.plan\.expectedOutputs\.join\("\. "\)/);
 assert.match(ui, /PLAN PREVIEW/);
 assert.match(ui, /Review complete — create mission/);
 assert.match(ui, /planActiveContextKey !== activeContextKey/);
